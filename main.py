@@ -1,0 +1,45 @@
+"""
+geochem-autoplotter — entry point.
+Usage:
+    python main.py data.xlsx
+    python main.py data.csv --group Rock_type --out figures/ --fmt pdf png
+"""
+import argparse
+from pathlib import Path
+import geochem
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Auto-generate geochemical diagrams from a spreadsheet."
+    )
+    parser.add_argument("file", help="Input CSV or Excel file")
+    parser.add_argument("--group", default=None,
+                        help="Column to use for color-coding groups (e.g. 'Rock_type')")
+    parser.add_argument("--out", default="figures",
+                        help="Output directory (default: figures/)")
+    parser.add_argument("--fmt", nargs="+", default=["pdf", "png"],
+                        help="Output formats: pdf png svg eps (default: pdf png)")
+    parser.add_argument("--no-pub-style", action="store_true",
+                        help="Disable publication-quality style")
+    parser.add_argument("--summary", action="store_true",
+                        help="Print column recognition summary and exit")
+    args = parser.parse_args()
+
+    dataset = geochem.load(args.file)
+    print(dataset.summary())
+
+    if args.summary:
+        return
+
+    geochem.diagrams.auto_plot_all(
+        dataset,
+        output_dir=args.out,
+        group_col=args.group,
+        formats=tuple(args.fmt),
+        publication_style=not args.no_pub_style,
+    )
+
+
+if __name__ == "__main__":
+    main()

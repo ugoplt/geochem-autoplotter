@@ -1,0 +1,395 @@
+"""
+Fine-grained plot customization layer.
+
+Two ways to use:
+  1. Build a PlotConfig and pass it to customize(fig, config)
+  2. Pass keyword overrides directly: customize(fig, title="My title", xlabel="...")
+
+Works on any Figure returned by the diagram functions.
+"""
+from __future__ import annotations
+from dataclasses import dataclass, field, asdict
+from typing import Any
+import matplotlib.pyplot as plt
+from matplotlib.figure import Figure
+from matplotlib.axes import Axes
+
+
+# ── Configuration dataclass ─────────────────────────────────────────────────────
+
+@dataclass
+class AxisConfig:
+    """Per-axis (x or y) configuration."""
+    label: str | None = None
+    label_fontsize: float | None = None
+    label_fontweight: str | None = None       # 'normal','bold','light'
+    label_color: str | None = None
+    label_fontstyle: str | None = None         # 'normal','italic'
+    lim: tuple[float, float] | None = None     # (min, max)
+    scale: str | None = None                   # 'linear','log','symlog'
+    invert: bool = False
+    ticks: list[float] | None = None           # explicit major tick positions
+    ticklabels: list[str] | None = None        # explicit tick labels
+    tick_fontsize: float | None = None
+    tick_color: str | None = None
+    tick_rotation: float | None = None
+    tick_direction: str | None = None          # 'in','out','inout'
+    minor_ticks: bool | None = None
+    grid: bool | None = None
+    grid_which: str = "major"                  # 'major','minor','both'
+    grid_color: str | None = None
+    grid_alpha: float | None = None
+    grid_linestyle: str | None = None
+
+
+@dataclass
+class TitleConfig:
+    text: str | None = None
+    fontsize: float | None = None
+    fontweight: str | None = None
+    color: str | None = None
+    fontstyle: str | None = None
+    loc: str | None = None                     # 'left','center','right'
+    pad: float | None = None
+
+
+@dataclass
+class LegendConfig:
+    show: bool | None = None
+    title: str | None = None
+    loc: str | None = None                     # 'best','upper right', etc.
+    fontsize: float | None = None
+    title_fontsize: float | None = None
+    frameon: bool | None = None
+    ncol: int | None = None
+    bbox_to_anchor: tuple | None = None
+    markerscale: float | None = None
+    labelspacing: float | None = None
+
+
+@dataclass
+class SpinesConfig:
+    top: bool | None = None
+    right: bool | None = None
+    left: bool | None = None
+    bottom: bool | None = None
+    linewidth: float | None = None
+    color: str | None = None
+
+
+@dataclass
+class FontConfig:
+    family: str | None = None                  # 'serif','sans-serif','Arial'...
+    base_size: float | None = None             # scales everything if set
+
+
+@dataclass
+class PlotConfig:
+    """Master configuration object. All fields optional — only set ones apply."""
+    title: TitleConfig = field(default_factory=TitleConfig)
+    x: AxisConfig = field(default_factory=AxisConfig)
+    y: AxisConfig = field(default_factory=AxisConfig)
+    legend: LegendConfig = field(default_factory=LegendConfig)
+    spines: SpinesConfig = field(default_factory=SpinesConfig)
+    font: FontConfig = field(default_factory=FontConfig)
+
+    # figure-level
+    figsize: tuple[float, float] | None = None
+    facecolor: str | None = None
+    dpi: int | None = None
+
+    # marker/line styling applied to all data artists
+    marker_size: float | None = None
+    marker_shape: str | None = None           # 'o','s','^','v','D','*','P','X','p','h'...
+    marker_color: str | None = None           # single color (no grouping)
+    marker_edgecolor: str | None = None
+    marker_edgewidth: float | None = None
+    marker_alpha: float | None = None
+    line_width: float | None = None
+
+    # per-group overrides: {group_label: {"color","marker","size"}}
+    group_styles: dict[str, dict] = field(default_factory=dict)
+
+    # annotations to add: list of dicts {text,xy,xytext,...}
+    annotations: list[dict] = field(default_factory=list)
+
+    # arbitrary extra text labels: list of dicts {x,y,s,...}
+    texts: list[dict] = field(default_factory=list)
+
+
+# ── Application logic ───────────────────────────────────────────────────────────
+
+def _apply_axis(ax: Axes, axis: str, cfg: AxisConfig):
+    is_x = axis == "x"
+    set_label = ax.set_xlabel if is_x else ax.set_ylabel
+    axis_obj = ax.xaxis if is_x else ax.yaxis
+
+    label_kw = {}
+    if cfg.label_fontsize is not None: label_kw["fontsize"] = cfg.label_fontsize
+    if cfg.label_fontweight is not None: label_kw["fontweight"] = cfg.label_fontweight
+    if cfg.label_color is not None: label_kw["color"] = cfg.label_color
+    if cfg.label_fontstyle is not None: label_kw["fontstyle"] = cfg.label_fontstyle
+    if cfg.label is not None or label_kw:
+        text = cfg.label if cfg.label is not None else axis_obj.get_label().get_text()
+        set_label(text, **label_kw)
+
+    if cfg.scale is not None:
+        ax.set_xscale(cfg.scale) if is_x else ax.set_yscale(cfg.scale)
+    if cfg.lim is not None:
+        ax.set_xlim(cfg.lim) if is_x else ax.set_ylim(cfg.lim)
+    if cfg.invert:
+        ax.invert_xaxis() if is_x else ax.invert_yaxis()
+    if cfg.ticks is not None:
+        ax.set_xticks(cfg.ticks) if is_x else ax.set_yticks(cfg.ticks)
+    if cfg.ticklabels is not None:
+        ax.set_xticklabels(cfg.ticklabels) if is_x else ax.set_yticklabels(cfg.ticklabels)
+
+    tick_kw = {"axis": axis}
+    if cfg.tick_fontsize is not None: tick_kw["labelsize"] = cfg.tick_fontsize
+    if cfg.tick_color is not None: tick_kw["colors"] = cfg.tick_color
+    if cfg.tick_rotation is not None: tick_kw["labelrotation"] = cfg.tick_rotation
+    if cfg.tick_direction is not None: tick_kw["direction"] = cfg.tick_direction
+    if len(tick_kw) > 1:
+        ax.tick_params(**tick_kw)
+
+    if cfg.minor_ticks is not None:
+        if cfg.minor_ticks:
+            ax.minorticks_on()
+        else:
+            ax.minorticks_off()
+
+    if cfg.grid is not None:
+        grid_kw = {"which": cfg.grid_which, "axis": axis}
+        if cfg.grid_color is not None: grid_kw["color"] = cfg.grid_color
+        if cfg.grid_alpha is not None: grid_kw["alpha"] = cfg.grid_alpha
+        if cfg.grid_linestyle is not None: grid_kw["linestyle"] = cfg.grid_linestyle
+        ax.grid(cfg.grid, **grid_kw)
+
+
+def _apply_title(ax: Axes, cfg: TitleConfig):
+    kw = {}
+    if cfg.fontsize is not None: kw["fontsize"] = cfg.fontsize
+    if cfg.fontweight is not None: kw["fontweight"] = cfg.fontweight
+    if cfg.color is not None: kw["color"] = cfg.color
+    if cfg.fontstyle is not None: kw["fontstyle"] = cfg.fontstyle
+    if cfg.loc is not None: kw["loc"] = cfg.loc
+    if cfg.pad is not None: kw["pad"] = cfg.pad
+    if cfg.text is not None or kw:
+        # If relocating the title, clear the existing (default-centered) one
+        # so the new title doesn't overlap with it.
+        if cfg.loc is not None and cfg.loc != "center":
+            ax.set_title("", loc="center")
+        text = cfg.text if cfg.text is not None else ax.get_title(loc=cfg.loc or "center")
+        ax.set_title(text, **kw)
+
+
+def _apply_legend(ax: Axes, cfg: LegendConfig):
+    if cfg.show is False:
+        leg = ax.get_legend()
+        if leg:
+            leg.remove()
+        return
+    handles, labels = ax.get_legend_handles_labels()
+    if not handles:
+        return
+    kw = {}
+    if cfg.loc is not None: kw["loc"] = cfg.loc
+    if cfg.fontsize is not None: kw["fontsize"] = cfg.fontsize
+    if cfg.title is not None: kw["title"] = cfg.title
+    if cfg.title_fontsize is not None: kw["title_fontsize"] = cfg.title_fontsize
+    if cfg.frameon is not None: kw["frameon"] = cfg.frameon
+    if cfg.ncol is not None: kw["ncol"] = cfg.ncol
+    if cfg.bbox_to_anchor is not None: kw["bbox_to_anchor"] = cfg.bbox_to_anchor
+    if cfg.markerscale is not None: kw["markerscale"] = cfg.markerscale
+    if cfg.labelspacing is not None: kw["labelspacing"] = cfg.labelspacing
+    ax.legend(**kw)
+
+
+def _apply_spines(ax: Axes, cfg: SpinesConfig):
+    for side in ("top", "right", "left", "bottom"):
+        visible = getattr(cfg, side)
+        if visible is not None:
+            ax.spines[side].set_visible(visible)
+        if cfg.linewidth is not None:
+            ax.spines[side].set_linewidth(cfg.linewidth)
+        if cfg.color is not None:
+            ax.spines[side].set_color(cfg.color)
+
+
+def _marker_path(shape: str):
+    """Build a Path for a given marker shape, for PathCollection.set_paths()."""
+    from matplotlib.markers import MarkerStyle
+    m = MarkerStyle(shape)
+    return m.get_path().transformed(m.get_transform())
+
+
+def _is_data_label(label: str) -> bool:
+    """True if an artist label looks like real data (not an internal/_nolegend_)."""
+    return bool(label) and not label.startswith("_")
+
+
+def _apply_markers(ax: Axes, cfg: PlotConfig):
+    from matplotlib.collections import PathCollection
+
+    # ── Scatter points (PathCollection only — skips filled fields/fill_between) ──
+    for coll in ax.collections:
+        if not isinstance(coll, PathCollection):
+            continue
+        label = coll.get_label()
+        gstyle = cfg.group_styles.get(label, {}) if _is_data_label(label) else {}
+
+        # size: per-group overrides global
+        size = gstyle.get("size", cfg.marker_size)
+        if size is not None:
+            coll.set_sizes([size])
+
+        # shape: per-group overrides global
+        shape = gstyle.get("marker", cfg.marker_shape)
+        if shape:
+            coll.set_paths([_marker_path(shape)])
+
+        # color: per-group overrides single global color
+        color = gstyle.get("color", cfg.marker_color)
+        if color is not None:
+            coll.set_facecolor(color)
+
+        if cfg.marker_edgecolor is not None:
+            coll.set_edgecolor(cfg.marker_edgecolor)
+        if cfg.marker_edgewidth is not None:
+            coll.set_linewidth(cfg.marker_edgewidth)
+        if cfg.marker_alpha is not None:
+            coll.set_alpha(cfg.marker_alpha)
+
+    # ── Line-based series (REE / spider patterns) ───────────────────────────────
+    for line in ax.lines:
+        label = line.get_label()
+        gstyle = cfg.group_styles.get(label, {}) if _is_data_label(label) else {}
+
+        if cfg.line_width is not None:
+            line.set_linewidth(cfg.line_width)
+
+        has_marker = line.get_marker() not in (None, "None", "")
+        size = gstyle.get("size", cfg.marker_size)
+        if size is not None and has_marker:
+            # scatter 'size' is area (pts²); line markersize is diameter (pts)
+            line.set_markersize(size ** 0.5 if size > 20 else size)
+
+        shape = gstyle.get("marker", cfg.marker_shape)
+        if shape and has_marker:
+            line.set_marker(shape)
+
+        color = gstyle.get("color", cfg.marker_color)
+        if color is not None:
+            line.set_color(color)
+            line.set_markerfacecolor(color)
+
+
+def customize(fig: Figure, config: PlotConfig | None = None,
+              ax_index: int | None = None, **overrides) -> Figure:
+    """
+    Apply a PlotConfig (and/or keyword overrides) to a figure.
+
+    Parameters
+    ----------
+    fig       : the Figure to modify (returned by any diagram function)
+    config    : a PlotConfig object (optional)
+    ax_index  : if the figure has multiple subplots, restrict to this axis
+                (None = apply to all axes)
+    **overrides : quick shortcuts, e.g.
+                  title="...", xlabel="...", ylabel="...",
+                  xlim=(0,10), ylim=(0,5), xscale="log",
+                  title_fontsize=14, font_family="serif", legend_loc="upper left"
+
+    Returns the same Figure (modified in place).
+    """
+    if config is None:
+        config = PlotConfig()
+
+    # merge quick overrides into config
+    _merge_overrides(config, overrides)
+
+    # figure-level
+    if config.figsize is not None:
+        fig.set_size_inches(*config.figsize)
+    if config.facecolor is not None:
+        fig.set_facecolor(config.facecolor)
+    if config.dpi is not None:
+        fig.set_dpi(config.dpi)
+    if config.font.family is not None:
+        plt.rcParams["font.family"] = config.font.family
+        for ax in fig.axes:
+            for item in ([ax.title, ax.xaxis.label, ax.yaxis.label] +
+                         ax.get_xticklabels() + ax.get_yticklabels()):
+                item.set_fontfamily(config.font.family)
+
+    axes = fig.axes
+    if ax_index is not None:
+        axes = [fig.axes[ax_index]]
+
+    for ax in axes:
+        _apply_title(ax, config.title)
+        _apply_axis(ax, "x", config.x)
+        _apply_axis(ax, "y", config.y)
+        _apply_spines(ax, config.spines)
+        _apply_markers(ax, config)
+        _apply_legend(ax, config.legend)   # after markers, so swatches match new styles
+
+        for ann in config.annotations:
+            ax.annotate(**ann)
+        for txt in config.texts:
+            ax.text(**txt)
+
+    fig.tight_layout()
+    return fig
+
+
+def _merge_overrides(config: PlotConfig, ov: dict[str, Any]):
+    """Map flat keyword shortcuts onto the nested config structure."""
+    mapping = {
+        # title
+        "title": ("title", "text"),
+        "title_fontsize": ("title", "fontsize"),
+        "title_color": ("title", "color"),
+        "title_weight": ("title", "fontweight"),
+        "title_loc": ("title", "loc"),
+        # x axis
+        "xlabel": ("x", "label"),
+        "xlim": ("x", "lim"),
+        "xscale": ("x", "scale"),
+        "xticks": ("x", "ticks"),
+        "xticklabels": ("x", "ticklabels"),
+        "xlabel_fontsize": ("x", "label_fontsize"),
+        "xtick_fontsize": ("x", "tick_fontsize"),
+        "xtick_rotation": ("x", "tick_rotation"),
+        "invert_x": ("x", "invert"),
+        # y axis
+        "ylabel": ("y", "label"),
+        "ylim": ("y", "lim"),
+        "yscale": ("y", "scale"),
+        "yticks": ("y", "ticks"),
+        "yticklabels": ("y", "ticklabels"),
+        "ylabel_fontsize": ("y", "label_fontsize"),
+        "ytick_fontsize": ("y", "tick_fontsize"),
+        "invert_y": ("y", "invert"),
+        # legend
+        "legend_loc": ("legend", "loc"),
+        "legend_fontsize": ("legend", "fontsize"),
+        "legend_title": ("legend", "title"),
+        "legend_ncol": ("legend", "ncol"),
+        "show_legend": ("legend", "show"),
+        # font
+        "font_family": ("font", "family"),
+        "font_size": ("font", "base_size"),
+    }
+    direct = {"figsize", "facecolor", "dpi", "marker_size", "marker_shape",
+              "marker_color", "marker_edgecolor", "marker_edgewidth",
+              "marker_alpha", "line_width", "group_styles"}
+
+    for key, val in ov.items():
+        if key in mapping:
+            section, attr = mapping[key]
+            setattr(getattr(config, section), attr, val)
+        elif key in direct:
+            setattr(config, key, val)
+        else:
+            raise KeyError(f"Unknown customization override: '{key}'")

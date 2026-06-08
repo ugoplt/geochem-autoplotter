@@ -1,0 +1,117 @@
+"""
+Auto-plot engine: detects available data and generates all relevant diagrams.
+"""
+from __future__ import annotations
+from pathlib import Path
+import matplotlib.pyplot as plt
+
+from ..recognizer import RecognizedDataset
+from ..style import apply_publication_style, save_figure
+from . import (
+    harker, tas, afm, k2o_sio2, anorthite_alkali, shand,
+    ree_pattern, la_yb_yb, eu_anomaly,
+    spider_pm, spider_morb,
+    nb_y_zr_y, zr_ti, th_yb_nb_yb, la_yb_nb_yb, cr_ni, zr_nb,
+    sr_nd, pb_pb,
+    sr_y, la_yb, fertility_crossplot,
+    boxplot, violin, histogram, correlation_heatmap,
+    scatter_matrix, pca_biplot, dendrogram, density_scatter,
+)
+
+
+def auto_plot_all(dataset: RecognizedDataset,
+                  output_dir: str | Path = "figures",
+                  group_col: str = None,
+                  formats: tuple = ("pdf", "png"),
+                  publication_style: bool = True) -> list[Path]:
+    """
+    Auto-detect available geochemical data and generate all relevant diagrams.
+
+    Parameters
+    ----------
+    dataset      : RecognizedDataset from geochem.load()
+    output_dir   : folder for saved figures
+    group_col    : canonical column name to color-code groups (e.g. "Rock_type")
+    formats      : output file formats
+    publication_style : apply publication-ready matplotlib settings
+
+    Returns list of saved file paths.
+    """
+    if publication_style:
+        apply_publication_style()
+
+    out = Path(output_dir)
+    out.mkdir(parents=True, exist_ok=True)
+
+    df = dataset.canonical_df()
+    saved = []
+
+    # resolve group column (raw or canonical)
+    grp = None
+    if group_col:
+        grp = group_col if group_col in df.columns else None
+
+    def _try(name: str, fn, **kw):
+        try:
+            fig = fn(df, group_col=grp, **kw)
+            path = out / name
+            save_figure(fig, str(path), formats=formats)
+            plt.close(fig)
+            saved.append(path)
+            print(f"[OK]  {name}")
+        except ValueError as e:
+            print(f"[SKIP] {name}: {e}")
+        except Exception as e:
+            print(f"[ERR]  {name}: {e}")
+
+    print("\n=== Auto-generating geochemical diagrams ===\n")
+
+    # ── Major elements
+    _try("harker",          harker)
+    _try("tas",             tas)
+    _try("afm",             afm)
+    _try("k2o_sio2",        k2o_sio2)
+    _try("shand_index",     shand)
+    _try("mali_frost",      anorthite_alkali)
+
+    # ── REE
+    _try("ree_chondrite_mcdonough", ree_pattern,
+         normalization="mcdonough1995")
+    _try("ree_chondrite_boynton",   ree_pattern,
+         normalization="boynton1984")
+    _try("la_yb_vs_yb",     la_yb_yb)
+    _try("eu_anomaly",      eu_anomaly)
+
+    # ── Spider diagrams
+    _try("spider_primitive_mantle", spider_pm)
+    _try("spider_nmorb",            spider_morb)
+
+    # ── Trace element discrimination
+    _try("nb_y_zr_y",       nb_y_zr_y)
+    _try("zr_ti",           zr_ti)
+    _try("th_yb_nb_yb",     th_yb_nb_yb)
+    _try("la_yb_nb_yb",     la_yb_nb_yb)
+    _try("cr_ni",           cr_ni)
+    _try("zr_nb",           zr_nb)
+
+    # ── Isotopes
+    _try("sr_nd_isotopes",  sr_nd)
+    _try("pb_pb_isotopes",  pb_pb)
+
+    # ── Fertility
+    _try("fertility_sr_y",        sr_y)
+    _try("fertility_la_yb",       la_yb)
+    _try("fertility_crossplot",   fertility_crossplot)
+
+    # ── Statistics
+    _try("stat_boxplot",        boxplot)
+    _try("stat_violin",         violin)
+    _try("stat_histogram",      histogram)
+    _try("stat_correlation",    correlation_heatmap)
+    _try("stat_scatter_matrix", scatter_matrix)
+    _try("stat_pca_biplot",     pca_biplot)
+    _try("stat_dendrogram",     dendrogram)
+    _try("stat_density_scatter", density_scatter)
+
+    print(f"\n{len(saved)} figure(s) saved to '{out.resolve()}'\n")
+    return saved

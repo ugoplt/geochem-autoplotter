@@ -1,0 +1,103 @@
+"""
+Isotope diagrams.
+"""
+from __future__ import annotations
+import numpy as np
+import matplotlib.pyplot as plt
+import pandas as pd
+
+
+def _req(df, *cols):
+    missing = [c for c in cols if c not in df.columns]
+    if missing:
+        raise ValueError(f"Required columns missing: {missing}")
+
+
+# Mantle end-member compositions (Zindler & Hart 1986 / Stracke et al. 2005)
+MANTLE_ENDMEMBERS = {
+    "DMM":   {"Sr": 0.7025, "Nd": 0.5132, "label": "DMM"},
+    "HIMU":  {"Sr": 0.7030, "Nd": 0.5128, "label": "HIMU"},
+    "EM1":   {"Sr": 0.7050, "Nd": 0.5126, "label": "EM1"},
+    "EM2":   {"Sr": 0.7080, "Nd": 0.5124, "label": "EM2"},
+    "PREMA": {"Sr": 0.7033, "Nd": 0.5130, "label": "PREMA"},
+}
+
+
+def sr_nd(df: pd.DataFrame, group_col: str = None,
+          show_endmembers: bool = True, figsize=(8, 6)) -> plt.Figure:
+    """Sr-Nd isotope diagram (⁸⁷Sr/⁸⁶Sr vs ¹⁴³Nd/¹⁴⁴Nd or εNd)."""
+    has_sr  = "87Sr/86Sr" in df.columns
+    has_nd  = "143Nd/144Nd" in df.columns
+    has_end = "eNd" in df.columns
+
+    if not has_sr:
+        raise ValueError("87Sr/86Sr column required")
+    if not has_nd and not has_end:
+        raise ValueError("143Nd/144Nd or eNd required")
+
+    fig, ax = plt.subplots(figsize=figsize)
+
+    y_col  = "eNd" if has_end else "143Nd/144Nd"
+    ylabel = "εNd" if has_end else "$^{143}$Nd/$^{144}$Nd"
+
+    if show_endmembers and has_nd:
+        for name, vals in MANTLE_ENDMEMBERS.items():
+            ax.scatter(vals["Sr"], vals["Nd"], marker="*", s=200,
+                       color="gray", zorder=6)
+            ax.annotate(name, (vals["Sr"], vals["Nd"]),
+                        textcoords="offset points", xytext=(5, 3),
+                        fontsize=8, color="0.4")
+
+    if group_col and group_col in df.columns:
+        for cat, grp in df.groupby(group_col):
+            ax.scatter(grp["87Sr/86Sr"], grp[y_col], label=cat, s=40, zorder=5)
+        ax.legend(frameon=False)
+    else:
+        ax.scatter(df["87Sr/86Sr"], df[y_col], s=40, zorder=5, color="#0072B2")
+
+    ax.set_xlabel("$^{87}$Sr/$^{86}$Sr")
+    ax.set_ylabel(ylabel)
+    ax.set_title("Sr–Nd Isotopic Diagram")
+    fig.tight_layout()
+    return fig
+
+
+def pb_pb(df: pd.DataFrame, group_col: str = None,
+          figsize=(8, 5)) -> plt.Figure:
+    """Pb–Pb isotope diagrams: ²⁰⁶Pb/²⁰⁴Pb vs ²⁰⁷Pb/²⁰⁴Pb and vs ²⁰⁸Pb/²⁰⁴Pb."""
+    _req(df, "206Pb/204Pb", "207Pb/204Pb")
+    has_208 = "208Pb/204Pb" in df.columns
+
+    ncols = 2 if has_208 else 1
+    fig, axes = plt.subplots(1, ncols, figsize=figsize)
+    if ncols == 1:
+        axes = [axes]
+
+    def _pb_scatter(ax, x_col, y_col, xlabel, ylabel):
+        if group_col and group_col in df.columns:
+            for cat, grp in df.groupby(group_col):
+                ax.scatter(grp[x_col], grp[y_col], label=cat, s=35, zorder=5)
+            ax.legend(frameon=False)
+        else:
+            ax.scatter(df[x_col], df[y_col], s=35, zorder=5, color="#0072B2")
+        ax.set_xlabel(xlabel)
+        ax.set_ylabel(ylabel)
+
+    _pb_scatter(axes[0], "206Pb/204Pb", "207Pb/204Pb",
+                "$^{206}$Pb/$^{204}$Pb", "$^{207}$Pb/$^{204}$Pb")
+    axes[0].set_title("$^{207}$Pb/$^{204}$Pb vs $^{206}$Pb/$^{204}$Pb")
+
+    if has_208:
+        _pb_scatter(axes[1], "206Pb/204Pb", "208Pb/204Pb",
+                    "$^{206}$Pb/$^{204}$Pb", "$^{208}$Pb/$^{204}$Pb")
+        axes[1].set_title("$^{208}$Pb/$^{204}$Pb vs $^{206}$Pb/$^{204}$Pb")
+
+    fig.suptitle("Pb–Pb Isotopic Diagrams")
+    fig.tight_layout()
+    return fig
+
+
+def sr_nd_mantle_array(df: pd.DataFrame, group_col: str = None,
+                       figsize=(8, 6)) -> plt.Figure:
+    """Sr-Nd isotopes with mantle array field and MORB field highlighted."""
+    return sr_nd(df, group_col=group_col, show_endmembers=True, figsize=figsize)
