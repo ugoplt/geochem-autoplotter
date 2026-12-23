@@ -1,5 +1,7 @@
 # geochem-autoplotter
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25570552.svg)](https://doi.org/10.5281/zenodo.25570552)
+
 Génère automatiquement des diagrammes géochimiques de qualité publication à partir
 de n'importe quel tableur (CSV ou Excel), quels que soient les noms de colonnes.
 
@@ -298,7 +300,12 @@ compté à part (`skip`), ni réussi ni en échec.
 
 ## Citer
 
-La référence est dans `CITATION.cff` (bouton « Cite this repository » sur GitHub).
+> Pillault, U. (2026). geochem-autoplotter: automatic geochemical diagrams from any
+> spreadsheet (v1.0.0). Zenodo. https://doi.org/10.5281/zenodo.25570552
+
+Ce DOI mène toujours à la dernière version. Pour citer exactement la version 1.0.0 :
+https://doi.org/10.5281/zenodo.25570553. Formats APA et BibTeX : bouton « Cite this
+repository » sur GitHub.
 
 ## Structure
 
