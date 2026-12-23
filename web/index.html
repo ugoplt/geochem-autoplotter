@@ -4,21 +4,105 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Geochem Autoplotter</title>
-  <meta name="description" content="Diagrammes géochimiques à partir d'un tableur, dans le navigateur.">
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@stlite/browser@1.14.0/build/stlite.css">
+  <meta name="description" content="Du tableau du labo aux diagrammes géochimiques, dans le navigateur. Gratuit, sans inscription : le fichier reste sur ton ordinateur.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6'/><circle cx='11' cy='20' r='5' fill='%23ffd76a'/><path d='M22 6l6 10H16z' fill='%23fff'/></svg>">
+  <link rel="preload" href="archivo.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="site.css">
 </head>
 <body>
-  <noscript>Cette page a besoin de JavaScript.</noscript>
-  <div id="root"></div>
-  <!-- app.py tourne dans le navigateur (stlite) : les tableurs ne quittent pas l'ordinateur -->
-  <script type="module">
-    import { mount } from "https://cdn.jsdelivr.net/npm/@stlite/browser@1.14.0/build/stlite.js";
-    mount({
-      entrypoint: "app.py",
-      requirements: ["matplotlib", "scipy", "openpyxl", "python-calamine"],
-      archives: [{ url: new URL("app.tar.gz", location.href).href, format: "gztar" }],
-      streamlitConfig: { "client.toolbarMode": "viewer" },
-    }, document.getElementById("root"));
-  </script>
+<noscript>Cette page a besoin de JavaScript.</noscript>
+
+<div id="home">
+  <header>
+    <span class="name">Geochem Autoplotter</span>
+    <nav>
+      <button class="link" data-info="sources">Sources</button>
+      <button class="link" data-info="cite">Citer</button>
+      <a href="https://github.com/ugoplt/geochem-autoplotter">Code</a>
+    </nav>
+  </header>
+  <main class="start">
+    <div>
+      <h1>Du tableau du labo aux diagrammes</h1>
+      <p>Dépose ton fichier : les colonnes et les unités sont reconnues, les diagrammes possibles sont tracés.</p>
+      <div class="drop" id="drop">
+        <div id="idle">
+          <strong>Dépose ton tableau ici</strong>
+          <button class="main" id="choose">Choisir un fichier</button>
+          <small>CSV ou Excel. Le fichier reste sur ton ordinateur.</small>
+        </div>
+        <div id="busy" role="status" hidden>
+          <strong id="busy-title"></strong>
+          <progress id="busy-bar" max="1"></progress>
+          <small id="busy-step"></small>
+        </div>
+        <input type="file" id="file" accept=".csv,.xlsx,.xls,.txt,.tsv" aria-label="Tableau à ouvrir" hidden>
+      </div>
+      <p class="error" id="open-error" role="alert" hidden></p>
+      <div class="try">
+        <p>Pas de fichier sous la main ? Essaie avec un exemple :</p>
+        <div>
+          <button class="plain" data-example="roches">Roches volcaniques, 8 analyses</button>
+          <button class="plain" data-example="zircons">Zircons d’Alaska, 852 grains</button>
+        </div>
+      </div>
+    </div>
+    <figure class="show">
+      <img src="apercu.svg" width="640" height="500" alt="Diagramme TAS : huit roches volcaniques, du basalte à la rhyolite">
+      <figcaption>Exemple de figure : diagramme TAS</figcaption>
+    </figure>
+  </main>
+  <footer>
+    <span>33 diagrammes, limites vérifiées sur les publications</span>
+    <span>Export PDF, PNG, SVG et EPS</span>
+    <span>Gratuit, sans inscription</span>
+    <span>Ugo Pillault</span>
+  </footer>
+</div>
+
+<div id="tool" hidden>
+  <header>
+    <button class="plain" id="back">Changer de fichier</button>
+    <div class="file"><b id="file-name"></b><button class="link" id="file-summary"></button></div>
+    <button class="main" id="all"></button>
+  </header>
+  <nav id="list" aria-label="Diagrammes"></nav>
+  <div id="pick"><select id="pick-select" aria-label="Diagramme"></select></div>
+  <main id="view">
+    <div class="bar"><h2 id="title"></h2><div id="downloads"></div></div>
+    <div id="notes" class="note" hidden></div>
+    <div id="figure" aria-live="polite"><img id="picture" alt="" hidden><p id="message" hidden></p></div>
+  </main>
+  <aside id="set" aria-label="Réglages"></aside>
+</div>
+
+<div id="say" role="status" hidden></div>
+<dialog id="info"><div id="info-body"></div><button class="main" id="info-close">Fermer</button></dialog>
+
+<template id="sources">
+  <h2>Sources des limites</h2>
+  <ul>
+    <li><b>TAS</b> : Le Bas et al. (1986), Le Maitre et al. (2002), Irvine &amp; Baragar (1971)</li>
+    <li><b>AFM</b> : Irvine &amp; Baragar (1971), Rickwood (1989)</li>
+    <li><b>K<sub>2</sub>O vs SiO<sub>2</sub></b> : Peccerillo &amp; Taylor (1976), Rickwood (1989)</li>
+    <li><b>MALI</b> : Frost et al. (2001)</li>
+    <li><b>Nb/Y vs Zr/Y</b> : Fitton et al. (1997)</li>
+    <li><b>Zr/TiO<sub>2</sub> vs Nb/Y</b> : Winchester &amp; Floyd (1977)</li>
+    <li><b>Th/Yb vs Nb/Yb</b> : Pearce (2008)</li>
+    <li><b>Sr-Nd</b> : Jacobsen &amp; Wasserburg (1980), DePaolo &amp; Wasserburg (1976)</li>
+    <li><b>Pb-Pb</b> : Hart (1984)</li>
+    <li><b>Fertilité</b> : Richards &amp; Kerrich (2007), Lu et al. (2016)</li>
+    <li><b>Oxydation du zircon</b> : Loucks et al. (2020), Ferry &amp; Watson (2007)</li>
+    <li><b>Normalisations</b> : McDonough &amp; Sun (1995), Boynton (1984), Sun &amp; McDonough (1989)</li>
+    <li><b>Zircons d’Alaska</b> : Kreiner &amp; Vazquez (2022), <a href="https://doi.org/10.5066/P9Q6GYMH">10.5066/P9Q6GYMH</a></li>
+  </ul>
+</template>
+<template id="cite">
+  <h2>Citer l’outil</h2>
+  <p>Pillault, U. (2026). geochem-autoplotter: automatic geochemical diagrams from any spreadsheet. Zenodo.
+    <a href="https://doi.org/10.5281/zenodo.25570552">10.5281/zenodo.25570552</a></p>
+  <p>Cite aussi l’article dont vient chaque diagramme : la liste est dans « Sources ».</p>
+</template>
+<script type="module" src="site.js"></script>
 </body>
 </html>

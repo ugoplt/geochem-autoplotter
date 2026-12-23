@@ -275,7 +275,7 @@ def _auto_xy(df, x, y):
         candidates = [c for c in cols if c != x]
         if x is not None and candidates:
             corr = df[[x] + candidates].corr().loc[x, candidates].abs()
-            y = corr.idxmax()
+            y = corr.idxmax() if corr.notna().any() else candidates[0]
         elif candidates:
             y = candidates[0]
     return x, y

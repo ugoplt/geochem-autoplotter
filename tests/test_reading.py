@@ -159,3 +159,10 @@ def test_names_avoid_points_and_each_other(rocks):
     assert len(boxes) == 8
     assert not [1 for i, a in enumerate(boxes) for b in boxes[i + 1:] if a.overlaps(b)]
     assert not [1 for b in boxes for x, y in points if b.contains(x, y)]
+
+
+def test_density_plot_with_columns_that_never_vary():
+    # aucune corrélation à calculer : il faut quand même choisir un axe Y
+    df = pd.DataFrame({"SiO2": [55.0, 60, 61], "Na2O": [3.0, 3, 3], "K2O": [2.0, 2, 2]})
+    ax = geochem.diagrams.density_scatter(df).axes[0]
+    assert "SiO" in ax.get_xlabel() and "Na" in ax.get_ylabel()

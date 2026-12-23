@@ -1,0 +1,640 @@
+const $ = selector => document.querySelector(selector);
+const $$ = selector => [...document.querySelectorAll(selector)];
+
+/** An element. Texts go in as text: names come from the visitor's file. */
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else if (key in node && key !== "list") node[key] = value;
+    else node.setAttribute(key, value);
+  }
+  // no line may start with the ":" or the "%" of a French sentence
+  const glue = c => typeof c === "string" && /^(P|LI)$/.test(node.tagName) ? c.replace(/ ([:%»])/g, "\u00a0$1") : c;
+  node.append(...children.filter(c => c != null).map(glue));
+  return node;
+}
+
+let toast;
+function say(text) {
+  $("#say").textContent = text;
+  $("#say").hidden = false;
+  clearTimeout(toast);
+  toast = setTimeout(() => { $("#say").hidden = true; }, 5000);
+}
+
+function dialog(...content) {
+  $("#info-body").replaceChildren(...content);
+  if (!$("#info").open) $("#info").showModal();
+  $("#info").scrollTop = 0;
+}
+$("#info-close").onclick = () => $("#info").close();
+$$("[data-info]").forEach(b => { b.onclick = () => dialog($("#" + b.dataset.info).content.cloneNode(true)); });
+
+const plural = (n, word) => `${n} ${word}${n > 1 ? "s" : ""}`;
+
+// ── Python, in worker.js ─────────────────────────────────────────────────────
+
+const python = new Worker("worker.js", { type: "module" });
+const waiting = new Map();
+let options, lastId = 0, onProgress = () => {};
+let stage = { text: "", share: 0 }, broken = false;
+
+function ask(action, args = {}) {
+  return new Promise((resolve, reject) => {
+    waiting.set(++lastId, { resolve, reject });
+    python.postMessage({ id: lastId, action, ...args });
+  });
+}
+
+function startFailed() {
+  broken = true;
+  $("#busy").hidden = true;
+  $("#idle").hidden = false;
+  openError("L’outil n’a pas pu se charger. Vérifie la connexion, puis recharge la page.");
+  $$("#choose, [data-example]").forEach(b => { b.disabled = true; });
+}
+python.onerror = startFailed;
+
+python.onmessage = ({ data }) => {
+  if (data.step) { stage = { text: data.step, share: data.share }; showStage(); }
+  else if (data.ready) { options = data.ready; stage = null; showStage(); }
+  else if (data.failed) startFailed();
+  else if (data.total) onProgress(data.done, data.total);
+  else {
+    const { resolve, reject } = waiting.get(data.id);
+    waiting.delete(data.id);
+    if (data.error === undefined) resolve(data.result); else reject(Error(data.error));
+  }
+};
+
+function showStage() {
+  $("#busy-step").textContent = stage ? stage.text + "…" : "Lecture du tableau…";
+  $("#busy-bar").value = stage ? stage.share : 0.95;
+}
+
+// ── Opening a table ──────────────────────────────────────────────────────────
+
+let info, settings, current, fileName;
+
+function openError(text) {
+  $("#open-error").textContent = text || "";
+  $("#open-error").hidden = !text;
+}
+
+const EXAMPLES = { roches: "Exemple : roches volcaniques", zircons: "Exemple : zircons d’Alaska (USGS)" };
+let opening = false;
+
+async function open(request, label) {
+  if (opening || broken) return;
+  opening = true;
+  openError();
+  $("#busy-title").textContent = label;
+  $("#idle").hidden = true;
+  $("#busy").hidden = false;
+  $$("[data-example]").forEach(b => { b.disabled = true; });
+  showStage();
+  try {
+    info = await ask("open", request);
+    settings = info.settings;
+    fileName = label;
+    if (!info.first) throw Error("Ce tableau est lu, mais aucun diagramme n’est possible : "
+      + "il faut au moins deux éléments ou oxydes, avec des valeurs.");
+    showTool();
+  } catch (e) {
+    openError(e.message);
+  } finally {
+    opening = false;
+    $("#busy").hidden = true;
+    $("#idle").hidden = false;
+    $$("[data-example]").forEach(b => { b.disabled = broken; });
+    $("#file").value = "";
+  }
+}
+
+async function openFile(file) {
+  if (!file) return;
+  if (!/\.(csv|xlsx?|txt|tsv)$/i.test(file.name)) {
+    openError(`« ${file.name} » n’est pas un tableau : il faut un fichier CSV ou Excel.`);
+    return;
+  }
+  open({ name: file.name, data: await file.arrayBuffer() }, file.name);
+}
+
+$$("[data-example]").forEach(b => {
+  b.onclick = () => open({ example: b.dataset.example }, EXAMPLES[b.dataset.example]);
+});
+$("#choose").onclick = () => $("#file").click();
+$("#file").onchange = e => openFile(e.target.files[0]);
+
+// A file dropped anywhere is opened, also over another table
+addEventListener("dragover", e => { e.preventDefault(); $("#drop").classList.add("over"); });
+addEventListener("dragleave", e => { if (!e.relatedTarget) $("#drop").classList.remove("over"); });
+addEventListener("drop", e => {
+  e.preventDefault();
+  $("#drop").classList.remove("over");
+  const file = e.dataTransfer.files[0];
+  if (!file) return;
+  if (!$("#tool").hidden) showHome();
+  openFile(file);
+});
+
+function showHome() {
+  $("#tool").hidden = true;
+  $("#home").hidden = false;
+  if (location.hash) history.back();
+}
+$("#back").onclick = showHome;
+// The Back and Forward buttons of the browser
+addEventListener("popstate", () => {
+  const tool = location.hash === "#outil" && info?.first;
+  $("#tool").hidden = !tool;
+  $("#home").hidden = Boolean(tool);
+});
+if (location.hash) history.replaceState(null, "", location.pathname);
+
+function showTool() {
+  current = info.first;
+  $("#home").hidden = true;
+  $("#tool").hidden = false;
+  if (location.hash !== "#outil") history.pushState(null, "", "#outil");
+  scrollTo(0, 0);
+  $("#file-name").textContent = fileName;
+  document.title = `${fileName} · Geochem Autoplotter`;
+  showNotes();
+  buildPanel();
+  refresh();
+}
+
+function showNotes() {
+  const known = info.columns.filter(c => c.name).length, all = info.columns.length;
+  $("#file-summary").textContent = `${info.rows} analyses, `
+    + (known === all ? `${all} colonnes reconnues` : `${known} colonnes reconnues sur ${all}`);
+  $("#file-summary").onclick = showReading;
+  $("#notes").hidden = !info.notes.length;
+  $("#notes").replaceChildren(
+    el("span", {}, info.notes.length > 1
+      ? `À la lecture : ${info.notes[0]} (et ${plural(info.notes.length - 1, "autre")})` : `À la lecture : ${info.notes[0]}`),
+    el("button", { className: "link", onclick: showReading }, "Voir"),
+    el("button", { className: "link", onclick: () => { $("#notes").hidden = true; } }, "Masquer"));
+}
+
+function showReading() {
+  dialog(
+    el("h2", {}, "Lecture du fichier"),
+    info.notes.length ? el("ul", {}, ...info.notes.map(n => el("li", {}, n))) : el("p", {}, "Rien n’a été retiré."),
+    el("table", {},
+      el("thead", {}, el("tr", {}, ...["Colonne", "Lue comme", "Unité"].map(t => el("th", {}, t)))),
+      el("tbody", {}, ...info.columns.map(c =>
+        el("tr", {}, el("td", {}, c.raw), el("td", {}, c.name || "non reconnue"), el("td", {}, c.unit))))));
+}
+
+// ── List of diagrams ─────────────────────────────────────────────────────────
+
+function showList() {
+  const possible = info.diagrams.filter(d => !d.why), others = info.diagrams.filter(d => d.why);
+  const rows = [], groups = [];
+  let family;
+  for (const { name, family: f } of possible) {
+    if (f !== family) {
+      family = f;
+      rows.push(el("h2", {}, f));
+      groups.push(el("optgroup", { label: f }));
+    }
+    rows.push(el("button", { "data-name": name, onclick: () => choose(name) }, name));
+    groups.at(-1).append(el("option", { value: name }, name));
+  }
+  const wasOpen = $("#list details")?.open, top = $("#list").scrollTop;
+  if (others.length) rows.push(el("details", { open: Boolean(wasOpen) },
+    el("summary", {}, plural(others.length, "indisponible")),
+    el("ul", {}, ...others.map(d => el("li", {}, el("b", {}, d.name), d.why)))));
+  // rebuilding would take the focus away while the arrow keys are used
+  const key = JSON.stringify(info.diagrams);
+  if ($("#list").dataset.key !== key) {
+    $("#list").dataset.key = key;
+    $("#list").replaceChildren(...rows);
+    $("#list").scrollTop = top;
+    $("#pick-select").replaceChildren(...groups);
+  }
+  $("#pick-select").value = current;
+  $("#all").textContent = `Tout télécharger (${possible.length})`;
+  markCurrent();
+}
+
+function markCurrent() {
+  for (const b of $$("#list button")) {
+    b.setAttribute("aria-current", b.dataset.name === current);
+    if (b.dataset.name === current) b.scrollIntoView({ block: "nearest" });
+  }
+}
+
+function choose(name) {
+  if (name === current) return;
+  current = name;
+  $("#pick-select").value = name;
+  markCurrent();
+  buildPanel();
+  refresh();
+}
+$("#pick-select").onchange = e => choose(e.target.value);
+$("#list").onkeydown = e => {
+  const move = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+  const all = $$("#list button"), next = all[all.indexOf(e.target) + move];
+  if (!move || !next) return;
+  e.preventDefault();
+  next.focus();
+  next.click();
+};
+
+// ── Figure ───────────────────────────────────────────────────────────────────
+
+const DPI = Math.min(110 * (devicePixelRatio || 1), 200);
+let drawing = false, again = false;
+
+/** Asks for the figure. While one is being drawn, only the last request counts. */
+async function refresh() {
+  $("#title").textContent = current;
+  if (drawing) { again = true; return; }
+  drawing = true;
+  const late = setTimeout(() => $("#figure").classList.add("late"), 350);
+  do {
+    again = false;
+    const name = current, sent = JSON.stringify(settings);
+    try {
+      info = await ask("update", { settings: sent });
+      if (!again) {
+        showList();
+        syncPanel();
+        const why = info.diagrams.find(d => d.name === name).why;
+        if (why) showMessage(why + ".");
+        else showPicture(await ask("draw", { name, settings: sent, fmt: "png", dpi: DPI }), name);
+      }
+    } catch (e) {
+      showMessage(`Cette figure n’a pas pu être tracée : ${e.message}`);
+    }
+  } while (again);
+  clearTimeout(late);
+  $("#figure").classList.remove("late");
+  drawing = false;
+}
+
+let pause;
+function change(patch, wait = 0) {
+  Object.assign(settings, patch);
+  clearTimeout(pause);
+  pause = setTimeout(refresh, wait);
+}
+
+function showPicture(png, name) {
+  URL.revokeObjectURL($("#picture").src);
+  $("#picture").src = URL.createObjectURL(new Blob([png], { type: "image/png" }));
+  $("#picture").alt = `Diagramme ${name}`;
+  $("#picture").hidden = false;
+  $("#message").hidden = true;
+  showDownloads(true);
+}
+
+function showMessage(text) {
+  $("#message").textContent = text;
+  $("#message").hidden = false;
+  $("#picture").hidden = true;
+  showDownloads(false);
+}
+
+// ── Files ────────────────────────────────────────────────────────────────────
+
+const TYPES = { pdf: "application/pdf", png: "image/png", svg: "image/svg+xml", eps: "application/postscript",
+                zip: "application/zip", json: "application/json" };
+const plainName = name => name.replaceAll("₂", "2").normalize("NFKD").replace(/[^\x00-\x7f]/g, "")
+  .replace(/\W+/g, "_").replace(/^_|_$/g, "");
+
+function save(content, name) {
+  const url = URL.createObjectURL(new Blob([content], { type: TYPES[name.split(".").pop()] }));
+  el("a", { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+async function whileBusy(button, text, work) {
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = text;
+  try { await work(button); } catch (e) { say(`Le fichier n’a pas pu être préparé : ${e.message}`); }
+  button.disabled = false;
+  button.textContent = label;
+}
+
+function showDownloads(possible) {
+  $("#downloads").replaceChildren(...(possible ? settings.formats : []).map(fmt =>
+    el("button", { className: "plain", title: `Télécharger en ${fmt.toUpperCase()}`, onclick: e =>
+      whileBusy(e.currentTarget, "…", async () => {
+        const name = current;
+        save(await ask("draw", { name, settings: JSON.stringify(settings), fmt, dpi: settings.dpi }),
+             `${plainName(name)}.${fmt}`);
+      }) }, fmt.toUpperCase())));
+}
+
+$("#all").onclick = e => {
+  if (!settings.formats.length) return say("Choisis au moins un format, dans « Fichiers ».");
+  whileBusy(e.currentTarget, "Préparation…", async button => {
+    onProgress = (done, total) => { button.textContent = `${done} sur ${total}`; };
+    save(await ask("archive", { settings: JSON.stringify(settings) }), "figures.zip");
+  });
+};
+
+// ── Settings panel ───────────────────────────────────────────────────────────
+// Each control writes in `settings`. `sync` holds what has to follow the answers of Python.
+
+let sync = [];
+const syncPanel = () => sync.forEach(f => f());
+const labels = pairs => pairs.map(([label, value]) => [label, value]);
+
+function field(label, control, { hint, id = "f" + (++lastId) } = {}) {
+  control.id = id;
+  return el("div", { className: "field" }, el("label", { htmlFor: id }, label), control,
+    hint ? el("p", {}, hint) : null);
+}
+
+/** choices: [[label, value]], values may be null */
+function select(choices, value, onpick, props = {}) {
+  const node = el("select", { ...props, onchange: () => onpick(choices[node.selectedIndex][1]) },
+    ...choices.map(([label]) => el("option", {}, label)));
+  node.selectedIndex = choices.findIndex(([, v]) => v === value);
+  return node;
+}
+const selectField = (label, key, choices, after = {}, more) =>
+  field(label, select(choices, settings[key], v => change({ [key]: v, ...after })), more);
+
+function range(label, value, [min, max, step], onmove, show = v => v) {
+  const out = el("output", {}, show(value)), id = "f" + (++lastId);
+  const input = el("input", { type: "range", id, min, max, step, oninput: () => {
+    out.textContent = show(+input.value);
+    onmove(+input.value);
+  } });
+  input.value = value;
+  return el("div", { className: "field" }, el("label", { htmlFor: id }, el("span", {}, label), out), input);
+}
+const rangeField = (label, key, limits, show) =>
+  range(label, settings[key], limits, v => change({ [key]: v }, 120), show);
+
+function check(label, key, onflip = () => {}, hint) {
+  const box = el("input", { type: "checkbox", checked: settings[key], onchange: () => {
+    change({ [key]: box.checked });
+    onflip();
+  } });
+  return el("div", { className: "field" }, el("label", { className: "check" }, box, label), hint ? el("p", {}, hint) : null);
+}
+
+function tags(values, chosen, onpick) {
+  return el("div", { className: "tags" }, ...values.map(v => {
+    const b = el("button", { type: "button", "aria-pressed": chosen.includes(v), onclick: () => {
+      const on = b.getAttribute("aria-pressed") !== "true";
+      b.setAttribute("aria-pressed", on);
+      onpick(v, on);
+    } }, v.toUpperCase && settings.formats === chosen ? v.toUpperCase() : v);
+    return b;
+  }));
+}
+const toggled = (list, v, on) => on ? [...list, v] : list.filter(x => x !== v);
+
+const fold = (title, ...content) =>
+  el("details", { className: "fold", open: opened.has(title), ontoggle: e => {
+    if (e.target.open) opened.add(title); else opened.delete(title);
+  } }, el("summary", {}, title), ...content);
+const opened = new Set();
+
+const percent = v => `${Math.round(v * 100)} %`;
+const SIZE = [5, 200, 1], ALPHA = [0.1, 1, 0.05];
+
+/** The groups without their own value for `key`: the choice for all takes over. */
+const forAll = key => Object.fromEntries(Object.entries(settings.groups).map(([g, own]) => {
+  const { [key]: _, ...rest } = own;
+  return [g, rest];
+}));
+
+function pointsForAll() {
+  const buttons = [["Pleins", "full"], ["Vides", "open"], ["Anneaux", "ring"]].map(([label, value]) =>
+    el("button", { type: "button", "aria-pressed": settings.fill === value, onclick: () => {
+      change({ fill: value, groups: forAll("fill") });
+      buildPanel();
+    } }, label));
+  return el("div", { className: "field" }, el("div", { className: "label", id: "points" }, "Points"),
+    el("div", { className: "seg", role: "group", "aria-labelledby": "points" }, ...buttons));
+}
+
+function groupRow(group) {
+  const own = patch => change({ groups: { ...settings.groups,
+    [group.name]: { ...settings.groups[group.name], ...patch } } }, 80);
+  const more = el("div", { className: "own", hidden: true },
+    field("Intérieur", select(labels(options.fills), group.fill, v => own({ fill: v }))),
+    range("Taille", group.size, SIZE, v => own({ size: v })),
+    range("Opacité", group.alpha, ALPHA, v => own({ alpha: v }), percent));
+  const button = el("button", { type: "button", className: "more", title: "Intérieur, taille et opacité",
+    "aria-label": `Autres réglages de ${group.name}`, "aria-expanded": false, onclick: () => {
+      more.hidden = !more.hidden;
+      button.setAttribute("aria-expanded", !more.hidden);
+    } }, "⋯");
+  return el("div", { className: "group" },
+    el("div", {},
+      el("input", { type: "color", value: group.color, "aria-label": `Couleur de ${group.name}`,
+                    oninput: e => own({ color: e.target.value }) }),
+      el("span", {}, group.name),
+      select(labels(options.shapes), group.shape, v => own({ shape: v }), { "aria-label": `Forme de ${group.name}` }),
+      button),
+    more);
+}
+
+function groupsField() {
+  const box = el("div", { className: "groups" });
+  let shown;
+  const show = () => {
+    // rebuilt only when the defaults or the groups change, not after each own choice
+    const s = info.settings;
+    const key = JSON.stringify([s.group, s.palette, s.shape, s.fill, s.size, s.alpha, info.groups.map(g => g.name)]);
+    if (key === shown) return;
+    shown = key;
+    box.replaceChildren(el("div", { className: "label" }, "Groupes"), ...info.groups.map(groupRow));
+  };
+  sync.push(show);
+  return box;
+}
+
+function namesField() {
+  const box = el("div", { hidden: !settings.names });
+  const list = el("div"), limit = 150;
+  const fill = (text = "") => {
+    const found = info.samples.filter(n => n.toLowerCase().includes(text.toLowerCase()));
+    list.replaceChildren(
+      tags(found.slice(0, limit), settings.named, (v, on) => change({ named: toggled(settings.named, v, on) })),
+      found.length > limit ? el("p", {}, `${found.length - limit} de plus : précise la recherche.`) : "");
+  };
+  const search = el("input", { type: "search", placeholder: "Chercher", oninput: () => fill(search.value) });
+  box.append(
+    info.names_cols.length > 1 ? field("Colonne des noms", select(info.names_cols.map(c => [c, c]),
+      settings.names_col ?? info.names_cols[0], v => change({ names_col: v, named: [] }))) : "",
+    field("Lesquels", search, { hint: info.rows > info.max_names
+      ? `Plus de ${info.max_names} analyses : choisis celles à nommer.` : "Aucun choisi : tous sont nommés." }),
+    el("div", { className: "field" }, list),
+    rangeField("Taille des noms", "names_size", [4, 14, 1]));
+  let known;
+  sync.push(() => {
+    const key = JSON.stringify(info.samples);
+    if (key !== known) { known = key; fill(search.value); }
+  });
+  return [check("Nommer les échantillons", "names", () => { box.hidden = !settings.names; }), box];
+}
+
+/** What only concerns the open diagram. */
+function ownField() {
+  if (["Boîtes à moustaches", "Violons", "Histogrammes", "Matrice de nuages"].includes(current)) {
+    const six = current === "Matrice de nuages" ? " Au moins 2, et 6 au plus." : "";
+    return el("div", { className: "field" }, el("div", { className: "label" }, "Éléments"),
+      tags(info.elements, settings.elements, (v, on) => change({ elements: toggled(settings.elements, v, on) }, 300)),
+      el("p", {}, "Aucun choisi : choix automatique." + six));
+  }
+  if (current === "ACP (biplot)") return check("Log-ratios centrés (clr)", "clr", undefined,
+    "Des concentrations somment à 100 % : quand l’une monte, les autres baissent. Les log-ratios évitent ces fausses corrélations.");
+  if (current === "Densité de points (2D)") {
+    const axis = [["Automatique", null], ...info.numeric.map(c => [c, c])];
+    return el("div", {}, selectField("Axe X", "density_x", axis), selectField("Axe Y", "density_y", axis));
+  }
+  return null;
+}
+
+function cleaningFold() {
+  const more = el("div"), report = el("p", { className: "note" });
+  const flip = () => more.replaceChildren(...[
+    settings.totals ? range("Total minimal (%)", settings.total_min, [80, 100, 1], v => change({ total_min: v }, 150)) : null,
+    settings.totals ? range("Total maximal (%)", settings.total_max, [100, 120, 1], v => change({ total_max: v }, 150)) : null,
+    settings.outliers ? range("Seuil (plus bas : plus strict)", settings.threshold, [1.5, 6, 0.5], v => change({ threshold: v }, 150)) : null,
+    settings.outliers && settings.group ? check("Calcul groupe par groupe", "per_group") : null,
+  ].filter(Boolean));
+  flip();
+  sync.push(() => {
+    const c = info.cleaning;
+    report.hidden = !c;
+    if (!c) return;
+    report.replaceChildren(c.flags.length
+      ? `${plural(c.flags.length, "valeur")} hors norme : ${plural(c.cells, "cellule")} vidée${c.cells > 1 ? "s" : ""}, `
+        + `${plural(c.rows, "analyse")} retirée${c.rows > 1 ? "s" : ""}. ` : "Rien à retirer.");
+    if (c.flags.length) report.append(el("button", { className: "link", onclick: () => dialog(
+      el("h2", {}, "Valeurs hors norme"),
+      el("table", {}, el("thead", {}, el("tr", {}, ...["Échantillon", "Colonne", "Valeur", "Raison"].map(t => el("th", {}, t)))),
+        el("tbody", {}, ...c.flags.slice(0, 500).map(row => el("tr", {}, ...row.map(v => el("td", {}, v)))))),
+      c.flags.length > 500 ? el("p", {}, `Les 500 premières sur ${c.flags.length}.`) : null) }, "Voir la liste"));
+  });
+  return fold("Valeurs bizarres",
+    check("Retirer les valeurs impossibles", "impossible", undefined, "Concentration négative, oxyde au-dessus de 100 %, rapport isotopique hors plage."),
+    check("Retirer les totaux d’oxydes loin de 100 %", "totals", flip),
+    field("Valeurs très écartées", select([["Garder", null], ["Retirer (MAD, robuste)", "mad"], ["Retirer (IQR, boîte à moustaches)", "iqr"]],
+      settings.outliers, v => { change({ outliers: v }); flip(); })),
+    more,
+    check("Retirer toute l’analyse, pas seulement la valeur", "drop"),
+    report);
+}
+
+function titleField() {
+  const input = el("input", { type: "text", placeholder: "Titre de départ", value: settings.titles[current] || "",
+    oninput: () => {
+      const { [current]: _, ...others } = settings.titles;
+      change({ titles: input.value ? { ...others, [current]: input.value } : others }, 300);
+    } });
+  return field("Titre de ce diagramme", input);
+}
+
+// Kept out of the settings file: they belong to one table, not to a style
+const TABLE_ONLY = ["impossible", "totals", "total_min", "total_max", "outliers", "threshold", "per_group", "drop",
+                    "named", "names_col", "density_x", "density_y"];
+
+function keepField() {
+  const file = el("input", { type: "file", accept: ".json", hidden: true, onchange: async () => {
+    let given;
+    try { given = JSON.parse(await file.files[0].text()); } catch { given = null; }
+    if (!given || !Object.keys(settings).some(k => k in given)) return say("Ce fichier ne contient pas de réglages de ce site.");
+    const answer = await ask("update", { settings: JSON.stringify({ ...settings, ...given }) });
+    settings = answer.settings;
+    info = answer;
+    buildPanel();
+    refresh();
+    say("Réglages repris.");
+  } });
+  return el("div", { className: "keep" },
+    el("button", { className: "plain", onclick: () => {
+      const style = Object.fromEntries(Object.entries(settings).filter(([k]) => !TABLE_ONLY.includes(k)));
+      save(JSON.stringify(style, null, 1), "style_geochem.json");
+    } }, "Enregistrer ces réglages"),
+    el("button", { className: "link", onclick: () => file.click() }, "Reprendre des réglages"),
+    el("button", { className: "link", onclick: async () => {
+      settings = (await ask("update", { settings: "{}" })).settings;
+      buildPanel();
+      refresh();
+    } }, "Revenir au départ"),
+    file);
+}
+
+function paletteField() {
+  const strip = el("div", { className: "colors", "aria-hidden": true });
+  const paint = name => strip.replaceChildren(...options.palettes.find(p => p[1] === name)[2].map(c => {
+    const bar = el("i");
+    bar.style.background = c;
+    return bar;
+  }));
+  paint(settings.palette);
+  const node = field("Palette", select(labels(options.palettes), settings.palette, v => {
+    paint(v);
+    change({ palette: v, groups: forAll("color") });
+  }));
+  node.append(strip);
+  return node;
+}
+
+function buildPanel() {
+  sync = [];
+  const scroll = $("#set").scrollTop, grouped = settings.group !== null;
+  const sizes = [["size", "Taille", SIZE], ["alpha", "Opacité", ALPHA, percent]].map(([key, label, limits, show]) =>
+    range(label, settings[key], limits, v => change({ [key]: v, groups: forAll(key) }, 120), show));
+  $("#set").replaceChildren(...[
+    ownField(),
+    field("Colorer par", select([["Une seule couleur", null], ...info.group_options.map(c => [c === "Rock_type" ? "Lithologie" : c, c])],
+      settings.group, v => { change({ group: v }); buildPanel(); })),
+    pointsForAll(),
+    ...sizes,
+    ...namesField(),
+    grouped ? groupsField() : field("Couleur", el("input", { type: "color", value: settings.color,
+      oninput: e => change({ color: e.target.value }, 80) })),
+    grouped ? paletteField() : null,
+    fold("Plus de formes et de contours",
+      selectField(grouped ? "Forme de tous les points" : "Forme", "shape",
+        [[grouped ? "Une forme par groupe" : "Rond", "varied"], ...labels(options.shapes)], { get groups() { return forAll("shape"); } }),
+      field("Intérieur", select([...labels(options.fills), ...(grouped ? [["Un par groupe", "varied"]] : [])], settings.fill,
+        v => { change({ fill: v, groups: forAll("fill") }); buildPanel(); })),
+      selectField("Contour des points pleins", "outline", options.outlines.map(o => [o, o])),
+      rangeField("Épaisseur du contour", "outline_width", [0, 4, 0.2]),
+      el("div", { className: "field" }, el("button", { className: "link", onclick: async () => {
+        const url = URL.createObjectURL(new Blob([await ask("symbols")], { type: "image/png" }));
+        dialog(el("h2", {}, "Tous les symboles"), el("img", { src: url, alt: "Chaque forme avec chaque intérieur" }));
+      } }, "Voir tous les symboles"))),
+    fold("Titre, axes et légende",
+      titleField(),
+      rangeField("Taille du titre", "title_size", [8, 24, 1]),
+      check("Titre en gras", "title_bold"),
+      selectField("Police", "font", [["Sans empattement", "sans-serif"], ["Avec empattement", "serif"]]),
+      rangeField("Taille du texte", "font_size", [6, 18, 1]),
+      rangeField("Taille des noms d’axes", "label_size", [6, 20, 1]),
+      rangeField("Taille des graduations", "tick_size", [6, 18, 1]),
+      check("Grille", "grid"),
+      selectField("Légende", "legend_loc", [["Au mieux", "best"], ["En haut à droite", "upper right"], ["En haut à gauche", "upper left"],
+        ["En bas à droite", "lower right"], ["En bas à gauche", "lower left"]]),
+      rangeField("Taille de la légende", "legend_size", [6, 16, 1])),
+    cleaningFold(),
+    fold("Fichiers",
+      el("div", { className: "field" }, el("div", { className: "label" }, "Formats"),
+        tags(options.formats, settings.formats, (v, on) => {
+          change({ formats: options.formats.filter(f => toggled(settings.formats, v, on).includes(f)) });
+        }),
+        el("p", {}, "Le format EPS ne connaît pas la transparence.")),
+      rangeField("Résolution du PNG (points par pouce)", "dpi", [72, 600, 1])),
+    keepField(),
+  ].filter(Boolean));
+  syncPanel();
+  $("#set").scrollTop = scroll;
+}

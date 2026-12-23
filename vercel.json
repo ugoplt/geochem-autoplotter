@@ -1,6 +1,6 @@
 {
   "framework": null,
   "installCommand": "",
-  "buildCommand": "mkdir -p public && cp web/index.html public/ && tar czf public/app.tar.gz --exclude=__pycache__ app.py geochem examples/sample_data.csv examples/zircon_alaska.py examples/usgs_yukon_tanana",
+  "buildCommand": "sh web/build.sh public",
   "outputDirectory": "public"
 }
