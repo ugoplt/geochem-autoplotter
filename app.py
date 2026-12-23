@@ -25,7 +25,7 @@ from geochem.diagrams import (
     spider_pm, spider_morb,
     nb_y_zr_y, zr_ti, th_yb_nb_yb, la_yb_nb_yb, cr_ni, zr_nb,
     sr_nd, pb_pb,
-    sr_y, la_yb, fertility_crossplot,
+    sr_y, la_yb, fertility_crossplot, zircon_fertility,
     boxplot, violin, histogram, correlation_heatmap,
     scatter_matrix, pca_biplot, dendrogram, density_scatter,
 )
@@ -59,6 +59,7 @@ DIAGRAMS = {
     "Sr/Y vs Y":                      (sr_y, "Fertilité", {}),
     "(La/Yb)N vs Y":                  (la_yb, "Fertilité", {}),
     "Sr/Y vs (La/Yb)N":               (fertility_crossplot, "Fertilité", {}),
+    "Zircon (Lu et al. 2016)":        (zircon_fertility, "Fertilité", {}),
     "Box plots":                      (boxplot, "Stats", {}),
     "Violons":                        (violin, "Stats", {}),
     "Histogrammes":                   (histogram, "Stats", {}),

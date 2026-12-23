@@ -65,14 +65,20 @@ def la_yb_yb(df: pd.DataFrame, group_col: str = None,
     return fig
 
 
+def eu_ratio(df: pd.DataFrame) -> pd.Series:
+    """Eu/Eu* = EuN / √(SmN × GdN), McDonough & Sun (1995) chondrite."""
+    norm = CHONDRITE_MCDONOUGH1995
+    eu_star = np.sqrt((df["Sm"] / norm["Sm"]) * (df["Gd"] / norm["Gd"]))
+    return (df["Eu"] / norm["Eu"]) / eu_star
+
+
 def eu_anomaly(df: pd.DataFrame, group_col: str = None,
                figsize=(7, 5)) -> plt.Figure:
     """Eu/Eu* anomaly vs SiO2 (or vs La/Yb if no SiO2)."""
     if not all(c in df.columns for c in ["Eu", "Sm", "Gd"]):
         raise ValueError("Eu, Sm, Gd required for Eu anomaly")
     norm = CHONDRITE_MCDONOUGH1995
-    eu_star = np.sqrt((df["Sm"] / norm["Sm"]) * (df["Gd"] / norm["Gd"]))
-    eu_eu   = (df["Eu"] / norm["Eu"]) / eu_star
+    eu_eu = eu_ratio(df)
 
     fig, ax = plt.subplots(figsize=figsize)
     ax.axhline(1, color="gray", lw=0.8, ls="--")

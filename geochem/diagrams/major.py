@@ -8,7 +8,7 @@ from matplotlib.patches import Polygon
 import pandas as pd
 
 from ..iron import total_fe2o3, total_feo
-from ..style import mark_reference
+from ..style import mark_reference, shared_legend
 
 
 # ── Harker diagrams ────────────────────────────────────────────────────────────
@@ -58,10 +58,7 @@ def harker(df: pd.DataFrame, group_col: str = None,
 
     fig.suptitle("Harker Variation Diagrams", y=1.01)
     fig.tight_layout()
-    handles, labels = axes[0].get_legend_handles_labels()
-    if handles:                       # one legend for all panels, below them
-        fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, 0),
-                   ncols=min(len(labels), 6), frameon=False)
+    shared_legend(fig)
     return fig
 
 

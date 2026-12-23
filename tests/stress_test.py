@@ -35,7 +35,7 @@ from geochem.diagrams import (
     harker, tas, afm, k2o_sio2, anorthite_alkali, shand,
     ree_pattern, la_yb_yb, eu_anomaly, spider_pm, spider_morb,
     nb_y_zr_y, zr_ti, th_yb_nb_yb, la_yb_nb_yb, cr_ni, zr_nb, sr_nd, pb_pb,
-    sr_y, la_yb, fertility_crossplot,
+    sr_y, la_yb, fertility_crossplot, zircon_fertility,
     boxplot, violin, histogram, correlation_heatmap,
     scatter_matrix, pca_biplot, dendrogram, density_scatter,
 )
@@ -52,7 +52,7 @@ ALL_DIAGRAMS = {
     "cr_ni": (cr_ni, {}), "zr_nb": (zr_nb, {}),
     "sr_nd": (sr_nd, {}), "pb_pb": (pb_pb, {}),
     "fert_sr_y": (sr_y, {}), "fert_la_yb": (la_yb, {}),
-    "fert_crossplot": (fertility_crossplot, {}),
+    "fert_crossplot": (fertility_crossplot, {}), "fert_zircon": (zircon_fertility, {}),
     "boxplot": (boxplot, {}), "violin": (violin, {}), "histogram": (histogram, {}),
     "correlation": (correlation_heatmap, {}), "scatter_matrix": (scatter_matrix, {}),
     "pca": (pca_biplot, {}), "dendrogram": (dendrogram, {}),
@@ -228,6 +228,13 @@ def gen_datasets():
     df = _base_frame(n=24)
     df["Rock_type"] = [f"unit_{i//2}" for i in range(24)]
     ds.append(("22_many_groups", df, {"group": "Rock_type"}))
+
+    # Zircon analyses (LA-ICP-MS): no oxides, about 1 % Hf
+    df = _base_frame(n=12)
+    df = df.drop(columns=["SiO2", "TiO2", "Al2O3", "MgO", "CaO", "Na2O", "K2O", "P2O5"])
+    df["Hf"] = 10000.0
+    df["Dy"] = df["Gd"] * 4
+    ds.append(("45_zircon", df, {"group": "Rock_type"}))
 
     return ds
 

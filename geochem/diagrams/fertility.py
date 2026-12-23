@@ -11,6 +11,8 @@ Thresholds drawn (whole rock): the adakite-like criteria of Richards & Kerrich
 the raw ratio, i.e. (La/Yb)N = 13.6 on the McDonough & Sun (1995) chondrite. They
 describe a magma type; on their own they do not prove a rock is mineralized.
 
+zircon_fertility() is for zircon analyses, with the criteria of Lu et al. (2016).
+
 These follow the uniform  fn(df, group_col=None)  signature.
 """
 from __future__ import annotations
@@ -18,11 +20,19 @@ import numpy as np
 import matplotlib.pyplot as plt
 import pandas as pd
 
-from ..style import mark_reference
+from ..style import mark_reference, shared_legend
 from .normalization import CHONDRITE_MCDONOUGH1995 as _CH
+from .ree import eu_ratio
 
 _ADAKITE_SRY = 20.0
 _ADAKITE_LAYB_N = 20.0 / (_CH["La"] / _CH["Yb"])      # La/Yb = 20, normalized
+
+# Zircon from fertile suites: Dy/Yb below, the three others above (Lu et al. 2016,
+# SEG Special Publication 19, 329-347)
+LU2016 = {"Eu/Eu*": 0.3, "10000*(Eu/Eu*)/Y": 1, "(Ce/Nd)/Y": 0.01, "Dy/Yb": 0.3}
+
+# Zircon holds about 1 % Hf, a rock a few ppm
+_ZIRCON_MIN_HF = 1000
 
 
 def _require(df, cols):
@@ -142,4 +152,46 @@ def fertility_crossplot(df, group_col=None, figsize=(7, 6)) -> plt.Figure:
     ax.set_ylabel("Sr/Y")
     ax.set_title("Sr/Y vs (La/Yb)$_N$ — fertilité")
     fig.tight_layout()
+    return fig
+
+
+# ── Zircon ───────────────────────────────────────────────────────────────────────
+
+def zircon_fertility(df, group_col=None, figsize=(11, 5)) -> plt.Figure:
+    """
+    Zircon indicators of fertile (oxidized, hydrous) magmas, Lu et al. (2016):
+    10⁴(Eu/Eu*)/Y vs (Ce/Nd)/Y, and Eu/Eu* vs Dy/Yb. The shaded corner meets both
+    criteria of the panel. The authors rate the two europium indicators best, the
+    two others as moderately useful. A fertile magma is not a deposit.
+    """
+    _require(df, ["Hf", "Y", "Ce", "Nd", "Sm", "Eu", "Gd", "Dy", "Yb"])
+    if not df["Hf"].median() >= _ZIRCON_MIN_HF:
+        raise ValueError(f"These are not zircon analyses (median Hf below {_ZIRCON_MIN_HF} ppm)")
+    eu = eu_ratio(df)
+    panels = [
+        (df["Ce"] / df["Nd"] / df["Y"], "(Ce/Nd)/Y", "(Ce/Nd)/Y",
+         1e4 * eu / df["Y"], "10000*(Eu/Eu*)/Y", "10$^4$ (Eu/Eu*)/Y"),
+        (df["Dy"] / df["Yb"], "Dy/Yb", "Dy/Yb", eu, "Eu/Eu*", "Eu/Eu*"),
+    ]
+    fig, axes = plt.subplots(1, 2, figsize=figsize)
+    for ax, (x, x_key, xlabel, y, y_key, ylabel) in zip(axes, panels):
+        x0, y0 = LU2016[x_key], LU2016[y_key]
+        ax.set_xscale("log"); ax.set_yscale("log")
+        ax.set_xlim(*_log_limits(x, x0)); ax.set_ylim(*_log_limits(y, y0))
+        ax.axvline(x0, color="0.5", lw=0.8, ls="--")
+        ax.axhline(y0, color="0.5", lw=0.8, ls="--")
+        left, right = (ax.get_xlim()[0], x0) if x_key == "Dy/Yb" else (x0, ax.get_xlim()[1])
+        top = ax.get_ylim()[1]
+        ax.add_patch(plt.Rectangle((left, y0), right - left, top - y0,
+                                   color="#41ab5d", alpha=0.08, lw=0))
+        ax.text(*((0.03, 0.97) if x_key == "Dy/Yb" else (0.97, 0.97)), "magmas fertiles",
+                transform=ax.transAxes, ha="left" if x_key == "Dy/Yb" else "right",
+                va="top", fontsize=9, color="#2c7a3f", style="italic")
+        _scatter_by_group(ax, df, x, y, group_col)
+        if ax.get_legend():
+            ax.get_legend().remove()
+        ax.set_xlabel(xlabel); ax.set_ylabel(ylabel)
+    fig.suptitle("Fertilité du zircon (Lu et al. 2016)")
+    fig.tight_layout()
+    shared_legend(fig)
     return fig

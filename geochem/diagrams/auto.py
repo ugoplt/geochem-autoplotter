@@ -13,7 +13,7 @@ from . import (
     spider_pm, spider_morb,
     nb_y_zr_y, zr_ti, th_yb_nb_yb, la_yb_nb_yb, cr_ni, zr_nb,
     sr_nd, pb_pb,
-    sr_y, la_yb, fertility_crossplot,
+    sr_y, la_yb, fertility_crossplot, zircon_fertility,
     boxplot, violin, histogram, correlation_heatmap,
     scatter_matrix, pca_biplot, dendrogram, density_scatter,
 )
@@ -99,6 +99,7 @@ def auto_plot_all(dataset: RecognizedDataset,
     _try("fertility_sr_y",        sr_y)
     _try("fertility_la_yb",       la_yb)
     _try("fertility_crossplot",   fertility_crossplot)
+    _try("fertility_zircon",      zircon_fertility)
 
     # ── Statistics
     _try("stat_boxplot",        boxplot)

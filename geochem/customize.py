@@ -12,6 +12,8 @@ from dataclasses import dataclass, field, asdict
 from typing import Any
 import matplotlib.pyplot as plt
 from matplotlib.figure import Figure
+
+from .style import shared_legend
 from matplotlib.axes import Axes
 
 
@@ -215,11 +217,10 @@ def _apply_figure_legend(fig: Figure, cfg: LegendConfig):
     fig.legends[0].remove()
     if cfg.show is False:
         return
-    handles, labels = fig.axes[0].get_legend_handles_labels()
-    kw = {"ncols": min(len(labels), 6), "frameon": False, **_legend_style(cfg)}
+    kw = _legend_style(cfg)
     if "ncol" in kw:
         kw["ncols"] = kw.pop("ncol")
-    fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, 0), **kw)
+    shared_legend(fig, **kw)
 
 
 def _apply_spines(ax: Axes, cfg: SpinesConfig):

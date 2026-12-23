@@ -410,3 +410,15 @@ def test_harker_has_one_legend_that_follows_the_group_style(sample):
 
     customize(fig, show_legend=False)
     assert not fig.legends
+
+
+@pytest.mark.parametrize("diagram", [ree_pattern, spider_pm])
+def test_medians_stay_visible_over_many_samples(diagram, sample):
+    big = pd.concat([sample] * 50, ignore_index=True)
+    small_ax, ax = (diagram(d, group_col="Rock_type").axes[0] for d in (sample, big))
+    curves = [l for l in ax.lines if (l.get_gid() or "").startswith("group:")]
+    medians = [l for l in ax.lines if l not in curves]
+    assert min(m.get_zorder() for m in medians) > max(c.get_zorder() for c in curves)
+    few = next(l for l in small_ax.lines if (l.get_gid() or "").startswith("group:"))
+    assert all(c.get_alpha() < few.get_alpha() / 2 for c in curves)
+    assert len(ax.xaxis.get_minorticklocs()) == 0

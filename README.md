@@ -85,15 +85,15 @@ fig = geochem.diagrams.tas(df, group_col="Pluton")
 | **Spider** | `spider_pm` (manteau primitif), `spider_morb` (N-MORB) |
 | **Traces** | `nb_y_zr_y`, `zr_ti`, `th_yb_nb_yb`, `la_yb_nb_yb`, `cr_ni`, `zr_nb` |
 | **Isotopes** | `sr_nd`, `pb_pb` |
-| **Fertilité** | `sr_y`, `la_yb`, `fertility_crossplot` |
+| **Fertilité** | `sr_y`, `la_yb`, `fertility_crossplot` (roche totale), `zircon_fertility` |
 | **Stats** | `boxplot`, `violin`, `histogram`, `density_scatter`, `correlation_heatmap`, `scatter_matrix`, `pca_biplot`, `dendrogram` |
 
 Les figures **Fertilité** (Sr/Y vs Y, (La/Yb)N vs Y, et leur cross-plot) servent
 à discriminer les magmas hydratés/profonds « adakitiques » fertiles pour les
 systèmes porphyriques. ⚠️ Les seuils par défaut (Sr/Y ≥ 20 et La/Yb ≥ 20, soit
 (La/Yb)N ≥ 13,6 ; Richards & Kerrich 2007) valent pour la **roche totale** ; pour
-la chimie minérale (apatite, zircon), passe ton propre `threshold=` ou
-`show_threshold=False`.
+l'apatite, passe ton propre `threshold=` ou `show_threshold=False`. Pour le zircon,
+`zircon_fertility` applique les critères de Lu et al. (2016).
 
 Les figures **Stats** explorent la distribution et la structure des données :
 box plots, **violons avec points individuels superposés** (densité dans la
@@ -118,10 +118,35 @@ variables) et **dendrogramme** (classification hiérarchique de Ward).
 | Sr-Nd | CHUR : Jacobsen & Wasserburg (1980) ; Terre globale : DePaolo & Wasserburg (1976) |
 | Pb-Pb | NHRL : Hart (1984) |
 | Fertilité | Richards & Kerrich (2007), seuils roche totale |
+| Zircon | Lu et al. (2016) : Eu/Eu* > 0,3 ; 10⁴(Eu/Eu*)/Y > 1 ; (Ce/Nd)/Y > 0,01 ; Dy/Yb < 0,3 |
 | Normalisation | McDonough & Sun (1995), Boynton (1984), Sun & McDonough (1989) |
 
 Les pôles mantelliques (DMM, EM1, EM2, HIMU) ne sont pas tracés, faute d'une
 publication précise à laquelle rattacher les valeurs en circulation.
+
+## Exemple : fertilité de zircons publiés
+
+```bash
+python examples/zircon_alaska.py
+```
+
+![Fertilité du zircon, est de l'Alaska](docs/zircon_fertility.png)
+
+852 grains de zircon de 54 échantillons de l'est de l'Alaska, dont le district à
+Cu-Mo de Taurus ([Kreiner & Vazquez 2022](https://doi.org/10.5066/P9Q6GYMH), USGS,
+CC0). Les tables sont lues telles quelles ; les grains à inclusions écartés par les
+auteurs le sont aussi ici.
+
+| Période | Grains | Eu/Eu* > 0,3 | 10⁴(Eu/Eu*)/Y > 1 | (Ce/Nd)/Y > 0,01 | Dy/Yb < 0,3 |
+|---|---|---|---|---|---|
+| 55-57 Ma | 28 | 0 % | 32 % | 0 % | 4 % |
+| 66-74 Ma | 423 | 93 % | 96 % | 74 % | 90 % |
+| 95-112 Ma | 256 | 43 % | 81 % | 26 % | 77 % |
+| 116-133 Ma | 89 | 100 % | 100 % | 67 % | 99 % |
+| 181-199 Ma | 56 | 98 % | 100 % | 79 % | 100 % |
+
+Ces critères décrivent le magma. Ils ne prouvent pas la présence d'un gisement, et les
+groupes les plus petits reposent sur 2 à 6 échantillons.
 
 ## Personnalisation
 
@@ -260,7 +285,7 @@ python -m pytest                 # lecture des colonnes, unités, limites, appli
 python tests/stress_test.py      # banc de robustesse, quelques minutes
 ```
 
-Le banc passe **44 tableurs × 31 diagrammes = 1364 exécutions** (en-têtes sales,
+Le banc passe **45 tableurs × 32 diagrammes = 1440 exécutions** (en-têtes sales,
 données trouées, limites de détection, zéros/négatifs, échantillon unique, Excel
 multi-feuilles, préambule, décimale européenne, unités dans les cellules, tableau
 transposé, fichier de 5000 lignes…). Chaque figure est exportée en PDF et en PNG, et

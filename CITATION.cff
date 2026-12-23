@@ -10,7 +10,7 @@ license: MIT
 repository-code: "https://github.com/ugoplt/geochem-autoplotter"
 abstract: >-
   Reads whole-rock and mineral geochemical spreadsheets whatever their column
-  names and units, then draws 31 diagrams (major elements, REE, spider, trace
+  names and units, then draws 32 diagrams (major elements, REE, spider, trace
   elements, isotopes, porphyry fertility, statistics). Field boundaries are
   traced to their publications and covered by automatic tests.
 keywords:

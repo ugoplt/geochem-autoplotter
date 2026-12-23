@@ -82,6 +82,9 @@ ALIASES = {
     ],
 
     # ── ALKALI & TRANSITION TRACES (ppm unless noted) ─────────────────────────
+    "B":  ["b", "boron", "bore"],
+    "F":  ["f", "fluorine", "fluor"],
+    "Cl": ["cl", "chlorine", "chlore"],
     "Li": ["li", "lithium", "li_ppm", "li(ppm)"],
     "Be": ["be", "beryllium", "be_ppm", "be(ppm)"],
     "Sc": ["sc", "scandium", "sc_ppm", "sc(ppm)"],
@@ -165,7 +168,7 @@ ALIASES = {
         "roche", "rock", "facies", "faciès", "lithotype",
     ],
     "Age": [
-        "age", "âge", "age_ma", "age(ma)", "age_ga", "date", "dating",
+        "age", "âge",                       # and _AGE_RE below
     ],
 }
 
@@ -219,7 +222,10 @@ _REJECT_SUBSTR = (
 )
 
 # LA-ICP-MS / iolite style:  El[mass]_unit[_mean]  e.g.  Mg24_ppm_mean, P31_ppm
-_LAICPMS_RE = re.compile(r"^\s*([A-Za-z]{1,2})\d{0,3}_(?:ppm|ppb|wt%?|pct|mass)(?:_mean)?\s*$", re.I)
+_LAICPMS_RE = re.compile(r"^\s*([A-Za-z]{1,2})\d{0,3}_(?:ppm|ppb|wt%?|pct|mass)(?:_(?:mean|median))?\s*$", re.I)
+
+# "Age", "Age (Ma)": the age of the sample. Spot ages, errors and dates are not.
+_AGE_RE = re.compile(r"[aâ]ge[\s_]*(\(?ma\)?)?$")
 
 # "(87Sr/86Sr)i", "143Nd/144Nd initial"
 _RATIO_SUFFIX_RE = re.compile(r"(initial|init|measured|meas|i|m|t|0)$")
@@ -250,9 +256,11 @@ def recognize(raw: str) -> str | None:
     name, unit = split_unit(raw)
     if "/" in name:
         return _recognize_isotope_ratio(name)
+    if _AGE_RE.match(clean_text(raw)):
+        return "Age"
     if any(tok in name for tok in _REJECT_SUBSTR):
         return None
-    key = re.sub(r"\s+", "", name)
+    key = re.sub(r"_(mean|median)$", "", re.sub(r"\s+", "", name))
     if key in _AMBIGUOUS:
         return None
     if unit in ("ppm", "ppb", "ppt") and key in _ELEMENT_WORDS:
