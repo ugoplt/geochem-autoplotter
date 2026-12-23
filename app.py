@@ -5,7 +5,10 @@ Run with:
     streamlit run app.py
 """
 import io
+import re
 import sys
+import threading
+import unicodedata
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -22,11 +25,12 @@ from geochem.diagrams import (
     spider_pm, spider_morb,
     nb_y_zr_y, zr_ti, th_yb_nb_yb, la_yb_nb_yb, cr_ni, zr_nb,
     sr_nd, pb_pb,
-    sr_y, la_yb, fertility_crossplot,
+    sr_y, la_yb, fertility_crossplot, zircon_fertility,
     boxplot, violin, histogram, correlation_heatmap,
     scatter_matrix, pca_biplot, dendrogram, density_scatter,
 )
-from geochem.customize import customize, PlotConfig, AxisConfig, TitleConfig, LegendConfig
+from geochem.customize import customize, PlotConfig
+from geochem.diagrams.stats import group_colors
 
 
 # ── Diagram registry ────────────────────────────────────────────────────────────
@@ -55,6 +59,7 @@ DIAGRAMS = {
     "Sr/Y vs Y":                      (sr_y, "Fertilité", {}),
     "(La/Yb)N vs Y":                  (la_yb, "Fertilité", {}),
     "Sr/Y vs (La/Yb)N":               (fertility_crossplot, "Fertilité", {}),
+    "Zircon (Lu et al. 2016)":        (zircon_fertility, "Fertilité", {}),
     "Box plots":                      (boxplot, "Stats", {}),
     "Violons":                        (violin, "Stats", {}),
     "Histogrammes":                   (histogram, "Stats", {}),
@@ -76,11 +81,8 @@ MARKER_SHAPES = {
 }
 SHAPE_NAMES = list(MARKER_SHAPES.keys())
 
-# Default colors (Wong colorblind-safe palette)
-DEFAULT_COLORS = [
-    "#000000", "#E69F00", "#56B4E9", "#009E73",
-    "#F0E442", "#0072B2", "#D55E00", "#CC79A7",
-]
+# Beyond this many values a column is not offered for grouping (unreadable legend)
+MAX_GROUPS = 30
 
 
 # ── Page config ─────────────────────────────────────────────────────────────────
@@ -128,7 +130,7 @@ if dataset is None:
 
 
 # ── 2. Recognition ──────────────────────────────────────────────────────────────
-df = dataset.canonical_df()
+df = dataset.canonical_df(keep=dataset.unknown)   # kept as labels, to color by them
 
 with st.expander("🔍 Reconnaissance des colonnes", expanded=False):
     rec_table = pd.DataFrame([
@@ -138,7 +140,7 @@ with st.expander("🔍 Reconnaissance des colonnes", expanded=False):
          "Unité": c.unit}
         for c in dataset.columns
     ])
-    st.dataframe(rec_table, use_container_width=True, hide_index=True)
+    st.dataframe(rec_table, hide_index=True)
     n_ok = sum(1 for c in dataset.columns if c.canonical)
     st.caption(f"{n_ok}/{len(dataset.columns)} colonnes reconnues.")
     if dataset.unknown:
@@ -148,14 +150,11 @@ with st.expander("🔍 Reconnaissance des colonnes", expanded=False):
 # ── Group column selector ───────────────────────────────────────────────────────
 with st.sidebar:
     st.header("2 · Regroupement")
-    meta_cols = [c.canonical for c in dataset.columns if c.group == "metadata"] or [None]
-    group_options = ["(aucun)"] + [c for c in df.columns if c in
-                                    ("Rock_type", "Sample", "Age") or c in meta_cols]
-    # also allow any column
-    group_options = ["(aucun)"] + list(df.columns)
-    default_grp = "Rock_type" if "Rock_type" in df.columns else "(aucun)"
+    group_options = ["(aucun)"] + [c for c in df.columns if df[c].nunique() <= MAX_GROUPS]
+    default_grp = "Rock_type" if "Rock_type" in group_options else "(aucun)"
     group_col = st.selectbox("Colorer par", group_options,
-                             index=group_options.index(default_grp))
+                             index=group_options.index(default_grp),
+                             help=f"Colonnes de {MAX_GROUPS} valeurs distinctes au plus")
     group_col = None if group_col == "(aucun)" else group_col
 
 
@@ -212,7 +211,7 @@ if do_clean and (q_impossible or q_totals or q_method):
         if _qrep.flags:
             ftab = _qrep.as_frame()
             ftab.columns = ["Ligne", "Colonne", "Valeur", "Raison"]
-            st.dataframe(ftab, use_container_width=True, hide_index=True)
+            st.dataframe(ftab, hide_index=True)
         else:
             st.success("Aucune valeur bizarre détectée 👍")
 
@@ -236,13 +235,14 @@ with st.sidebar:
         group_styles = {}
         if group_col and group_col in df.columns:
             st.caption(f"Style par valeur de « {group_col} »")
-            groups = list(pd.unique(df[group_col].dropna()))
+            geochem.apply_publication_style()
+            default_colors = group_colors(df, group_col)
             uniform_size = st.slider("Taille (toutes catégories)", 10, 200, 50)
-            for i, g in enumerate(groups):
+            for i, (g, default_color) in enumerate(default_colors.items()):
                 st.markdown(f"**{g}**")
                 c1, c2 = st.columns([1, 2])
                 color = c1.color_picker(
-                    "Couleur", DEFAULT_COLORS[i % len(DEFAULT_COLORS)],
+                    "Couleur", default_color,
                     key=f"col_{g}", label_visibility="collapsed")
                 shape_name = c2.selectbox(
                     "Forme", SHAPE_NAMES, index=i % len(SHAPE_NAMES),
@@ -300,67 +300,71 @@ def build_config() -> PlotConfig:
 
 
 # ── 4. Diagram selection & live preview ─────────────────────────────────────────
-geochem.apply_publication_style()
-plt.rcParams["font.size"] = base_font
+@st.cache_resource
+def _matplotlib_lock():
+    """matplotlib is not thread-safe, and every visitor of the app is a thread."""
+    return threading.RLock()
+
+
+@st.cache_data(show_spinner=False, max_entries=300)
+def render(name, df, group_col, run_kw, cfg, base_font, fmt, dpi) -> bytes:
+    """One diagram as a file. Raises ValueError when the data do not allow it."""
+    with _matplotlib_lock():
+        geochem.apply_publication_style()
+        plt.rcParams["font.size"] = base_font
+        fig = DIAGRAMS[name][0](df, group_col=group_col, **run_kw)
+        try:
+            customize(fig, cfg)
+            buf = io.BytesIO()
+            fig.savefig(buf, format=fmt, dpi=dpi, bbox_inches="tight")
+        finally:
+            plt.close(fig)
+    return buf.getvalue()
+
+
+def file_name(name) -> str:
+    """Plain ASCII: with a "₂" in it, the browser saves the file as "download"."""
+    ascii_name = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
+    return re.sub(r"\W+", "_", ascii_name).strip("_")
+
+
+def density_axes(name) -> dict:
+    """Let the user choose the X and Y axes of the density plot."""
+    num_cols = [c for c in df.columns if c not in ("Sample", "Rock_type")
+                and pd.api.types.is_numeric_dtype(df[c])]
+    if len(num_cols) < 2:
+        return {}
+    ax_x, ax_y = st.columns(2)
+    dx = "SiO2" if "SiO2" in num_cols else num_cols[0]
+    x = ax_x.selectbox("Axe X", num_cols, index=num_cols.index(dx), key=f"densx_{name}")
+    y = ax_y.selectbox("Axe Y", [c for c in num_cols if c != x], key=f"densy_{name}")
+    return {"x": x, "y": y}
+
 
 st.header("Diagrammes")
+# Only the open category is drawn; a file is written when its button is clicked.
+category = st.radio("Catégorie", CATEGORIES, horizontal=True, label_visibility="collapsed")
+cfg = build_config()
 
-# Which diagrams are plottable given the data? (quick dry-run)
-def _is_available(fn, kwargs) -> tuple[bool, str]:
-    try:
-        fig = fn(df, group_col=group_col, **kwargs)
-        plt.close(fig)
-        return True, ""
-    except ValueError as e:
-        return False, str(e)
-    except Exception as e:
-        return False, str(e)
+for name in [n for n, (_, cat, _) in DIAGRAMS.items() if cat == category]:
+    fn, _, kw = DIAGRAMS[name]
+    with st.container(border=True):
+        st.subheader(name)
+        run_kw = {**kw, **(density_axes(name) if fn is density_scatter else {})}
+        args = (name, df, group_col, run_kw, cfg, base_font)
+        try:
+            preview = render(*args, "png", 150)
+        except Exception as e:
+            st.caption(f"⚪ Indisponible : {e}")
+            continue
+        st.image(preview)
 
-availability = {name: _is_available(fn, kw) for name, (fn, cat, kw) in DIAGRAMS.items()}
-
-tabs = st.tabs(CATEGORIES)
-for tab, category in zip(tabs, CATEGORIES):
-    with tab:
-        names = [n for n, (fn, cat, kw) in DIAGRAMS.items() if cat == category]
-        any_shown = False
-        for name in names:
-            fn, cat, kw = DIAGRAMS[name]
-            ok, msg = availability[name]
-            if not ok:
-                st.caption(f"⚪ **{name}** — indisponible ({msg})")
-                continue
-            any_shown = True
-            with st.container(border=True):
-                st.subheader(name)
-                run_kw = dict(kw)
-                # density plot: let the user choose the X and Y axes
-                if fn is density_scatter:
-                    num_cols = [c for c in df.columns
-                                if c not in ("Sample", "Rock_type")
-                                and pd.api.types.is_numeric_dtype(df[c])]
-                    if len(num_cols) >= 2:
-                        ax_x, ax_y = st.columns(2)
-                        dx = "SiO2" if "SiO2" in num_cols else num_cols[0]
-                        run_kw["x"] = ax_x.selectbox("Axe X", num_cols,
-                            index=num_cols.index(dx), key=f"densx_{name}")
-                        ychoices = [c for c in num_cols if c != run_kw["x"]]
-                        run_kw["y"] = ax_y.selectbox("Axe Y", ychoices,
-                            index=0, key=f"densy_{name}")
-                fig = fn(df, group_col=group_col, **run_kw)
-                customize(fig, build_config())
-                st.pyplot(fig, use_container_width=True)
-
-                # download buttons
-                cols = st.columns(len(export_formats) or 1)
-                safe = name.replace("/", "_").replace(" ", "_").replace("—", "-")
-                for col, fmt in zip(cols, export_formats):
-                    buf = io.BytesIO()
-                    fig.savefig(buf, format=fmt, dpi=export_dpi, bbox_inches="tight")
-                    buf.seek(0)
-                    col.download_button(f"⬇ {fmt.upper()}", buf.getvalue(),
-                                        file_name=f"{safe}.{fmt}",
-                                        mime=f"image/{fmt}" if fmt != "pdf" else "application/pdf",
-                                        key=f"dl_{safe}_{fmt}")
-                plt.close(fig)
-        if not any_shown:
-            st.info(f"Aucun diagramme « {category} » disponible avec ces données.")
+        safe = file_name(name)
+        for col, fmt in zip(st.columns(max(len(export_formats), 1)), export_formats):
+            col.download_button(
+                f"⬇ {fmt.upper()}",
+                lambda args=args, fmt=fmt: render(*args, fmt, export_dpi),
+                file_name=f"{safe}.{fmt}",
+                mime={"pdf": "application/pdf", "svg": "image/svg+xml",
+                      "eps": "application/postscript"}.get(fmt, f"image/{fmt}"),
+                key=f"dl_{safe}_{fmt}")

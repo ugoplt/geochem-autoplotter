@@ -20,13 +20,15 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
+from .iron import iron_in_sum
+
 
 # Physically plausible ranges. Oxides in wt%, isotopes as ratios, traces ppm.
 # Upper bounds are generous; statistical outlier detection catches the rest.
 PLAUSIBLE_RANGES: dict[str, tuple[float, float]] = {
     # major oxides (wt%)
     "SiO2": (0, 100), "TiO2": (0, 15), "Al2O3": (0, 60), "Fe2O3": (0, 50),
-    "FeO": (0, 50), "MnO": (0, 5), "MgO": (0, 55), "CaO": (0, 60),
+    "FeO": (0, 50), "Fe2O3T": (0, 50), "FeOT": (0, 50), "MnO": (0, 5), "MgO": (0, 55), "CaO": (0, 60),
     "Na2O": (0, 20), "K2O": (0, 20), "P2O5": (0, 8), "Cr2O3": (0, 10),
     "NiO": (0, 5), "LOI": (-5, 35), "Total": (0, 110),
     # isotope ratios
@@ -35,7 +37,8 @@ PLAUSIBLE_RANGES: dict[str, tuple[float, float]] = {
     "eNd": (-50, 20), "eSr": (-50, 200),
 }
 
-MAJOR_OXIDES_FOR_TOTAL = ["SiO2","TiO2","Al2O3","Fe2O3","FeO","MnO","MgO",
+# Iron is added separately: see iron_in_sum()
+MAJOR_OXIDES_FOR_TOTAL = ["SiO2","TiO2","Al2O3","MnO","MgO",
                           "CaO","Na2O","K2O","P2O5","Cr2O3","NiO","LOI"]
 
 # Trace/REE elements: only physical constraint is non-negativity.
@@ -106,6 +109,9 @@ def _flag_total(df, total_range, flags):
     if len(have) < 4:                       # not really a major-element analysis
         return pd.Series(False, index=df.index)
     total = df[have].sum(axis=1, min_count=1)
+    iron = iron_in_sum(df)
+    if iron is not None:
+        total = total.add(iron, fill_value=0)
     lo, hi = total_range
     mask = total.notna() & ((total < lo) | (total > hi))
     for idx in df.index[mask]:

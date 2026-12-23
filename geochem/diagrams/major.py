@@ -4,34 +4,19 @@ Major element diagrams.
 from __future__ import annotations
 import numpy as np
 import matplotlib.pyplot as plt
-import matplotlib.patches as mpatches
 from matplotlib.patches import Polygon
-from matplotlib.collections import PatchCollection
 import pandas as pd
 
-
-def _get(df: pd.DataFrame, col: str):
-    """Return series if column exists, else None."""
-    return df[col] if col in df.columns else None
-
-
-def _scatter(ax, x, y, label_col=None, df=None, **kw):
-    if label_col is not None and df is not None and label_col in df.columns:
-        for cat, grp in df.groupby(label_col):
-            ax.scatter(grp[x.name] if hasattr(x, "name") else x,
-                       grp[y.name] if hasattr(y, "name") else y,
-                       label=cat, **kw)
-        ax.legend()
-    else:
-        ax.scatter(x, y, **kw)
+from ..iron import total_fe2o3, total_feo
+from ..style import mark_reference, shared_legend
 
 
 # ── Harker diagrams ────────────────────────────────────────────────────────────
 
-HARKER_Y_COLS = ["TiO2", "Al2O3", "Fe2O3", "MgO", "CaO", "Na2O", "K2O", "P2O5"]
+HARKER_Y_COLS = ["TiO2", "Al2O3", "Fe2O3T", "MgO", "CaO", "Na2O", "K2O", "P2O5"]
 HARKER_LABELS = {
     "TiO2": "TiO$_2$ (wt%)", "Al2O3": "Al$_2$O$_3$ (wt%)",
-    "Fe2O3": "Fe$_2$O$_3$T (wt%)", "MgO": "MgO (wt%)",
+    "Fe2O3T": "Fe$_2$O$_3$T (wt%)", "MgO": "MgO (wt%)",
     "CaO": "CaO (wt%)", "Na2O": "Na$_2$O (wt%)",
     "K2O": "K$_2$O (wt%)", "P2O5": "P$_2$O$_5$ (wt%)",
 }
@@ -43,11 +28,16 @@ def harker(df: pd.DataFrame, group_col: str = None,
     if "SiO2" not in df.columns:
         raise ValueError("SiO2 column required for Harker diagrams")
 
+    iron = total_fe2o3(df)
+    if iron is not None:
+        df = df.assign(Fe2O3T=iron)
     y_available = [c for c in HARKER_Y_COLS if c in df.columns]
     n = len(y_available)
+    if n == 0:
+        raise ValueError("At least one oxide besides SiO2 required for Harker diagrams")
     ncols = 3
     nrows = int(np.ceil(n / ncols))
-    fig, axes = plt.subplots(nrows, ncols, figsize=figsize)
+    fig, axes = plt.subplots(nrows, ncols, figsize=figsize, squeeze=False)
     axes = axes.flatten()
 
     for i, ycol in enumerate(y_available):
@@ -57,7 +47,6 @@ def harker(df: pd.DataFrame, group_col: str = None,
         if group_col and group_col in df.columns:
             for cat, grp in df.groupby(group_col):
                 ax.scatter(grp["SiO2"], grp[ycol], label=cat, s=30, zorder=3)
-            ax.legend(fontsize=7, frameon=False)
         else:
             ax.scatter(x, y, s=30, zorder=3)
         ax.set_xlabel("SiO$_2$ (wt%)")
@@ -69,51 +58,78 @@ def harker(df: pd.DataFrame, group_col: str = None,
 
     fig.suptitle("Harker Variation Diagrams", y=1.01)
     fig.tight_layout()
+    shared_legend(fig)
     return fig
 
 
 # ── TAS diagram ────────────────────────────────────────────────────────────────
 
-# Field boundaries after Le Bas et al. (1986) & Le Maitre (2002)
+# Field corners of Le Bas et al. (1986), as printed in Le Maitre et al. (2002).
+# The outer fields are open in the original; here they are closed beyond the frame,
+# extending the last boundary drawn (U3|Ph to the left, Ph|T to the right).
+_TOP = 30.0
+_F_PH_TOP = (52.5 - (_TOP - 14.0) * (57.6 - 52.5) / (14.0 - 11.7), _TOP)
+_PH_T_TOP = (61.0 + (_TOP - 13.5) * (61.0 - 57.6) / (13.5 - 11.7), _TOP)
+
 TAS_FIELDS = {
-    "Picro-basalt":       [(41,0),(41,3),(45,3),(45,0)],
-    "Basalt":             [(45,0),(45,2),(52,5),(52,0)],
-    "Basaltic-andesite":  [(52,0),(52,5),(57,5.9),(57,0)],
-    "Andesite":           [(57,0),(57,5.9),(63,7),(63,0)],
-    "Dacite":             [(63,0),(63,7),(69,8),(69,0)],
-    "Rhyolite":           [(69,0),(69,8),(77,0),(87,0)],
-    "Trachyte/Trachydacite": [(63,7),(63,11.5),(69,13),(69,8)],
-    "Trachyandesite":     [(57,5.9),(57,9),(63,11.5),(63,7)],
-    "Basaltic-trachyandesite": [(52,5),(52,9),(57,9),(57,5.9)],
-    "Tephrite/Basanite":  [(41,3),(41,7),(45,9.4),(45,3)],
-    "Phonotephrite":      [(45,3),(45,9.4),(49,13.5),(49,3)],  # approx
-    "Tephriphonolite":    [(49,3),(49,13.5),(53,14),(53,3)],   # approx
-    "Phonolite":          [(53,3),(53,14),(61,13.5),(57,11.5),(57,3)],
-    "Foidite":            [(41,0),(41,7),(45,9.4),(45,0)],     # simplified
+    "Picrobasalt":        [(41, 0), (41, 3), (45, 3), (45, 0)],
+    "Basalt":             [(45, 0), (45, 5), (52, 5), (52, 0)],
+    "Basaltic andesite":  [(52, 0), (52, 5), (57, 5.9), (57, 0)],
+    "Andesite":           [(57, 0), (57, 5.9), (63, 7), (63, 0)],
+    "Dacite":             [(63, 0), (63, 7), (69, 8), (77, 0)],
+    "Rhyolite":           [(77, 0), (69, 8), (69, _TOP), (100, _TOP), (100, 0)],
+    "Trachybasalt":       [(45, 5), (49.4, 7.3), (52, 5)],
+    "Basaltic trachyandesite": [(52, 5), (49.4, 7.3), (53, 9.3), (57, 5.9)],
+    "Trachyandesite":     [(57, 5.9), (53, 9.3), (57.6, 11.7), (63, 7)],
+    "Trachyte / Trachydacite": [(63, 7), (57.6, 11.7), (61, 13.5), _PH_T_TOP,
+                                (69, _TOP), (69, 8)],
+    "Tephrite / Basanite": [(41, 3), (41, 7), (45, 9.4), (49.4, 7.3), (45, 5), (45, 3)],
+    "Phonotephrite":      [(49.4, 7.3), (45, 9.4), (48.4, 11.5), (53, 9.3)],
+    "Tephriphonolite":    [(53, 9.3), (48.4, 11.5), (52.5, 14), (57.6, 11.7)],
+    "Phonolite":          [(57.6, 11.7), (52.5, 14), _F_PH_TOP, _PH_T_TOP, (61, 13.5)],
+    "Foidite":            [(0, 3), (41, 3), (41, 7), (45, 9.4), (48.4, 11.5),
+                           (52.5, 14), _F_PH_TOP, (0, _TOP)],
+}
+
+# name → (label position, text)
+TAS_LABELS = {
+    "Picrobasalt": (43, 1.5, "Picro-\nbasalt"), "Basalt": (48.5, 2.5, "Basalt"),
+    "Basaltic andesite": (54.5, 2.9, "Basaltic\nandesite"),
+    "Andesite": (60, 3.4, "Andesite"), "Dacite": (67.5, 4, "Dacite"),
+    "Rhyolite": (76, 6, "Rhyolite"),
+    "Trachybasalt": (48.8, 5.7, "Trachy-\nbasalt"),
+    "Basaltic trachyandesite": (52.9, 6.9, "Basaltic\ntrachy-\nandesite"),
+    "Trachyandesite": (57.7, 8.6, "Trachy-\nandesite"),
+    "Trachyte / Trachydacite": (64.2, 11.2, "Trachyte\nTrachydacite"),
+    "Tephrite / Basanite": (43.9, 6.1, "Tephrite\nBasanite"),
+    "Phonotephrite": (49, 9.4, "Phono-\ntephrite"),
+    "Tephriphonolite": (52.9, 11.7, "Tephri-\nphonolite"),
+    "Phonolite": (56.9, 14.2, "Phonolite"), "Foidite": (42.5, 12, "Foidite"),
 }
 
 TAS_COLORS = {
-    "Picro-basalt": "#9ecae1", "Basalt": "#4292c6",
-    "Basaltic-andesite": "#74c476", "Andesite": "#41ab5d",
+    "Picrobasalt": "#9ecae1", "Basalt": "#4292c6",
+    "Basaltic andesite": "#74c476", "Andesite": "#41ab5d",
     "Dacite": "#fd8d3c", "Rhyolite": "#d94701",
-    "Trachyte/Trachydacite": "#bcbddc", "Trachyandesite": "#9e9ac8",
-    "Basaltic-trachyandesite": "#756bb1", "Tephrite/Basanite": "#fee391",
+    "Trachybasalt": "#6baed6",
+    "Trachyte / Trachydacite": "#bcbddc", "Trachyandesite": "#9e9ac8",
+    "Basaltic trachyandesite": "#756bb1", "Tephrite / Basanite": "#fee391",
     "Phonotephrite": "#fec44f", "Tephriphonolite": "#fe9929",
     "Phonolite": "#ec7014", "Foidite": "#cc4c02",
 }
 
-# Main dividing lines
-TAS_LINES = [
-    [(41,0),(41,7)], [(45,0),(45,9.4)], [(52,0),(52,5)],
-    [(57,0),(57,5.9)], [(63,0),(63,7)], [(69,0),(69,8)],
-    [(41,3),(53,3)], [(45,3),(45,9.4)],
-    [(52,5),(69,8)], [(45,9.4),(61,13.5)],
-    [(69,8),(69,13)], [(53,14),(65,14)],
+# Alkaline / sub-alkaline boundary of Irvine & Baragar (1971): (SiO2, Na2O + K2O)
+# plotting coordinates of Rickwood (1989, Table 1). Not defined beyond its ends.
+ALKALINE_BOUNDARY = [
+    (39.2, 0.0), (40.0, 0.4), (43.2, 2.0), (45.0, 2.8), (48.0, 4.0), (50.0, 4.75),
+    (53.7, 6.0), (55.0, 6.4), (60.0, 8.0), (65.0, 9.6), (66.4, 10.0),
 ]
 
-# Alkaline / sub-alkaline boundary (Irvine & Baragar 1971)
-def _alkaline_boundary(sio2):
-    return -38.12 + 1.3718*sio2 - 0.01093*sio2**2
+
+def alkaline_boundary(sio2):
+    """Na2O + K2O (wt%) on the boundary at `sio2`; NaN outside 39.2–66.4 wt%."""
+    x, y = zip(*ALKALINE_BOUNDARY)
+    return np.interp(sio2, x, y, left=np.nan, right=np.nan)
 
 
 def tas(df: pd.DataFrame, group_col: str = None,
@@ -132,19 +148,18 @@ def tas(df: pd.DataFrame, group_col: str = None,
                        facecolor=TAS_COLORS.get(name, "#eeeeee"),
                        edgecolor="gray", linewidth=0.5, alpha=0.3)
         ax.add_patch(poly)
-        cx = np.mean([v[0] for v in verts])
-        cy = np.mean([v[1] for v in verts])
-        ax.text(cx, cy, name, ha="center", va="center",
-                fontsize=5.5, color="0.3", style="italic")
+        lx, ly, text = TAS_LABELS[name]
+        ax.text(lx, ly, text, ha="center", va="center", fontsize=6.5,
+                color="0.3", style="italic", clip_on=True)
 
     # Alkaline boundary
     if show_boundary:
-        x_b = np.linspace(39, 77, 200)
-        y_b = _alkaline_boundary(x_b)
-        ax.plot(x_b, y_b, "k--", lw=0.8, label="Alkaline boundary\n(Irvine & Baragar 1971)")
+        ax.plot(*zip(*ALKALINE_BOUNDARY), "k--", lw=0.8,
+                label="Alkaline boundary\n(Irvine & Baragar 1971)")
 
     # Data
     total_alkali = df["Na2O"] + df["K2O"]
+    mark_reference(ax)
     if group_col and group_col in df.columns:
         for cat, grp in df.groupby(group_col):
             ax.scatter(grp["SiO2"], grp["Na2O"] + grp["K2O"],
@@ -153,8 +168,9 @@ def tas(df: pd.DataFrame, group_col: str = None,
     else:
         ax.scatter(df["SiO2"], total_alkali, s=35, zorder=5, color="#0072B2")
 
-    ax.set_xlim(35, 90)
-    ax.set_ylim(0, 16)
+    # usual frame, widened when a sample falls outside it
+    ax.set_xlim(np.nanmin([37, df["SiO2"].min() - 1]), np.nanmax([80, df["SiO2"].max() + 1]))
+    ax.set_ylim(0, np.nanmax([16, total_alkali.max() + 1]))
     ax.set_xlabel("SiO$_2$ (wt%)")
     ax.set_ylabel("Na$_2$O + K$_2$O (wt%)")
     ax.set_title("TAS Classification (Le Bas et al. 1986)")
@@ -164,92 +180,106 @@ def tas(df: pd.DataFrame, group_col: str = None,
 
 # ── AFM diagram ────────────────────────────────────────────────────────────────
 
+# Tholeiitic / calc-alkaline boundary of Irvine & Baragar (1971), as (A, F, M):
+# plotting coordinates of Rickwood (1989, Table 3).
+AFM_BOUNDARY = [
+    (58.8, 36.2, 5), (47.6, 42.4, 10), (29.6, 52.6, 17.8), (25.4, 54.6, 20),
+    (21.4, 54.6, 24), (19.4, 52.8, 27.8), (18.9, 51.1, 30), (16.6, 43.4, 40),
+    (15, 35, 50),
+]
+
+
+def afm_to_xy(a, f, m):
+    """Ternary → cartesian: A bottom left (0, 0), M bottom right (1, 0), F on top."""
+    total = a + f + m
+    return (m + 0.5 * f) / total, np.sqrt(3) / 2 * f / total
+
+
 def afm(df: pd.DataFrame, group_col: str = None, figsize=(7, 7)) -> plt.Figure:
-    """AFM ternary diagram (Alkalis – FeOt – MgO). Irvine & Baragar (1971)."""
-    req = ["Na2O", "K2O", "MgO"]
-    fe_col = next((c for c in ["Fe2O3", "FeO"] if c in df.columns), None)
-    if not all(c in df.columns for c in req) or fe_col is None:
-        raise ValueError("Na2O, K2O, MgO, and Fe2O3 or FeO required for AFM")
+    """AFM ternary diagram (alkalis – total iron as FeO – MgO), Irvine & Baragar (1971)."""
+    iron = total_feo(df)
+    if not all(c in df.columns for c in ["Na2O", "K2O", "MgO"]) or iron is None:
+        raise ValueError("Na2O, K2O, MgO and an iron oxide required for AFM")
 
-    A = df["Na2O"] + df["K2O"]
-    F = df[fe_col]
-    M = df["MgO"]
-    total = A + F + M
-    a = A / total
-    f = F / total
-    m = M / total
-
-    # Ternary → cartesian
-    def tern2cart(a, f, m):
-        x = 0.5 * (2 * f + m) / (a + f + m)  # but already normalized
-        x = f + 0.5 * a
-        y = a * np.sqrt(3) / 2
-        # vertices: A=(0.5, sqrt3/2), F=(0,0), M=(1,0)
-        x = f * 0 + m * 1 + a * 0.5
-        y = f * 0 + m * 0 + a * (np.sqrt(3) / 2)
-        return x, y
-
-    xd, yd = tern2cart(a.values, f.values, m.values)
+    xd, yd = afm_to_xy(df["Na2O"] + df["K2O"], iron, df["MgO"])
 
     fig, ax = plt.subplots(figsize=figsize)
     ax.set_aspect("equal")
     ax.axis("off")
 
     # Triangle
-    tri = plt.Polygon([[0, 0], [1, 0], [0.5, np.sqrt(3)/2]],
-                      fill=False, edgecolor="black", lw=1)
-    ax.add_patch(tri)
-    ax.text(0.5, np.sqrt(3)/2 + 0.03, "A\n(Na₂O+K₂O)", ha="center", va="bottom", fontsize=10)
-    ax.text(-0.05, -0.04, "F\n(FeO$_t$)", ha="center", va="top", fontsize=10)
-    ax.text(1.05, -0.04, "M\n(MgO)", ha="center", va="top", fontsize=10)
+    height = np.sqrt(3) / 2
+    ax.add_patch(plt.Polygon([[0, 0], [1, 0], [0.5, height]],
+                             fill=False, edgecolor="black", lw=1))
+    ax.text(0.5, height + 0.02, "F (FeO$_T$)", ha="center", va="bottom", fontsize=10)
+    ax.text(0, -0.03, "A\n(Na$_2$O + K$_2$O)", ha="center", va="top", fontsize=10)
+    ax.text(1, -0.03, "M\n(MgO)", ha="center", va="top", fontsize=10)
 
+    # Boundary
+    ax.plot(*afm_to_xy(*np.transpose(AFM_BOUNDARY)), "k--", lw=1,
+            label="Irvine & Baragar (1971)")
+    ax.text(0.5, 0.60, "Tholeiitic", ha="center", fontsize=9, color="0.4", style="italic")
+    ax.text(0.42, 0.14, "Calc-alkaline", ha="center", fontsize=9, color="0.4", style="italic")
+
+    mark_reference(ax)
     if group_col and group_col in df.columns:
-        for cat, idx in df.groupby(group_col).groups.items():
-            ax.scatter(xd[df.index.isin(idx)], yd[df.index.isin(idx)],
-                       label=cat, s=30, zorder=5)
-        ax.legend(frameon=False)
+        for cat, grp in df.groupby(group_col):
+            ax.scatter(xd[grp.index], yd[grp.index], label=cat, s=30, zorder=5)
     else:
         ax.scatter(xd, yd, s=30, zorder=5, color="#0072B2")
+    ax.legend(frameon=False, loc="upper right")
 
-    ax.set_xlim(-0.1, 1.1)
-    ax.set_ylim(-0.1, np.sqrt(3)/2 + 0.15)
-    ax.set_title("AFM Diagram (Irvine & Baragar 1971)")
+    ax.set_xlim(-0.12, 1.12)
+    ax.set_ylim(-0.12, height + 0.08)
+    ax.set_title("AFM Diagram")
     fig.tight_layout()
     return fig
 
 
 # ── K2O vs SiO2 ────────────────────────────────────────────────────────────────
 
+# Rickwood (1989) compiles the published limits between series (Peccerillo & Taylor
+# 1976, Ewart 1982, Innocenti et al. 1982, Carr 1985, Middlemost 1985). They do not
+# coincide, so each limit is a band: (upper edge, lower edge) as (SiO2, K2O).
+K2O_BANDS = {
+    "low-K / medium-K": (
+        [(45, 0.20), (48, 0.41), (61, 0.97), (70, 1.38), (75, 1.51)],
+        [(45, 0.15), (48, 0.30), (61, 0.80), (70, 1.23), (75, 1.44)]),
+    "medium-K / high-K": (
+        [(45, 0.98), (49, 1.28), (52, 1.50), (63, 2.48), (70, 3.10), (75, 3.43)],
+        [(45, 0.92), (49, 1.10), (52, 1.35), (63, 2.32), (70, 2.86), (75, 3.25)]),
+    "high-K / shoshonitic": (
+        [(45, 1.38), (48, 1.70), (56, 3.30), (63, 4.20), (70, 5.10)],
+        [(45, 1.37), (48, 1.60), (56, 2.98), (63, 3.87), (70, 4.61)]),
+}
+
+
 def k2o_sio2(df: pd.DataFrame, group_col: str = None, figsize=(7, 5)) -> plt.Figure:
-    """K₂O vs SiO₂ magmatic series classification (Peccerillo & Taylor 1976)."""
+    """K₂O vs SiO₂ magmatic series (Peccerillo & Taylor 1976; limits: Rickwood 1989)."""
     if "SiO2" not in df.columns or "K2O" not in df.columns:
         raise ValueError("SiO2 and K2O required")
 
     fig, ax = plt.subplots(figsize=figsize)
-    x = np.linspace(45, 80, 200)
+    for upper, lower in K2O_BANDS.values():
+        x, y_up = zip(*upper)
+        ax.fill_between(x, y_up, [y for _, y in lower], color="0.6", alpha=0.45, lw=0)
+    for x, y, text in [(72, 0.55, "Low-K (tholeiitic)"), (72, 2.25, "Medium-K\n(calc-alkaline)"),
+                       (72, 4.1, "High-K\n(calc-alkaline)"), (55, 4.6, "Shoshonitic")]:
+        ax.text(x, y, text, ha="center", va="center", fontsize=8, color="0.4", style="italic")
 
-    # Series boundaries
-    ax.fill_between(x, 0, 1, alpha=0.08, color="#4292c6", label="Low-K tholeiite")
-    ax.fill_between(x, 1, x*0.06 - 1.7, alpha=0.08, color="#41ab5d", label="Medium-K calc-alkaline")
-    ax.fill_between(x, x*0.06 - 1.7, x*0.06 - 0.3, alpha=0.08, color="#fd8d3c", label="High-K calc-alkaline")
-    ax.fill_between(x, x*0.06 - 0.3, 6, alpha=0.08, color="#d94701", label="Shoshonite")
-
-    ax.plot(x, np.ones_like(x), "k-", lw=0.8)
-    ax.plot(x, x*0.06 - 1.7, "k-", lw=0.8)
-    ax.plot(x, x*0.06 - 0.3, "k-", lw=0.8)
-
+    mark_reference(ax)
     if group_col and group_col in df.columns:
         for cat, grp in df.groupby(group_col):
             ax.scatter(grp["SiO2"], grp["K2O"], label=cat, s=35, zorder=5)
+        ax.legend(frameon=False, fontsize=8, loc="upper left")
     else:
         ax.scatter(df["SiO2"], df["K2O"], s=35, zorder=5, color="#0072B2")
 
-    ax.set_xlim(45, 80)
-    ax.set_ylim(0, 6)
+    ax.set_xlim(np.nanmin([45, df["SiO2"].min() - 1]), np.nanmax([80, df["SiO2"].max() + 1]))
+    ax.set_ylim(0, np.nanmax([6, df["K2O"].max() * 1.1]))
     ax.set_xlabel("SiO$_2$ (wt%)")
     ax.set_ylabel("K$_2$O (wt%)")
-    ax.set_title("K$_2$O vs SiO$_2$ (Peccerillo & Taylor 1976)")
-    ax.legend(frameon=False, fontsize=8)
+    ax.set_title("K$_2$O vs SiO$_2$ (limits: Rickwood 1989)")
     fig.tight_layout()
     return fig
 
@@ -269,19 +299,20 @@ def shand(df: pd.DataFrame, group_col: str = None, figsize=(7, 5)) -> plt.Figure
     K  = df["K2O"]  / mw["K2O"]
 
     if "P2O5" in df.columns:
-        Ca = Ca - df["P2O5"] / 141.94  # subtract apatite Ca
+        # Ca held in apatite, Ca5(PO4)3: 5/3 per P, so 10/3 per P2O5 (Frost et al. 2001)
+        Ca = Ca - 10 / 3 * df["P2O5"].fillna(0) / 141.94
 
     ACNK = Al / (Ca + Na + K)
     ANK  = Al / (Na + K)
 
     fig, ax = plt.subplots(figsize=figsize)
     ax.axhline(1, color="gray", lw=0.8, ls="--")
-    ax.axvline(1, color="gray", lw=0.8, ls="--")
-    ax.plot([1, 1], [1, 4], "k-", lw=0.8)
-    ax.text(0.7, 2.5, "Peralkaline", ha="center", fontsize=8, color="0.4", style="italic")
-    ax.text(1.3, 0.6, "Metaluminous", ha="center", fontsize=8, color="0.4", style="italic")
-    ax.text(1.5, 2.5, "Peraluminous", ha="center", fontsize=8, color="0.4", style="italic")
+    ax.plot([1, 1], [1, 4], color="gray", lw=0.8, ls="--")
+    for x, y, text in [(0.75, 0.7, "Peralkaline"), (0.75, 3.5, "Metaluminous"),
+                       (1.75, 3.5, "Peraluminous")]:
+        ax.text(x, y, text, ha="center", fontsize=8, color="0.4", style="italic")
 
+    mark_reference(ax)
     if group_col and group_col in df.columns:
         for cat, grp in df.groupby(group_col):
             i = grp.index
@@ -299,7 +330,22 @@ def shand(df: pd.DataFrame, group_col: str = None, figsize=(7, 5)) -> plt.Figure
     return fig
 
 
-# ── Na2O+K2O-CaO vs SiO2 (anorthite index) ────────────────────────────────────
+# ── Na2O+K2O-CaO vs SiO2 (modified alkali-lime index) ────────────────────────────────────
+
+# Frost et al. (2001, Fig. 2): MALI = a + b SiO2 + c SiO2². The three curves cross
+# zero at the 51, 56 and 61 wt% SiO2 of Peacock's alkali-lime index.
+MALI_BOUNDARIES = {
+    "alkalic / alkali-calcic":      (-41.86, 1.112, -0.00572),
+    "alkali-calcic / calc-alkalic": (-44.72, 1.094, -0.00527),
+    "calc-alkalic / calcic":        (-45.36, 1.0043, -0.00427),
+}
+
+
+def mali_boundary(name, sio2):
+    """MALI on the boundary `name` at `sio2` (wt%)."""
+    a, b, c = MALI_BOUNDARIES[name]
+    return a + b * sio2 + c * sio2 ** 2
+
 
 def anorthite_alkali(df: pd.DataFrame, group_col: str = None,
                      figsize=(7, 5)) -> plt.Figure:
@@ -311,19 +357,15 @@ def anorthite_alkali(df: pd.DataFrame, group_col: str = None,
     mali = df["Na2O"] + df["K2O"] - df["CaO"]
     fig, ax = plt.subplots(figsize=figsize)
 
-    x = np.linspace(45, 80, 200)
-    # Calcic/Calc-alkalic boundary
-    ax.plot(x, -3.11 + 0.197*x - 0.00157*x**2, "k-", lw=0.8)
-    # Calc-alkalic/Alkali-calcic boundary
-    ax.plot(x, -7.97 + 0.365*x - 0.00317*x**2, "k--", lw=0.8)
-    # Alkali-calcic/Alkalic boundary
-    ax.plot(x, -8.35 + 0.495*x - 0.00421*x**2, "k:", lw=0.8)
+    x = np.linspace(51, 75, 100)
+    for name, style in zip(MALI_BOUNDARIES, ("k:", "k--", "k-")):
+        ax.plot(x, mali_boundary(name, x), style, lw=0.8)
 
-    ax.text(50, -4, "Calcic", fontsize=8, color="0.4", style="italic")
-    ax.text(55,  0, "Calc-alkalic", fontsize=8, color="0.4", style="italic")
-    ax.text(60,  4, "Alkali-calcic", fontsize=8, color="0.4", style="italic")
-    ax.text(65,  8, "Alkalic", fontsize=8, color="0.4", style="italic")
+    for ly, text in [(10.2, "Alkalic"), (8.5, "Alkali-calcic"),
+                     (6.8, "Calc-alkalic"), (5.1, "Calcic")]:
+        ax.text(75.4, ly, text, va="center", fontsize=8, color="0.4", style="italic")
 
+    mark_reference(ax)
     if group_col and group_col in df.columns:
         for cat, grp in df.groupby(group_col):
             ax.scatter(grp["SiO2"], mali[grp.index], label=cat, s=35, zorder=5)
@@ -334,6 +376,6 @@ def anorthite_alkali(df: pd.DataFrame, group_col: str = None,
     ax.set_xlabel("SiO$_2$ (wt%)")
     ax.set_ylabel("Na$_2$O + K$_2$O − CaO (wt%)")
     ax.set_title("MALI Index (Frost et al. 2001)")
-    ax.set_xlim(45, 80)
+    ax.set_xlim(np.nanmin([45, df["SiO2"].min() - 1]), np.nanmax([82, df["SiO2"].max() + 1]))
     fig.tight_layout()
     return fig

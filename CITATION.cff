@@ -1,0 +1,21 @@
+cff-version: 1.2.0
+message: "Si tu utilises ce logiciel, merci de le citer ainsi."
+title: "geochem-autoplotter: automatic geochemical diagrams from any spreadsheet"
+type: software
+authors:
+  - family-names: Pillault
+    given-names: Ugo
+version: 1.0.0
+license: MIT
+repository-code: "https://github.com/ugoplt/geochem-autoplotter"
+abstract: >-
+  Reads whole-rock and mineral geochemical spreadsheets whatever their column
+  names and units, then draws 32 diagrams (major elements, REE, spider, trace
+  elements, isotopes, porphyry fertility, statistics). Field boundaries are
+  traced to their publications and covered by automatic tests.
+keywords:
+  - geochemistry
+  - petrology
+  - porphyry deposits
+  - classification diagrams
+  - Python

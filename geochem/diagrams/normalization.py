@@ -12,8 +12,9 @@ CHONDRITE_MCDONOUGH1995 = {
 }
 
 # Sun & McDonough (1989) — Primitive Mantle
+# Pb: 0.071, the value the paper recommends for normalized diagrams (0.185 in Table 1)
 PRIMITIVE_MANTLE_SUN1989 = {
-    "Rb": 0.635, "Ba": 6.989, "Th": 0.0795, "U": 0.0203,
+    "Rb": 0.635, "Ba": 6.989, "Th": 0.085, "U": 0.021,
     "Nb": 0.713, "Ta": 0.041, "La": 0.687, "Ce": 1.775,
     "Pb": 0.071, "Pr": 0.276, "Nd": 1.354, "Sr": 21.1,
     "Zr": 11.2, "Hf": 0.309, "Sm": 0.444, "Eu": 0.168,

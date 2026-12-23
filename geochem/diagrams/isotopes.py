@@ -6,6 +6,8 @@ import numpy as np
 import matplotlib.pyplot as plt
 import pandas as pd
 
+from ..style import mark_reference
+
 
 def _req(df, *cols):
     missing = [c for c in cols if c not in df.columns]
@@ -13,18 +15,15 @@ def _req(df, *cols):
         raise ValueError(f"Required columns missing: {missing}")
 
 
-# Mantle end-member compositions (Zindler & Hart 1986 / Stracke et al. 2005)
-MANTLE_ENDMEMBERS = {
-    "DMM":   {"Sr": 0.7025, "Nd": 0.5132, "label": "DMM"},
-    "HIMU":  {"Sr": 0.7030, "Nd": 0.5128, "label": "HIMU"},
-    "EM1":   {"Sr": 0.7050, "Nd": 0.5126, "label": "EM1"},
-    "EM2":   {"Sr": 0.7080, "Nd": 0.5124, "label": "EM2"},
-    "PREMA": {"Sr": 0.7033, "Nd": 0.5130, "label": "PREMA"},
-}
+CHUR_143ND_144ND = 0.512638      # Jacobsen & Wasserburg (1980)
+BULK_EARTH_87SR_86SR = 0.7045    # DePaolo & Wasserburg (1976)
+
+# Northern Hemisphere Reference Line (Hart 1984): slope and intercept vs 206Pb/204Pb
+NHRL = {"207Pb/204Pb": (0.1084, 13.491), "208Pb/204Pb": (1.209, 15.627)}
 
 
 def sr_nd(df: pd.DataFrame, group_col: str = None,
-          show_endmembers: bool = True, figsize=(8, 6)) -> plt.Figure:
+          show_reference: bool = True, figsize=(8, 6)) -> plt.Figure:
     """Sr-Nd isotope diagram (⁸⁷Sr/⁸⁶Sr vs ¹⁴³Nd/¹⁴⁴Nd or εNd)."""
     has_sr  = "87Sr/86Sr" in df.columns
     has_nd  = "143Nd/144Nd" in df.columns
@@ -40,14 +39,17 @@ def sr_nd(df: pd.DataFrame, group_col: str = None,
     y_col  = "eNd" if has_end else "143Nd/144Nd"
     ylabel = "εNd" if has_end else "$^{143}$Nd/$^{144}$Nd"
 
-    if show_endmembers and has_nd:
-        for name, vals in MANTLE_ENDMEMBERS.items():
-            ax.scatter(vals["Sr"], vals["Nd"], marker="*", s=200,
-                       color="gray", zorder=6)
-            ax.annotate(name, (vals["Sr"], vals["Nd"]),
-                        textcoords="offset points", xytext=(5, 3),
-                        fontsize=8, color="0.4")
+    if show_reference:
+        ax.axhline(0 if has_end else CHUR_143ND_144ND, color="0.5", lw=0.8, ls="--")
+        ax.axvline(BULK_EARTH_87SR_86SR, color="0.5", lw=0.8, ls="--")
+        ax.annotate("CHUR", (0.99, 0 if has_end else CHUR_143ND_144ND),
+                    xycoords=ax.get_yaxis_transform(), textcoords="offset points",
+                    xytext=(0, 3), ha="right", fontsize=8, color="0.4")
+        ax.annotate("Bulk Earth", (BULK_EARTH_87SR_86SR, 0.99),
+                    xycoords=ax.get_xaxis_transform(), textcoords="offset points",
+                    xytext=(3, 0), va="top", fontsize=8, color="0.4")
 
+    mark_reference(ax)
     if group_col and group_col in df.columns:
         for cat, grp in df.groupby(group_col):
             ax.scatter(grp["87Sr/86Sr"], grp[y_col], label=cat, s=40, zorder=5)
@@ -74,6 +76,13 @@ def pb_pb(df: pd.DataFrame, group_col: str = None,
         axes = [axes]
 
     def _pb_scatter(ax, x_col, y_col, xlabel, ylabel):
+        x = np.array([df[x_col].min(), df[x_col].max()])
+        slope, intercept = NHRL[y_col]
+        ax.plot(x, slope * x + intercept, "k--", lw=0.8)
+        ax.annotate("NHRL", (x.mean(), slope * x.mean() + intercept),
+                    textcoords="offset points", xytext=(6, -4), va="top",
+                    fontsize=8, color="0.4")
+        mark_reference(ax)
         if group_col and group_col in df.columns:
             for cat, grp in df.groupby(group_col):
                 ax.scatter(grp[x_col], grp[y_col], label=cat, s=35, zorder=5)
@@ -99,5 +108,5 @@ def pb_pb(df: pd.DataFrame, group_col: str = None,
 
 def sr_nd_mantle_array(df: pd.DataFrame, group_col: str = None,
                        figsize=(8, 6)) -> plt.Figure:
-    """Sr-Nd isotopes with mantle array field and MORB field highlighted."""
-    return sr_nd(df, group_col=group_col, show_endmembers=True, figsize=figsize)
+    """Same figure as sr_nd(); kept so that existing scripts go on working."""
+    return sr_nd(df, group_col=group_col, figsize=figsize)

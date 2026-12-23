@@ -9,6 +9,8 @@ import numpy as np
 import matplotlib.pyplot as plt
 import pandas as pd
 
+from ..style import no_minor_ticks
+
 _TEXT_META = {"Sample", "Rock_type"}
 
 
@@ -17,10 +19,18 @@ def _numeric_cols(df: pd.DataFrame) -> list[str]:
             if c not in _TEXT_META and pd.api.types.is_numeric_dtype(df[c])]
 
 
+# Numeric columns that are not chemistry: no business in a PCA or a correlation
+_NOT_CHEMISTRY = {"Latitude", "Longitude", "Altitude", "Age", "Total"}
+
+
+def _chemistry_cols(df: pd.DataFrame) -> list[str]:
+    return [c for c in _numeric_cols(df) if c not in _NOT_CHEMISTRY]
+
+
 def _pick_elements(df, elements, max_n=9):
     """Choose a readable subset of analytic columns for small-multiple plots."""
     if elements is None:
-        cols = _numeric_cols(df)
+        cols = _chemistry_cols(df)
     else:
         cols = [c for c in elements if c in df.columns]
     # drop all-NaN columns
@@ -28,12 +38,20 @@ def _pick_elements(df, elements, max_n=9):
     return cols[:max_n]
 
 
-def _palette():
-    return [p["color"] for p in plt.rcParams["axes.prop_cycle"]]
+def group_colors(df, group_col) -> dict:
+    """
+    {group: color}, groups in order of appearance. Colors are dealt in sorted order,
+    like the other diagrams, and start over once the palette is used up.
+    """
+    palette = [p["color"] for p in plt.rcParams["axes.prop_cycle"]]
+    ranked = {g: palette[i % len(palette)]
+              for i, (g, _) in enumerate(df.groupby(group_col))}
+    return {g: ranked[g] for g in pd.unique(df[group_col].dropna())}
 
 
 # ── Box plots ──────────────────────────────────────────────────────────────────
 
+@no_minor_ticks
 def boxplot(df, group_col=None, elements=None, log="auto", figsize=None) -> plt.Figure:
     """
     Box plots of each element; split by group if group_col given.
@@ -53,7 +71,7 @@ def boxplot(df, group_col=None, elements=None, log="auto", figsize=None) -> plt.
 
     groups = None
     if group_col and group_col in df.columns:
-        groups = list(pd.unique(df[group_col].dropna()))
+        groups = group_colors(df, group_col)
 
     for i, col in enumerate(cols):
         ax = axes[i]
@@ -67,9 +85,10 @@ def boxplot(df, group_col=None, elements=None, log="auto", figsize=None) -> plt.
         if groups:
             data = [_clean(df.loc[df[group_col] == g, col].dropna().values.astype(float))
                     for g in groups]
-            bp = ax.boxplot(data, labels=[str(g) for g in groups],
-                            patch_artist=True, showfliers=True)
-            for patch, c in zip(bp["boxes"], _palette()):
+            bp = ax.boxplot(data, patch_artist=True, showfliers=True)
+            # not the labels= argument: renamed in matplotlib 3.9, then removed
+            ax.set_xticks(range(1, len(groups) + 1), [str(g) for g in groups])
+            for patch, c in zip(bp["boxes"], groups.values()):
                 patch.set_facecolor(c); patch.set_alpha(0.6)
             ax.tick_params(axis="x", labelrotation=45, labelsize=7)
         else:
@@ -95,6 +114,7 @@ def _spans_orders(values, factor=100) -> bool:
     return (v.max() / v.min()) > factor
 
 
+@no_minor_ticks
 def violin(df, group_col=None, elements=None, show_points=True,
            log="auto", figsize=None) -> plt.Figure:
     """
@@ -122,7 +142,7 @@ def violin(df, group_col=None, elements=None, show_points=True,
 
     groups = None
     if group_col and group_col in df.columns:
-        groups = list(pd.unique(df[group_col].dropna()))
+        groups = group_colors(df, group_col)
 
     def _prep(values, use_log):
         """Drop non-finite (and non-positive if log); return transformed array."""
@@ -152,11 +172,11 @@ def violin(df, group_col=None, elements=None, show_points=True,
         use_log = _spans_orders(colvals) if log == "auto" else bool(log)
 
         if groups:
-            data, present, pal = [], [], _palette()
-            for g in groups:
+            data, present, pal = [], [], []
+            for g, c in groups.items():
                 d = _prep(df.loc[df[group_col] == g, col].dropna().values.astype(float), use_log)
                 if len(d) > 1:                  # KDE needs ≥2 points
-                    data.append(d); present.append(g)
+                    data.append(d); present.append(g); pal.append(c)
             if not data:
                 ax.set_visible(False); continue
             parts = ax.violinplot(data, showmedians=True)
@@ -185,6 +205,7 @@ def violin(df, group_col=None, elements=None, show_points=True,
 
 # ── Histograms / KDE ─────────────────────────────────────────────────────────────
 
+@no_minor_ticks
 def histogram(df, group_col=None, elements=None, bins=15, log="auto",
               figsize=None) -> plt.Figure:
     """
@@ -205,7 +226,7 @@ def histogram(df, group_col=None, elements=None, bins=15, log="auto",
 
     groups = None
     if group_col and group_col in df.columns:
-        groups = list(pd.unique(df[group_col].dropna()))
+        groups = group_colors(df, group_col)
 
     for i, col in enumerate(cols):
         ax = axes[i]
@@ -220,7 +241,7 @@ def histogram(df, group_col=None, elements=None, bins=15, log="auto",
             edges = bins
 
         if groups:
-            for g, c in zip(groups, _palette()):
+            for g, c in groups.items():
                 d = df.loc[df[group_col] == g, col].dropna().values.astype(float)
                 if use_log:
                     d = d[d > 0]
@@ -286,9 +307,10 @@ def density_scatter(df, group_col=None, x=None, y=None,
 
 # ── Correlation heatmap ──────────────────────────────────────────────────────────
 
+@no_minor_ticks
 def correlation_heatmap(df, group_col=None, method="pearson", figsize=None) -> plt.Figure:
     """Correlation matrix of all analytic elements (Pearson by default)."""
-    cols = [c for c in _numeric_cols(df) if df[c].notna().sum() > 2]
+    cols = [c for c in _chemistry_cols(df) if df[c].notna().sum() > 2]
     if len(cols) < 3:
         raise ValueError("Need at least 3 numeric columns for a correlation matrix")
     corr = df[cols].corr(method=method)
@@ -313,6 +335,7 @@ def correlation_heatmap(df, group_col=None, method="pearson", figsize=None) -> p
 
 # ── Scatter matrix (pair plot) ───────────────────────────────────────────────────
 
+@no_minor_ticks
 def scatter_matrix(df, group_col=None, elements=None, max_n=5, figsize=None) -> plt.Figure:
     """Pairwise scatter matrix of a few elements, colored by group."""
     cols = _pick_elements(df, elements, max_n=max_n)
@@ -324,8 +347,7 @@ def scatter_matrix(df, group_col=None, elements=None, max_n=5, figsize=None) -> 
 
     groups = None
     if group_col and group_col in df.columns:
-        groups = list(pd.unique(df[group_col].dropna()))
-    pal = _palette()
+        groups = group_colors(df, group_col)
 
     for i in range(n):
         for j in range(n):
@@ -334,7 +356,7 @@ def scatter_matrix(df, group_col=None, elements=None, max_n=5, figsize=None) -> 
                 ax.hist(df[cols[i]].dropna().values, bins=12, color="0.6")
             else:
                 if groups:
-                    for g, c in zip(groups, pal):
+                    for g, c in groups.items():
                         sub = df[df[group_col] == g]
                         ax.scatter(sub[cols[j]], sub[cols[i]], s=10, color=c, alpha=0.7)
                 else:
@@ -360,25 +382,27 @@ def pca_biplot(df, group_col=None, figsize=(8, 7)) -> plt.Figure:
     Principal Component Analysis biplot (PC1 vs PC2) with variable loadings.
     Standardizes variables, drops rows with missing data.
     """
-    cols = [c for c in _numeric_cols(df) if df[c].notna().sum() > 2]
+    cols = [c for c in _chemistry_cols(df) if df[c].notna().sum() > 2]
     if len(cols) < 3:
         raise ValueError("Need at least 3 numeric columns for PCA")
     sub = df[cols].dropna(axis=0)
     if sub.shape[0] < 3:
         raise ValueError("Need at least 3 complete samples for PCA")
+    cols = [c for c in cols if sub[c].std() > 0]     # a constant column says nothing
+    if len(cols) < 3:
+        raise ValueError("Need at least 3 varying columns for PCA")
+    sub = sub[cols]
 
     X = sub.values.astype(float)
     X = (X - X.mean(0)) / X.std(0, ddof=1)
-    X = np.nan_to_num(X)                         # guard constant columns
     U, S, Vt = np.linalg.svd(X, full_matrices=False)
     scores = U * S
     var = (S ** 2) / np.sum(S ** 2) * 100
 
     fig, ax = plt.subplots(figsize=figsize)
-    pal = _palette()
     if group_col and group_col in df.columns:
         labels = df.loc[sub.index, group_col]
-        for g, c in zip(pd.unique(labels.dropna()), pal):
+        for g, c in group_colors(df, group_col).items():
             m = labels == g
             ax.scatter(scores[m.values, 0], scores[m.values, 1], s=40,
                        color=c, label=str(g), zorder=5)
@@ -399,17 +423,24 @@ def pca_biplot(df, group_col=None, figsize=(8, 7)) -> plt.Figure:
     ax.axvline(0, color="gray", lw=0.5, ls="--")
     ax.set_xlabel(f"PC1 ({var[0]:.1f} %)")
     ax.set_ylabel(f"PC2 ({var[1]:.1f} %)")
-    ax.set_title("ACP — biplot")
+    ax.set_title(f"ACP — biplot (n = {len(sub)}/{len(df)})")
     fig.tight_layout()
     return fig
 
 
 # ── Hierarchical clustering dendrogram ───────────────────────────────────────────
 
+_MAX_LEAVES = 100
+
+
+@no_minor_ticks
 def dendrogram(df, group_col=None, figsize=(10, 5)) -> plt.Figure:
-    """Hierarchical clustering of samples (Ward) on standardized elements."""
+    """
+    Hierarchical clustering of samples (Ward) on standardized elements.
+    Beyond 100 samples the lowest branches are merged; "(12)" stands for 12 samples.
+    """
     from scipy.cluster.hierarchy import linkage, dendrogram as scipy_dendro
-    cols = [c for c in _numeric_cols(df) if df[c].notna().sum() > 2]
+    cols = [c for c in _chemistry_cols(df) if df[c].notna().sum() > 2]
     if len(cols) < 3:
         raise ValueError("Need at least 3 numeric columns for clustering")
     sub = df[cols].dropna(axis=0)
@@ -428,8 +459,9 @@ def dendrogram(df, group_col=None, figsize=(10, 5)) -> plt.Figure:
         labels = [str(i) for i in sub.index]
 
     fig, ax = plt.subplots(figsize=figsize)
-    scipy_dendro(Z, labels=labels, ax=ax, leaf_rotation=90, leaf_font_size=7)
+    merged = {"truncate_mode": "lastp", "p": _MAX_LEAVES} if len(sub) > _MAX_LEAVES else {}
+    scipy_dendro(Z, labels=labels, ax=ax, leaf_rotation=90, leaf_font_size=7, **merged)
     ax.set_ylabel("Distance (Ward)")
-    ax.set_title("Dendrogramme — classification hiérarchique")
+    ax.set_title(f"Dendrogramme — classification hiérarchique (n = {len(sub)}/{len(df)})")
     fig.tight_layout()
     return fig

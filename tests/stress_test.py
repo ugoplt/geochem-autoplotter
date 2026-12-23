@@ -6,12 +6,18 @@ different formats) and runs each through the FULL pipeline:
     load → recognize → every diagram
 
 Reports every failure with a category so we can see what's robust and what bugs.
+Scenarios run in parallel, one process per core.
 
 Run:
-    python tests/stress_test.py
+    python tests/stress_test.py            # everything
+    python tests/stress_test.py --jobs 2
 """
 from __future__ import annotations
-import sys, io, warnings, traceback
+import os
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")   # one process per core already
+
+import argparse, io, sys, tempfile, warnings
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -29,7 +35,7 @@ from geochem.diagrams import (
     harker, tas, afm, k2o_sio2, anorthite_alkali, shand,
     ree_pattern, la_yb_yb, eu_anomaly, spider_pm, spider_morb,
     nb_y_zr_y, zr_ti, th_yb_nb_yb, la_yb_nb_yb, cr_ni, zr_nb, sr_nd, pb_pb,
-    sr_y, la_yb, fertility_crossplot,
+    sr_y, la_yb, fertility_crossplot, zircon_fertility,
     boxplot, violin, histogram, correlation_heatmap,
     scatter_matrix, pca_biplot, dendrogram, density_scatter,
 )
@@ -46,7 +52,7 @@ ALL_DIAGRAMS = {
     "cr_ni": (cr_ni, {}), "zr_nb": (zr_nb, {}),
     "sr_nd": (sr_nd, {}), "pb_pb": (pb_pb, {}),
     "fert_sr_y": (sr_y, {}), "fert_la_yb": (la_yb, {}),
-    "fert_crossplot": (fertility_crossplot, {}),
+    "fert_crossplot": (fertility_crossplot, {}), "fert_zircon": (zircon_fertility, {}),
     "boxplot": (boxplot, {}), "violin": (violin, {}), "histogram": (histogram, {}),
     "correlation": (correlation_heatmap, {}), "scatter_matrix": (scatter_matrix, {}),
     "pca": (pca_biplot, {}), "dendrogram": (dendrogram, {}),
@@ -223,6 +229,13 @@ def gen_datasets():
     df["Rock_type"] = [f"unit_{i//2}" for i in range(24)]
     ds.append(("22_many_groups", df, {"group": "Rock_type"}))
 
+    # Zircon analyses (LA-ICP-MS): no oxides, about 1 % Hf
+    df = _base_frame(n=12)
+    df = df.drop(columns=["SiO2", "TiO2", "Al2O3", "MgO", "CaO", "Na2O", "K2O", "P2O5"])
+    df["Hf"] = 10000.0
+    df["Dy"] = df["Gd"] * 4
+    ds.append(("45_zircon", df, {"group": "Rock_type"}))
+
     return ds
 
 
@@ -239,8 +252,8 @@ def gen_file_datasets(tmp: Path):
     # 23. Excel, data on the SECOND sheet (first sheet is a readme)
     p = tmp / "23_excel_second_sheet.xlsx"
     with pd.ExcelWriter(p) as xl:
-        pd.DataFrame({"Info": ["Projet Géode", "Analyste: JD"]}).to_excel(xl, "ReadMe", index=False)
-        _base_frame().to_excel(xl, "Data", index=False)
+        pd.DataFrame({"Info": ["Projet Géode", "Analyste: JD"]}).to_excel(xl, sheet_name="ReadMe", index=False)
+        _base_frame().to_excel(xl, sheet_name="Data", index=False)
     out.append(("23_excel_second_sheet", p, {"group": "Rock_type"}))
 
     # 24. Two-row header: row1 = element, row2 = unit
@@ -426,10 +439,11 @@ def _to_df(payload, kwargs):
     raise TypeError(type(payload))
 
 
-def _run_one(name, df, group, results):
-    """Run every diagram on an already-loaded canonical DataFrame."""
+def _run_one(name, df, group, diagrams, results):
+    """Run these diagrams on an already-loaded canonical DataFrame."""
     grp = group if (group and group in df.columns) else None
-    for dname, (fn, dkw) in ALL_DIAGRAMS.items():
+    for dname in diagrams:
+        fn, dkw = ALL_DIAGRAMS[dname]
         with warnings.catch_warnings(record=True) as wlist:
             warnings.simplefilter("always")
             try:
@@ -462,42 +476,41 @@ def _run_one(name, df, group, results):
                     results.append((name, dname, "CRASH", f"{type(e).__name__}: {e}"))
 
 
-def run():
-    results = []  # (dataset, stage, status, detail)
+def _load(payload, kwargs) -> pd.DataFrame:
+    """Canonical DataFrame of a scenario: a file on disk, or an in-memory table."""
+    if isinstance(payload, Path):
+        return geochem.load(payload).canonical_df()
+    df_raw = _to_df(payload, kwargs)
+    cols = [recognizer.ColumnInfo(raw_name=raw, canonical=canon,
+                                  group=recognizer._detect_group(canon),
+                                  unit=recognizer._detect_unit(canon, raw))
+            for raw, canon in recognizer.recognize_dataframe(df_raw).items()]
+    return recognizer.RecognizedDataset(df=df_raw, columns=cols).canonical_df()
+
+
+def _run_scenario(job):
+    """One scenario with some of the diagrams → [(dataset, stage, status, detail)]"""
+    name, payload, kwargs, diagrams = job
     geochem.apply_publication_style()
-
-    # ── In-memory frame scenarios ───────────────────────────────────────────────
-    for name, payload, kwargs in gen_datasets():
-        group = kwargs.get("group")
-        try:
-            df_raw = _to_df(payload, kwargs)
-            mapping = recognizer.recognize_dataframe(df_raw)
-            cols = []
-            for raw, canon in mapping.items():
-                g = recognizer._detect_group(canon)
-                u = recognizer._detect_unit(canon, raw)
-                cols.append(recognizer.ColumnInfo(raw_name=raw, canonical=canon, group=g, unit=u))
-            dataset = recognizer.RecognizedDataset(df=df_raw, columns=cols)
-            df = dataset.canonical_df()
-        except Exception as e:
-            results.append((name, "LOAD/RECOGNIZE", "CRASH", repr(e)))
-            continue
-        _run_one(name, df, group, results)
-
-    # ── Real-file scenarios via geochem.load() ──────────────────────────────────
-    import tempfile
-    tmp = Path(tempfile.mkdtemp(prefix="geochem_stress_"))
-    for name, path, kwargs in gen_file_datasets(tmp):
-        group = kwargs.get("group")
-        try:
-            dataset = geochem.load(path)
-            df = dataset.canonical_df()
-        except Exception as e:
-            results.append((name, "LOAD/RECOGNIZE", "CRASH", f"{type(e).__name__}: {e}"))
-            continue
-        _run_one(name, df, group, results)
-
+    results = []
+    try:
+        df = _load(payload, kwargs)
+    except Exception as e:
+        return [(name, "LOAD/RECOGNIZE", "CRASH", f"{type(e).__name__}: {e}")]
+    _run_one(name, df, kwargs.get("group"), diagrams, results)
     return results
+
+
+def run(jobs=None):
+    with tempfile.TemporaryDirectory(prefix="geochem_stress_") as tmp:
+        scenarios = gen_datasets() + gen_file_datasets(Path(tmp))
+        names = list(ALL_DIAGRAMS)
+        chunks = [names[i::4] for i in range(4)]
+        # the 5000-row file first: it is the longest
+        todo = sorted(((*s, chunk) for s in scenarios for chunk in chunks),
+                      key=lambda job: "giant" not in job[0])
+        with ProcessPoolExecutor(max_workers=jobs or os.cpu_count()) as pool:
+            return [r for part in pool.map(_run_scenario, todo) for r in part]
 
 
 def report(results):
@@ -540,7 +553,9 @@ def report(results):
 
 
 if __name__ == "__main__":
-    res = run()
+    parser = argparse.ArgumentParser(description="Robustness stress-test")
+    parser.add_argument("--jobs", type=int, default=None, help="processes (default: all cores)")
+    res = run(parser.parse_args().jobs)
     report(res)
     n_fail = sum(1 for r in res if r[2] in ("CRASH", "EXPORT_FAIL"))
     sys.exit(1 if n_fail else 0)

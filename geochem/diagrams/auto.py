@@ -13,7 +13,7 @@ from . import (
     spider_pm, spider_morb,
     nb_y_zr_y, zr_ti, th_yb_nb_yb, la_yb_nb_yb, cr_ni, zr_nb,
     sr_nd, pb_pb,
-    sr_y, la_yb, fertility_crossplot,
+    sr_y, la_yb, fertility_crossplot, zircon_fertility,
     boxplot, violin, histogram, correlation_heatmap,
     scatter_matrix, pca_biplot, dendrogram, density_scatter,
 )
@@ -31,25 +31,22 @@ def auto_plot_all(dataset: RecognizedDataset,
     ----------
     dataset      : RecognizedDataset from geochem.load()
     output_dir   : folder for saved figures
-    group_col    : canonical column name to color-code groups (e.g. "Rock_type")
+    group_col    : column to color-code groups, as named in the spreadsheet or
+                   canonical ("Rock_type"). ValueError if there is no such column.
     formats      : output file formats
     publication_style : apply publication-ready matplotlib settings
 
     Returns list of saved file paths.
     """
+    grp = dataset.resolve_group(group_col)
+    df = dataset.canonical_df(keep=[grp])
     if publication_style:
         apply_publication_style()
 
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
 
-    df = dataset.canonical_df()
     saved = []
-
-    # resolve group column (raw or canonical)
-    grp = None
-    if group_col:
-        grp = group_col if group_col in df.columns else None
 
     def _try(name: str, fn, **kw):
         try:
@@ -102,6 +99,7 @@ def auto_plot_all(dataset: RecognizedDataset,
     _try("fertility_sr_y",        sr_y)
     _try("fertility_la_yb",       la_yb)
     _try("fertility_crossplot",   fertility_crossplot)
+    _try("fertility_zircon",      zircon_fertility)
 
     # ── Statistics
     _try("stat_boxplot",        boxplot)
