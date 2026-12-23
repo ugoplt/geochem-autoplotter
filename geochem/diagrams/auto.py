@@ -31,25 +31,22 @@ def auto_plot_all(dataset: RecognizedDataset,
     ----------
     dataset      : RecognizedDataset from geochem.load()
     output_dir   : folder for saved figures
-    group_col    : canonical column name to color-code groups (e.g. "Rock_type")
+    group_col    : column to color-code groups, as named in the spreadsheet or
+                   canonical ("Rock_type"). ValueError if there is no such column.
     formats      : output file formats
     publication_style : apply publication-ready matplotlib settings
 
     Returns list of saved file paths.
     """
+    grp = dataset.resolve_group(group_col)
+    df = dataset.canonical_df(keep=[grp])
     if publication_style:
         apply_publication_style()
 
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
 
-    df = dataset.canonical_df()
     saved = []
-
-    # resolve group column (raw or canonical)
-    grp = None
-    if group_col:
-        grp = group_col if group_col in df.columns else None
 
     def _try(name: str, fn, **kw):
         try:

@@ -47,7 +47,6 @@ def harker(df: pd.DataFrame, group_col: str = None,
         if group_col and group_col in df.columns:
             for cat, grp in df.groupby(group_col):
                 ax.scatter(grp["SiO2"], grp[ycol], label=cat, s=30, zorder=3)
-            ax.legend(fontsize=7, frameon=False)
         else:
             ax.scatter(x, y, s=30, zorder=3)
         ax.set_xlabel("SiO$_2$ (wt%)")
@@ -59,6 +58,10 @@ def harker(df: pd.DataFrame, group_col: str = None,
 
     fig.suptitle("Harker Variation Diagrams", y=1.01)
     fig.tight_layout()
+    handles, labels = axes[0].get_legend_handles_labels()
+    if handles:                       # one legend for all panels, below them
+        fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, 0),
+                   ncols=min(len(labels), 6), frameon=False)
     return fig
 
 

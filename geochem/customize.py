@@ -183,6 +183,18 @@ def _apply_title(ax: Axes, cfg: TitleConfig):
         ax.set_title(text, **kw)
 
 
+def _legend_style(cfg: LegendConfig) -> dict:
+    kw = {}
+    if cfg.fontsize is not None: kw["fontsize"] = cfg.fontsize
+    if cfg.title is not None: kw["title"] = cfg.title
+    if cfg.title_fontsize is not None: kw["title_fontsize"] = cfg.title_fontsize
+    if cfg.frameon is not None: kw["frameon"] = cfg.frameon
+    if cfg.ncol is not None: kw["ncol"] = cfg.ncol
+    if cfg.markerscale is not None: kw["markerscale"] = cfg.markerscale
+    if cfg.labelspacing is not None: kw["labelspacing"] = cfg.labelspacing
+    return kw
+
+
 def _apply_legend(ax: Axes, cfg: LegendConfig):
     if cfg.show is False:
         leg = ax.get_legend()
@@ -192,17 +204,22 @@ def _apply_legend(ax: Axes, cfg: LegendConfig):
     handles, labels = ax.get_legend_handles_labels()
     if not handles:
         return
-    kw = {}
+    kw = _legend_style(cfg)
     if cfg.loc is not None: kw["loc"] = cfg.loc
-    if cfg.fontsize is not None: kw["fontsize"] = cfg.fontsize
-    if cfg.title is not None: kw["title"] = cfg.title
-    if cfg.title_fontsize is not None: kw["title_fontsize"] = cfg.title_fontsize
-    if cfg.frameon is not None: kw["frameon"] = cfg.frameon
-    if cfg.ncol is not None: kw["ncol"] = cfg.ncol
     if cfg.bbox_to_anchor is not None: kw["bbox_to_anchor"] = cfg.bbox_to_anchor
-    if cfg.markerscale is not None: kw["markerscale"] = cfg.markerscale
-    if cfg.labelspacing is not None: kw["labelspacing"] = cfg.labelspacing
     ax.legend(**kw)
+
+
+def _apply_figure_legend(fig: Figure, cfg: LegendConfig):
+    """Legend shared by all panels: restyled in place, whatever `loc` says."""
+    fig.legends[0].remove()
+    if cfg.show is False:
+        return
+    handles, labels = fig.axes[0].get_legend_handles_labels()
+    kw = {"ncols": min(len(labels), 6), "frameon": False, **_legend_style(cfg)}
+    if "ncol" in kw:
+        kw["ncols"] = kw.pop("ncol")
+    fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, 0), **kw)
 
 
 def _apply_spines(ax: Axes, cfg: SpinesConfig):
@@ -262,9 +279,11 @@ def _apply_markers(ax: Axes, cfg: PlotConfig):
 
     # ── Line-based series (REE / spider patterns) ───────────────────────────────
     for line in ax.lines:
-        if line.get_gid() == "reference":
+        gid = line.get_gid() or ""
+        if gid == "reference":
             continue
-        label = line.get_label()
+        # the curves of a group's samples carry its name as "group:<name>"
+        label = gid.removeprefix("group:") or line.get_label()
         gstyle = cfg.group_styles.get(label, {}) if _is_data_label(label) else {}
 
         if cfg.line_width is not None:
@@ -334,13 +353,16 @@ def customize(fig: Figure, config: PlotConfig | None = None,
         _apply_axis(ax, "y", config.y)
         _apply_spines(ax, config.spines)
         _apply_markers(ax, config)
-        _apply_legend(ax, config.legend)   # after markers, so swatches match new styles
+        if not fig.legends:
+            _apply_legend(ax, config.legend)   # after markers, so swatches match new styles
 
         for ann in config.annotations:
             ax.annotate(**ann)
         for txt in config.texts:
             ax.text(**txt)
 
+    if fig.legends:
+        _apply_figure_legend(fig, config.legend)
     fig.tight_layout()
     return fig
 

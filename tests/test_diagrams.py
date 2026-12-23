@@ -6,8 +6,9 @@ from matplotlib.path import Path as Polygon
 
 import geochem
 from geochem.diagrams import (
-    afm, boxplot, fertility_crossplot, harker, histogram, k2o_sio2, la_yb,
-    nb_y_zr_y, pb_pb, pca_biplot, scatter_matrix, shand, sr_nd, sr_y, tas,
+    afm, boxplot, correlation_heatmap, dendrogram, fertility_crossplot, harker, histogram, k2o_sio2, la_yb,
+    nb_y_zr_y, pb_pb, pca_biplot, ree_pattern, scatter_matrix, shand, spider_pm,
+    sr_nd, sr_y, tas,
     th_yb_nb_yb, violin, zr_ti,
 )
 from geochem.diagrams import major, normalization, trace
@@ -324,3 +325,88 @@ def test_no_sample_is_lost_beyond_eight_groups(twelve_groups):
     dots = [c for c in violin(df, group_col="Rock_type").axes[0].collections
             if c.get_zorder() == 3]
     assert sum(len(c.get_offsets()) for c in dots) == len(df)
+
+
+def test_dendrogram_stays_readable_with_many_samples():
+    rng = np.random.default_rng(2)
+    df = pd.DataFrame(rng.normal(size=(600, 4)), columns=["SiO2", "MgO", "K2O", "CaO"])
+    ax = dendrogram(df).axes[0]
+    leaves = [t.get_text() for t in ax.get_xticklabels()]
+    assert len(leaves) == 100
+    # "(12)" = 12 échantillons sous la branche ; un nombre seul = un échantillon
+    counts = [int(t.strip("()")) if t.startswith("(") else 1 for t in leaves]
+    assert sum(counts) == 600
+    assert "600" in ax.get_title()
+
+
+def test_dendrogram_names_every_sample_of_a_small_set(sample):
+    ax = dendrogram(sample).axes[0]
+    assert {t.get_text() for t in ax.get_xticklabels()} == set(sample["Sample"])
+
+
+def test_multivariate_plots_use_chemistry_only():
+    rng = np.random.default_rng(3)
+    df = pd.DataFrame(rng.normal(10, 1, size=(20, 7)),
+                      columns=["SiO2", "MgO", "K2O", "Latitude", "Longitude", "Age", "Total"])
+    names = {t.get_text() for t in pca_biplot(df).axes[0].texts}
+    assert names == {"SiO2", "MgO", "K2O"}
+
+
+def test_pca_says_how_many_samples_it_kept():
+    rng = np.random.default_rng(4)
+    df = pd.DataFrame(rng.normal(size=(20, 3)), columns=["SiO2", "MgO", "K2O"])
+    df.loc[:4, "MgO"] = np.nan
+    assert "15/20" in pca_biplot(df).axes[0].get_title()
+
+
+@pytest.mark.parametrize("diagram", [ree_pattern, spider_pm])
+def test_patterns_stay_light_with_many_samples(diagram, sample):
+    big = pd.concat([sample] * 100, ignore_index=True)
+    small_fig, big_fig = (diagram(d, group_col="Rock_type") for d in (sample, big))
+    assert len(big_fig.axes[0].lines) == len(small_fig.axes[0].lines)
+
+
+@pytest.mark.parametrize("diagram", [ree_pattern, spider_pm])
+def test_patterns_draw_every_sample(diagram, sample):
+    ax = diagram(sample).axes[0]
+    drawn = max((np.asarray(l.get_ydata(), float) for l in ax.lines), key=len)
+    n_elements = len(ax.get_xticks())
+    curves = drawn.reshape(len(sample), -1)[:, :n_elements]
+    assert len({tuple(np.round(c, 6)) for c in curves}) == len(sample)
+
+
+@pytest.mark.parametrize("diagram", [ree_pattern, spider_pm])
+def test_group_style_reaches_every_curve_of_the_group(diagram, sample):
+    from geochem.customize import customize
+    fig = diagram(sample, group_col="Rock_type")
+    customize(fig, group_styles={"Basalt": {"color": "#ff0000", "marker": "s"}})
+    red = [l for l in fig.axes[0].lines if l.get_color() == "#ff0000"]
+    assert len(red) == 2                              # échantillons + médiane
+    assert "s" in {l.get_marker() for l in red}
+
+
+@pytest.mark.parametrize("diagram", [boxplot, violin, correlation_heatmap, dendrogram])
+def test_no_minor_ticks_between_categories(diagram, sample):
+    geochem.apply_publication_style()
+    ax = diagram(sample, group_col="Rock_type").axes[0]
+    assert len(ax.xaxis.get_minorticklocs()) == 0
+
+
+def test_harker_has_one_legend_that_follows_the_group_style(sample):
+    from matplotlib.colors import to_hex
+    from geochem.customize import customize
+    fig = harker(sample, group_col="Rock_type")
+    assert len(fig.legends) == 1
+    assert not any(ax.get_legend() for ax in fig.axes)
+
+    customize(fig, group_styles={"Basalt": {"color": "#ff0000"}}, legend_loc="best",
+              legend_fontsize=14)
+    legend, = fig.legends
+    assert not any(ax.get_legend() for ax in fig.axes)
+    color = {t.get_text(): to_hex(h.get_facecolor()[0])
+             for t, h in zip(legend.get_texts(), legend.legend_handles)}
+    assert color["Basalt"] == "#ff0000"
+    assert legend.get_texts()[0].get_fontsize() == 14
+
+    customize(fig, show_legend=False)
+    assert not fig.legends

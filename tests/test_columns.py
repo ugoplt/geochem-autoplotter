@@ -123,3 +123,16 @@ def test_total_iron(row, feo_total):
 def test_sample_file_is_fully_recognized():
     ds = geochem.load("examples/sample_data.csv")
     assert ds.unknown == []
+
+
+def test_old_excel_files_are_read(tmp_path):
+    xlwt = pytest.importorskip("xlwt")
+    book = xlwt.Workbook()
+    sheet = book.add_sheet("Data")
+    for i, row in enumerate([["Sample", "SiO2 (wt%)", "Chrome"], ["A", 50.5, 210], ["B", 61, 33]]):
+        for j, value in enumerate(row):
+            sheet.write(i, j, value)
+    book.save(str(tmp_path / "ancien.xls"))
+    df = geochem.load(tmp_path / "ancien.xls").canonical_df()
+    assert df["SiO2"].tolist() == [50.5, 61]
+    assert df["Cr"].tolist() == [210, 33]

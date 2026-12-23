@@ -15,7 +15,7 @@ def main():
     )
     parser.add_argument("file", help="Input CSV or Excel file")
     parser.add_argument("--group", default=None,
-                        help="Column to use for color-coding groups (e.g. 'Rock_type')")
+                        help="Column to color by, as named in the spreadsheet (e.g. 'Lithologie')")
     parser.add_argument("--out", default="figures",
                         help="Output directory (default: figures/)")
     parser.add_argument("--fmt", nargs="+", default=["pdf", "png"],
@@ -26,7 +26,11 @@ def main():
                         help="Print column recognition summary and exit")
     args = parser.parse_args()
 
-    dataset = geochem.load(args.file)
+    try:
+        dataset = geochem.load(args.file)
+        dataset.resolve_group(args.group)
+    except (OSError, ValueError) as e:
+        parser.error(str(e))
     print(dataset.summary())
 
     if args.summary:

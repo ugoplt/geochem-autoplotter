@@ -58,9 +58,25 @@ class RecognizedDataset:
     def unknown(self) -> list[str]:
         return [c.raw_name for c in self.columns if c.group == "unknown"]
 
-    def canonical_df(self) -> pd.DataFrame:
+    def resolve_group(self, name: str | None) -> str | None:
+        """
+        Name under which canonical_df(keep=[...]) holds the grouping column `name`,
+        given as written in the spreadsheet or as a canonical name.
+        """
+        if name is None:
+            return None
+        for c in self.columns:
+            if name in (c.raw_name, c.canonical):
+                return c.canonical or c.raw_name
+        raise ValueError(f"No column named '{name}'. Available columns: "
+                         + ", ".join(str(c.raw_name) for c in self.columns))
+
+    def canonical_df(self, keep: list[str] = ()) -> pd.DataFrame:
         """
         Return analytic DataFrame with canonical column names.
+
+        keep : unrecognized columns to carry along as text labels (facies, pluton…),
+               to color the diagrams by them
 
         - drops unrecognized columns
         - when several headers map to the same element, keeps the column with
@@ -96,10 +112,15 @@ class RecognizedDataset:
                     best_series, best_count = s, cnt
             data[canon] = best_series.reset_index(drop=True)
 
+        labels = [c for c in keep if c in self.unknown]
+        for c in labels:
+            values = self.df[c].reset_index(drop=True)
+            data[c] = values.astype(str).where(values.notna())
+
         out = pd.DataFrame(data)
 
         # drop rows with no analytic data at all (stray units row, blank rows)
-        numeric_cols = [c for c in out.columns if c not in text_meta]
+        numeric_cols = [c for c in out.columns if c not in text_meta and c not in labels]
         if numeric_cols:
             out = out.dropna(axis=0, how="all", subset=numeric_cols).reset_index(drop=True)
         return out
@@ -320,17 +341,19 @@ def _maybe_transpose(df: pd.DataFrame) -> pd.DataFrame:
 
 def _read_excel_best(path: Path) -> pd.DataFrame:
     """Read the Excel sheet with the most recognizable geochemical columns."""
-    xls = pd.ExcelFile(path)
+    # .xls (before 2007): the default engine depends on the pandas version
+    engine = "calamine" if path.suffix.lower() == ".xls" else None
     best = None  # (score, df)
-    for sheet in xls.sheet_names:
-        try:
-            df = xls.parse(sheet)
-        except Exception:
-            continue
-        score = _score_columns(df.columns)
-        if best is None or score > best[0]:
-            best = (score, df)
-    return best[1] if best is not None else pd.read_excel(path)
+    with pd.ExcelFile(path, engine=engine) as xls:
+        for sheet in xls.sheet_names:
+            try:
+                df = pd.read_excel(xls, sheet_name=sheet)
+            except Exception:
+                continue
+            score = _score_columns(df.columns)
+            if best is None or score > best[0]:
+                best = (score, df)
+    return best[1] if best is not None else pd.read_excel(path, engine=engine)
 
 
 def _clean_frame(df: pd.DataFrame) -> pd.DataFrame:

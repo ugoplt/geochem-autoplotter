@@ -10,6 +10,7 @@ from ..style import mark_reference
 from .normalization import (
     CHONDRITE_MCDONOUGH1995, CHONDRITE_BOYNTON1984, REE_ORDER
 )
+from .patterns import plot_patterns
 
 
 def ree_pattern(df: pd.DataFrame, group_col: str = None,
@@ -26,31 +27,9 @@ def ree_pattern(df: pd.DataFrame, group_col: str = None,
     if len(available) < 3:
         raise ValueError(f"Need at least 3 REE columns, found: {available}")
 
-    x_pos = np.arange(len(available))
     fig, ax = plt.subplots(figsize=figsize)
-
-    def _plot_lines(sub_df, color=None, label=None, alpha=1.0):
-        for _, row in sub_df.iterrows():
-            y = [row[e] / norm[e] for e in available]
-            ax.plot(x_pos, y, "-o", ms=4, lw=0.8,
-                    color=color, alpha=alpha * 0.7)
-        # median line
-        medians = [sub_df[e].median() / norm[e] for e in available]
-        ax.plot(x_pos, medians, "-o", ms=5, lw=1.8,
-                color=color, label=label, alpha=alpha)
-
-    if group_col and group_col in df.columns:
-        prop_cycle = plt.rcParams["axes.prop_cycle"]
-        colors = [p["color"] for p in prop_cycle]
-        for i, (cat, grp) in enumerate(df.groupby(group_col)):
-            _plot_lines(grp, color=colors[i % len(colors)], label=cat)
-        ax.legend(frameon=False)
-    else:
-        _plot_lines(df, color="#0072B2", label="All samples")
-        ax.legend(frameon=False)
-
-    ax.set_yscale("log")
-    ax.set_xticks(x_pos)
+    plot_patterns(ax, df, norm, available, group_col,
+                  sample_style={"marker": "o", "ms": 4, "lw": 0.8, "alpha": 0.7})
     ax.set_xticklabels(available)
     ax.set_ylabel(f"Sample / Chondrite ({norm_label})")
     ax.set_title("REE Pattern (Chondrite-normalized)")
