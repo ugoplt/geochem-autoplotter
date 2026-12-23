@@ -2,6 +2,10 @@
 Alias dictionary for geochemical column recognition.
 Maps any variant of an element/oxide name to a canonical key.
 """
+import re
+from difflib import get_close_matches
+
+from .units import clean_text, split_unit
 
 # Canonical name → list of known aliases (lowercase, no spaces, no units)
 ALIASES = {
@@ -20,14 +24,23 @@ ALIASES = {
         "al2o3", "al203", "al₂o₃", "aluminium oxide", "aluminum oxide",
         "alumine", "alumina", "al2o3_wt", "%al2o3", "aluminaoxide",
     ],
+    # Fe2O3 / FeO: as reported. Totals have their own name, see geochem/iron.py
     "Fe2O3": [
         "fe2o3", "fe203", "fe₂o₃", "iron oxide", "ferric oxide",
-        "fer ferrique", "feot", "fe2o3t", "fe2o3_tot", "total iron",
-        "fet", "feo*", "feot_wt", "%fe2o3", "fe2o3(t)", "fer total",
+        "fer ferrique", "%fe2o3",
     ],
     "FeO": [
         "feo", "ferrous oxide", "iron ii oxide", "fer ferreux",
-        "feo_wt", "%feo", "feo(t)",
+        "feo_wt", "%feo",
+    ],
+    "Fe2O3T": [
+        "fe2o3t", "fe2o3_t", "fe2o3(t)", "fe2o3tot", "fe2o3_tot", "fe2o3(tot)",
+        "fe2o3total", "fe2o3_total", "fe2o3(total)", "fe2o3*", "tfe2o3",
+        "totalfe2o3",
+    ],
+    "FeOT": [
+        "feot", "feo_t", "feo(t)", "feotot", "feo_tot", "feo(tot)", "feototal",
+        "feo_total", "feo(total)", "feo*", "feot_wt", "tfeo", "totalfeo",
     ],
     "MnO": [
         "mno", "mn0", "manganese oxide", "oxyde de manganèse",
@@ -54,8 +67,8 @@ ALIASES = {
         "phosphore", "phosphorus", "p2o5_wt", "%p2o5",
     ],
     "Cr2O3": [
-        "cr2o3", "cr203", "cr₂o₃", "chromium oxide", "chrome",
-        "chromium", "cr2o3_wt", "%cr2o3",
+        "cr2o3", "cr203", "cr₂o₃", "chromium oxide", "oxyde de chrome",
+        "cr2o3_wt", "%cr2o3",
     ],
     "NiO": [
         "nio", "ni0", "nickel oxide", "nickel oxyde", "%nio",
@@ -124,12 +137,13 @@ ALIASES = {
     ],
     "143Nd/144Nd": [
         "143nd/144nd", "nd143/nd144", "nd_ratio", "143nd144nd",
-        "nd isotope", "εnd",
+        "nd isotope",
     ],
     "206Pb/204Pb": ["206pb/204pb", "pb206/pb204", "pb_ratio1"],
     "207Pb/204Pb": ["207pb/204pb", "pb207/pb204", "pb_ratio2"],
     "208Pb/204Pb": ["208pb/204pb", "pb208/pb204", "pb_ratio3"],
-    "eNd": ["end", "εnd", "epsilon_nd", "epsilonnd", "epsilon nd"],
+    "eNd": ["end", "εnd", "epsilon_nd", "epsilonnd", "end(t)", "εnd(t)",
+            "epsilonnd(t)", "end(i)", "εnd(i)"],
     "eSr": ["esr", "εsr", "epsilon_sr", "epsilonsr"],
 
     # ── METADATA ──────────────────────────────────────────────────────────────
@@ -165,22 +179,35 @@ ELEMENT_FORMS = {
 for _el, _vars in ELEMENT_FORMS.items():
     ALIASES.setdefault(_el, _vars)
 
-# Build reverse lookup: alias → canonical
+# Element names that, without a unit, mean the oxide in a table of majors.
+# With a ppm unit they mean the element itself.
+_ELEMENT_WORDS = {
+    "silicium": "Si", "silicon": "Si", "titanium": "Ti", "titane": "Ti",
+    "aluminium": "Al", "aluminum": "Al", "iron": "Fe", "fer": "Fe",
+    "manganese": "Mn", "manganèse": "Mn", "magnesium": "Mg", "magnésium": "Mg",
+    "calcium": "Ca", "sodium": "Na", "potassium": "K",
+    "phosphorus": "P", "phosphore": "P",
+}
+
+# Total iron without saying whether it is expressed as FeO or Fe2O3: 11 % apart,
+# so the column is reported as unrecognized rather than guessed.
+_AMBIGUOUS = {"fet", "fe_t", "fe(t)", "fetot", "fe_tot", "fetotal", "fe_total",
+              "totaliron", "irontotal", "fertotal"}
+
+ISOTOPE_RATIOS = ("87Sr/86Sr", "143Nd/144Nd",
+                  "206Pb/204Pb", "207Pb/204Pb", "208Pb/204Pb")
+
+# Build reverse lookup: alias → canonical. Keys carry no space, like normalize().
 _REVERSE: dict[str, str] = {}
 for canonical, variants in ALIASES.items():
     for v in variants:
-        _REVERSE.setdefault(v, canonical)   # first definition wins (oxide word forms keep priority)
+        # first definition wins (oxide word forms keep priority)
+        _REVERSE.setdefault(clean_text(v).replace(" ", ""), canonical)
 
 
 def normalize(raw: str) -> str:
-    """Lowercase, strip whitespace and common suffixes/units."""
-    import re
-    s = raw.lower().strip()
-    # remove units in parentheses or after underscore at end
-    s = re.sub(r"\s*[\(\[]\s*(wt%|ppm|ppb|wt\.?%?|%|pct)\s*[\)\]]", "", s)
-    s = re.sub(r"[_\s]+(wt%?|ppm|ppb|%|pct)$", "", s)
-    s = re.sub(r"\s+", "", s)
-    return s
+    """Lowercase, without unit nor whitespace."""
+    return re.sub(r"\s+", "", split_unit(raw)[0])
 
 
 # Substrings that mark a column as uncertainty / detection-limit / derived ratio /
@@ -192,8 +219,10 @@ _REJECT_SUBSTR = (
 )
 
 # LA-ICP-MS / iolite style:  El[mass]_unit[_mean]  e.g.  Mg24_ppm_mean, P31_ppm
-import re as _re
-_LAICPMS_RE = _re.compile(r"^\s*([A-Za-z]{1,2})\d{0,3}_(?:ppm|ppb|wt%?|pct|mass)(?:_mean)?\s*$", _re.I)
+_LAICPMS_RE = re.compile(r"^\s*([A-Za-z]{1,2})\d{0,3}_(?:ppm|ppb|wt%?|pct|mass)(?:_mean)?\s*$", re.I)
+
+# "(87Sr/86Sr)i", "143Nd/144Nd initial"
+_RATIO_SUFFIX_RE = re.compile(r"(initial|init|measured|meas|i|m|t|0)$")
 
 
 def _recognize_laicpms(raw: str) -> str | None:
@@ -205,16 +234,29 @@ def _recognize_laicpms(raw: str) -> str | None:
     return sym if sym in ALIASES else None
 
 
+def _recognize_isotope_ratio(name: str) -> str | None:
+    """Exact spellings only: 206Pb/238U or a ±2s column must not slip through."""
+    key = _RATIO_SUFFIX_RE.sub("", re.sub(r"[\s()\[\]_]", "", name))
+    hit = _REVERSE.get(key)
+    return hit if hit in ISOTOPE_RATIOS else None
+
+
 def recognize(raw: str) -> str | None:
     """
     Return canonical element name for a column header, or None if unrecognized.
-    Order: reject uncertainty/derived columns → exact match → LA-ICP-MS pattern → fuzzy.
+    Order: isotope ratio → reject uncertainty/derived columns → exact match →
+    LA-ICP-MS pattern → fuzzy.
     """
-    from difflib import get_close_matches
-    low = str(raw).lower()
-    if any(tok in low for tok in _REJECT_SUBSTR):
+    name, unit = split_unit(raw)
+    if "/" in name:
+        return _recognize_isotope_ratio(name)
+    if any(tok in name for tok in _REJECT_SUBSTR):
         return None
-    key = normalize(raw)
+    key = re.sub(r"\s+", "", name)
+    if key in _AMBIGUOUS:
+        return None
+    if unit in ("ppm", "ppb", "ppt") and key in _ELEMENT_WORDS:
+        return _ELEMENT_WORDS[key]
     if key in _REVERSE:
         return _REVERSE[key]
     hit = _recognize_laicpms(raw)
