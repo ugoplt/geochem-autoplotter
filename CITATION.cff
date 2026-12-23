@@ -6,6 +6,8 @@ authors:
   - family-names: Pillault
     given-names: Ugo
 version: 1.0.0
+date-released: "2026-12-23"
+doi: 10.5281/zenodo.25570552
 license: MIT
 repository-code: "https://github.com/ugoplt/geochem-autoplotter"
 url: "https://geochem-autoplotter.vercel.app"
