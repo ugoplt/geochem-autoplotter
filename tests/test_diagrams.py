@@ -422,3 +422,11 @@ def test_medians_stay_visible_over_many_samples(diagram, sample):
     few = next(l for l in small_ax.lines if (l.get_gid() or "").startswith("group:"))
     assert all(c.get_alpha() < few.get_alpha() / 2 for c in curves)
     assert len(ax.xaxis.get_minorticklocs()) == 0
+
+
+def test_pca_leaves_out_a_constant_column():
+    rng = np.random.default_rng(5)
+    df = pd.DataFrame(rng.normal(size=(20, 3)), columns=["SiO2", "MgO", "K2O"]).assign(Hf=10000.0)
+    with np.errstate(all="raise"):
+        names = {t.get_text() for t in pca_biplot(df).axes[0].texts}
+    assert names == {"SiO2", "MgO", "K2O"}

@@ -388,10 +388,13 @@ def pca_biplot(df, group_col=None, figsize=(8, 7)) -> plt.Figure:
     sub = df[cols].dropna(axis=0)
     if sub.shape[0] < 3:
         raise ValueError("Need at least 3 complete samples for PCA")
+    cols = [c for c in cols if sub[c].std() > 0]     # a constant column says nothing
+    if len(cols) < 3:
+        raise ValueError("Need at least 3 varying columns for PCA")
+    sub = sub[cols]
 
     X = sub.values.astype(float)
     X = (X - X.mean(0)) / X.std(0, ddof=1)
-    X = np.nan_to_num(X)                         # guard constant columns
     U, S, Vt = np.linalg.svd(X, full_matrices=False)
     scores = U * S
     var = (S ** 2) / np.sum(S ** 2) * 100
