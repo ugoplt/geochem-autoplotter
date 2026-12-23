@@ -5,6 +5,7 @@ Run with:
     streamlit run app.py
 """
 import io
+import json
 import re
 import sys
 import threading
@@ -32,7 +33,7 @@ from geochem.diagrams import (
     scatter_matrix, pca_biplot, dendrogram, density_scatter,
 )
 from geochem.customize import customize, PlotConfig
-from geochem.diagrams.stats import group_colors
+from geochem.diagrams.stats import _chemistry_cols, group_colors
 from geochem.markers import symbol_chart
 from geochem.style import PALETTES, palette_colors
 from examples import zircon_alaska
@@ -94,11 +95,19 @@ FILL_LABELS = {
     "● Plein": "full", "○ Vide": "open", "◎ Anneau": "ring", "⊙ Point au centre": "dot",
     "◐ Demi-plein": "half", "◍ Pastel": "light", "◯ Fond blanc": "white",
 }
+SHAPE_NAMES, FILL_NAMES = list(SHAPE_LABELS), list(FILL_LABELS)
 VARIED = "Au choix par groupe"
 OUTLINES = {"Noir": "black", "Blanc": "white", "Gris": "#666666", "Couleur du groupe": None}
 
 # Beyond this many values a column is not offered for grouping (unreadable legend)
 MAX_GROUPS = 30
+
+# Beyond this many points, only chosen samples are named
+MAX_NAMES = 60
+
+CLR = "Log-ratios centrés (clr)"
+
+EXPORT_FORMATS = ["pdf", "png", "svg", "eps"]
 
 # Beyond this many rows the points start smaller and see-through
 CROWDED = 300
@@ -124,6 +133,50 @@ IN_BROWSER = sys.platform == "emscripten"
 st.set_page_config(page_title="Geochem Autoplotter", page_icon="🌋", layout="wide")
 st.title("🌋 Geochem Autoplotter")
 st.caption("Tableur → diagrammes géochimiques de qualité publication, en direct.")
+
+
+# ── Settings kept from one session to the next ──────────────────────────────────
+# Their keys start with "s_". A file read at the end of the page waits in "_restore":
+# a value can only be set before its widget is drawn.
+st.session_state.update({k: v for k, v in st.session_state.pop("_restore", {}).items()
+                         if k.startswith("s_")})
+
+
+def kept(widget, label, key, default, *args, valid=None, **kwargs):
+    """
+    A widget whose value can be saved. It goes back to its default when this default
+    changes (a new palette gives new colors) or when a file holds an unusable value.
+    """
+    key, state = f"s_{key}", st.session_state
+    try:
+        usable = key in state and (valid is None or bool(valid(state[key])))
+    except TypeError:
+        usable = False
+    # hidden widgets lose their value, and only these markers stay
+    if not usable or state.get(f"default_{key}", default) != default:
+        state[key] = default
+    state[f"default_{key}"] = default
+    return widget(label, *args, key=key, **kwargs)
+
+
+def kept_slider(label, key, default, low, high, step=None, where=st, **kwargs):
+    return kept(where.slider, label, key, default, low, high, step=step,
+                valid=lambda v: type(v) in (int, float) and low <= v <= high, **kwargs)
+
+
+def kept_choice(label, key, options, default=None, where=st, **kwargs):
+    options = list(options)
+    return kept(where.selectbox, label, key, options[0] if default is None else default,
+                options, valid=lambda v: v in options, **kwargs)
+
+
+def kept_check(label, key, default=False, **kwargs):
+    return kept(st.checkbox, label, key, default, valid=lambda v: isinstance(v, bool), **kwargs)
+
+
+def kept_color(label, key, default, where=st, **kwargs):
+    return kept(where.color_picker, label, key, default,
+                valid=lambda v: re.fullmatch("#[0-9a-fA-F]{6}", v), **kwargs)
 
 
 # ── 1. Data loading ─────────────────────────────────────────────────────────────
@@ -212,9 +265,8 @@ with st.sidebar:
     default_grp, default_category = EXAMPLES.get(example, ("Rock_type", "Majeurs"))
     if default_grp not in group_options:
         default_grp = "(aucun)"
-    group_col = st.selectbox("Colorer par", group_options,
-                             index=group_options.index(default_grp),
-                             help=f"Colonnes de {MAX_GROUPS} valeurs distinctes au plus")
+    group_col = kept_choice("Colorer par", "group", group_options, default_grp,
+                            help=f"Colonnes de {MAX_GROUPS} valeurs distinctes au plus")
     group_col = None if group_col == "(aucun)" else group_col
 
 
@@ -280,81 +332,126 @@ if do_clean and (q_impossible or q_totals or q_method):
 with st.sidebar:
     st.header("3 · Mise en forme")
     with st.expander("Titre & police"):
-        custom_title = st.text_input("Titre (vide = défaut)", "")
-        title_size = st.slider("Taille du titre", 8, 24, 12)
-        title_bold = st.checkbox("Titre en gras", True)
-        font_family = st.selectbox("Police", ["sans-serif", "serif", "Arial",
-                                              "Helvetica", "DejaVu Sans", "Times New Roman"])
-        base_font = st.slider("Taille de police (axes/ticks)", 6, 18, 10)
+        custom_title = kept(st.text_input, "Titre (vide = défaut)", "title", "",
+                            valid=lambda v: isinstance(v, str))
+        title_size = kept_slider("Taille du titre", "title_size", 12, 8, 24)
+        title_bold = kept_check("Titre en gras", "title_bold", True)
+        font_family = kept_choice("Police", "font", ["sans-serif", "serif", "Arial", "Helvetica",
+                                                     "DejaVu Sans", "Times New Roman"])
+        base_font = kept_slider("Taille de police (axes/ticks)", "font_size", 10, 6, 18)
     with st.expander("Axes"):
-        label_size = st.slider("Taille des labels d'axes", 6, 20, 11)
-        tick_size = st.slider("Taille des ticks", 6, 18, 9)
-        show_grid = st.checkbox("Afficher la grille", False)
+        label_size = kept_slider("Taille des labels d'axes", "label_size", 11, 6, 20)
+        tick_size = kept_slider("Taille des ticks", "tick_size", 9, 6, 18)
+        show_grid = kept_check("Afficher la grille", "grid")
     with st.expander("Points (forme · intérieur · couleur · taille · opacité)",
                      expanded=bool(group_col)):
         show_symbols = st.toggle("Voir tous les symboles")
         crowded = len(df) > CROWDED
-        marker_size = st.slider("Taille", 5, 200, 25 if crowded else 50)
-        marker_alpha = st.slider("Opacité", 0.1, 1.0, 0.75 if crowded else 1.0, 0.05,
-                                 help="Le format EPS ne connaît pas la transparence.")
+        marker_size = kept_slider("Taille", "size", 25 if crowded else 50, 5, 200)
+        marker_alpha = kept_slider("Opacité", "alpha", 0.75 if crowded else 1.0, 0.1, 1.0, 0.05,
+                                   help="Le format EPS ne connaît pas la transparence.")
         c1, c2 = st.columns([3, 2])
-        outline = c1.selectbox("Contour des points pleins", OUTLINES)
-        outline_width = c2.number_input("Épaisseur", 0.0, 4.0, 0.8, 0.2,
-                                        help="Aussi le trait des points vides. "
-                                             "0 : points pleins sans contour.")
-        all_fill = st.selectbox("Remplissage", [*FILL_LABELS, VARIED])
+        outline = kept_choice("Contour des points pleins", "outline", OUTLINES, where=c1)
+        outline_width = kept(c2.number_input, "Épaisseur", "outline_width", 0.8, 0.0, 4.0,
+                             step=0.2, valid=lambda v: 0 <= v <= 4,
+                             help="Aussi le trait des points vides. "
+                                  "0 : points pleins sans contour.")
+        all_fill = kept_choice("Remplissage", "fill", [*FILL_LABELS, VARIED])
         group_styles = {}
-        if group_col and group_col in df.columns:
-            all_shape = st.selectbox("Formes", [VARIED, *SHAPE_LABELS])
-            palette = st.selectbox("Palette", PALETTES, format_func=PALETTE_LABELS.get,
-                                   help="Dégradés : pour des groupes ordonnés "
-                                        "(âge, profondeur).")
-            by_group = st.checkbox("Taille et opacité par groupe")
+        if group_col:
+            all_shape = kept_choice("Formes", "shape", [VARIED, *SHAPE_LABELS])
+            palette = kept_choice("Palette", "palette", PALETTES, format_func=PALETTE_LABELS.get,
+                                  help="Dégradés : pour des groupes ordonnés (âge, profondeur).")
+            by_group = kept_check("Taille et opacité par groupe", "by_group")
             geochem.apply_publication_style()
-            names = [str(g) for g in df[group_col].dropna().unique()]
             with plt.rc_context({"axes.prop_cycle":
-                                 plt.cycler(color=palette_colors(palette, len(names)))}):
+                                 plt.cycler(color=palette_colors(palette, df[group_col].nunique()))}):
                 default_colors = group_colors(df, group_col)
-            # A new choice for all groups gives new keys: it replaces what was set one by one
             for i, (g, default_color) in enumerate(default_colors.items()):
                 c1, c2 = st.columns([1, 4])
-                color = c1.color_picker("Couleur", default_color, key=f"col_{palette}_{g}",
-                                        label_visibility="collapsed")
+                color = kept_color("Couleur", f"col_{g}", default_color, where=c1,
+                                   label_visibility="collapsed")
                 c2.markdown(f"**{g}**")
-                shape = c2.selectbox(
-                    "Forme", SHAPE_LABELS, key=f"shp_{all_shape}_{g}",
-                    index=(i % len(SHAPE_LABELS) if all_shape == VARIED
-                           else list(SHAPE_LABELS).index(all_shape)),
-                    label_visibility="collapsed")
-                fill = c2.selectbox(
-                    "Intérieur", FILL_LABELS, key=f"fil_{all_fill}_{g}",
-                    index=(i % len(FILL_LABELS) if all_fill == VARIED
-                           else list(FILL_LABELS).index(all_fill)),
-                    label_visibility="collapsed")
+                shape = kept_choice("Forme", f"shape_{g}", SHAPE_LABELS,
+                                    SHAPE_NAMES[i % len(SHAPE_NAMES)] if all_shape == VARIED
+                                    else all_shape, where=c2, label_visibility="collapsed")
+                fill = kept_choice("Intérieur", f"fill_{g}", FILL_LABELS,
+                                   FILL_NAMES[i % len(FILL_NAMES)] if all_fill == VARIED
+                                   else all_fill, where=c2, label_visibility="collapsed")
                 style = {"color": color, "marker": SHAPE_LABELS[shape],
                          "fill": FILL_LABELS[fill]}
                 if by_group:
                     c1, c2 = st.columns(2)
-                    style["size"] = c1.slider(f"Taille {g}", 5, 200, marker_size,
-                                              key=f"siz_{marker_size}_{g}")
-                    style["alpha"] = c2.slider(f"Opacité {g}", 0.1, 1.0, marker_alpha, 0.05,
-                                               key=f"opa_{marker_alpha}_{g}")
+                    style["size"] = kept_slider(f"Taille {g}", f"size_{g}", marker_size,
+                                                5, 200, where=c1)
+                    style["alpha"] = kept_slider(f"Opacité {g}", f"alpha_{g}", marker_alpha,
+                                                 0.1, 1.0, 0.05, where=c2)
                 group_styles[str(g)] = style
             marker_shape = marker_color = marker_fill = None
         else:
-            marker_shape = SHAPE_LABELS[st.selectbox("Forme", SHAPE_LABELS)]
-            marker_color = st.color_picker("Couleur des points", "#0072B2")
+            marker_shape = SHAPE_LABELS[kept_choice("Forme", "one_shape", SHAPE_LABELS)]
+            marker_color = kept_color("Couleur des points", "one_color", "#0072B2")
             marker_fill = FILL_LABELS.get(all_fill, "full")
+    with st.expander("Noms des échantillons"):
+        point_names, names_size = {}, 7
+        if st.checkbox("Nommer les points"):
+            text_cols = [c for c in df.columns if not pd.api.types.is_numeric_dtype(df[c])]
+            text_cols.sort(key=lambda c: c != "Sample")
+            name_col = st.selectbox("Colonne des noms", text_cols) if text_cols else None
+            names = (df[name_col] if name_col else df.index.to_series()).astype(str)
+            chosen = st.multiselect("Lesquels (vide : tous)", names.unique())
+            names_size = kept_slider("Taille des noms", "names_size", 7, 4, 14)
+            if not chosen and len(df) > MAX_NAMES:
+                st.info(f"Plus de {MAX_NAMES} analyses : choisis celles à nommer.")
+            else:
+                def written(rows):
+                    return [n if not chosen or n in chosen else None for n in names[rows]]
+
+                point_names = ({str(g): written(i) for g, i in df.groupby(group_col).groups.items()}
+                               if group_col else {"": written(df.index)})
+    with st.expander("Statistiques"):
+        chemistry = [c for c in _chemistry_cols(df) if df[c].notna().any()]
+        elements = kept(st.multiselect, "Éléments (vide : choix automatique)", "elements", [],
+                        chemistry, valid=lambda v: set(v) <= set(chemistry),
+                        help="Pour les boîtes, violons et histogrammes. "
+                             "La matrice prend les 6 premiers.")
+        pca_data = kept_choice("Données de l'ACP", "pca", ["Concentrations", CLR],
+                               help="Des concentrations somment à 100 % : quand l'une monte, "
+                                    "les autres baissent. Les log-ratios évitent ces fausses "
+                                    "corrélations.")
+        # {diagram: arguments}
+        options = {pca_biplot: {"transform": "clr" if pca_data == CLR else "none"}}
+        if elements:
+            options |= {fn: {"elements": elements} for fn in (boxplot, violin, histogram)}
+        if len(elements) > 1:
+            options[scatter_matrix] = {"elements": elements[:6]}
     with st.expander("Légende"):
-        legend_loc = st.selectbox("Position de la légende",
-                                  ["best", "upper right", "upper left",
-                                   "lower right", "lower left"])
-        legend_size = st.slider("Taille de la légende", 6, 16, 9)
+        legend_loc = kept_choice("Position de la légende", "legend_loc",
+                                 ["best", "upper right", "upper left",
+                                  "lower right", "lower left"])
+        legend_size = kept_slider("Taille de la légende", "legend_size", 9, 6, 16)
     with st.expander("Export"):
-        export_formats = st.multiselect("Formats de téléchargement",
-                                        ["pdf", "png", "svg", "eps"],
-                                        default=["pdf"] if IN_BROWSER else ["pdf", "png"])
-        export_dpi = st.slider("Résolution (DPI, pour PNG)", 72, 600, 300)
+        export_formats = kept(st.multiselect, "Formats de téléchargement", "formats",
+                              ["pdf"] if IN_BROWSER else ["pdf", "png"], EXPORT_FORMATS,
+                              valid=lambda v: set(v) <= set(EXPORT_FORMATS))
+        export_dpi = kept_slider("Résolution (DPI, pour PNG)", "dpi", 300, 72, 600)
+    with st.expander("Enregistrer mes réglages"):
+        st.caption("Pour retrouver le même style plus tard, ou sur un autre tableau. "
+                   "Le fichier contient le nom des groupes, pas les analyses.")
+        st.download_button(
+            "⬇ Enregistrer les réglages",
+            json.dumps({k: v for k, v in st.session_state.items() if k.startswith("s_")},
+                       ensure_ascii=False, indent=1),
+            file_name="reglages.json", mime="application/json", on_click="ignore")
+        saved = st.file_uploader("Reprendre des réglages", type="json")
+        if saved and st.session_state.get("settings_file") != saved.file_id:
+            st.session_state["settings_file"] = saved.file_id      # once, not at every run
+            try:
+                st.session_state["_restore"] = dict(json.loads(saved.getvalue()))
+            except (ValueError, TypeError):
+                st.error("Ce fichier ne contient pas de réglages.")
+            else:
+                st.rerun()
 
 
 def build_config() -> PlotConfig:
@@ -381,6 +478,8 @@ def build_config() -> PlotConfig:
     cfg.group_styles = group_styles
     cfg.marker_edgecolor = OUTLINES[outline]
     cfg.marker_edgewidth = outline_width
+    cfg.point_names = point_names
+    cfg.point_names_fontsize = names_size
     cfg.legend.loc = legend_loc
     cfg.legend.fontsize = legend_size
     return cfg
@@ -437,8 +536,9 @@ def zip_all_figures() -> tuple[bytes, int]:
     buf, n = io.BytesIO(), 0
     bar = st.progress(0.0)
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        for i, (name, (_, cat, kw)) in enumerate(DIAGRAMS.items()):
+        for i, (name, (fn, cat, kw)) in enumerate(DIAGRAMS.items()):
             bar.progress(i / len(DIAGRAMS), text=name)
+            kw = {**kw, **options.get(fn, {})}
             try:
                 files = {fmt: render(name, df, group_col, kw, cfg, base_font, fmt, export_dpi)
                          for fmt in export_formats}
@@ -465,7 +565,8 @@ for name in [n for n, (_, cat, _) in DIAGRAMS.items() if cat == category]:
     slot = st.empty()
     with slot.container(border=True):
         st.subheader(name)
-        run_kw = {**kw, **(density_axes(name) if fn is density_scatter else {})}
+        run_kw = {**kw, **options.get(fn, {}),
+                  **(density_axes(name) if fn is density_scatter else {})}
         args = (name, df, group_col, run_kw, cfg, base_font)
         try:
             preview = render(*args, "png", 150)

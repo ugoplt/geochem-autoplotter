@@ -6,6 +6,8 @@ import numpy as np
 import matplotlib.pyplot as plt
 import pandas as pd
 
+from ..style import log_scale
+
 # Beyond this many samples the individual curves fade
 _CROWDED = 100
 
@@ -39,6 +41,6 @@ def plot_patterns(ax, df: pd.DataFrame, norm: dict, elements: list[str],
         draw(normalized, "#0072B2", "All samples")
     ax.legend(frameon=False)
 
-    ax.set_yscale("log")
+    log_scale(ax, "y")
     ax.set_xticks(x)
     ax.xaxis.set_minor_locator(plt.NullLocator())

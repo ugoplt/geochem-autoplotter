@@ -7,9 +7,11 @@ so they plug into the auto-plotter and the app like any other diagram.
 from __future__ import annotations
 import numpy as np
 import matplotlib.pyplot as plt
+from matplotlib.patches import FancyArrowPatch
+from matplotlib.ticker import MaxNLocator, NullFormatter
 import pandas as pd
 
-from ..style import no_minor_ticks
+from ..style import log_scale, no_minor_ticks, shared_legend, spans_orders
 
 _TEXT_META = {"Sample", "Rock_type"}
 
@@ -27,26 +29,30 @@ def _chemistry_cols(df: pd.DataFrame) -> list[str]:
     return [c for c in _numeric_cols(df) if c not in _NOT_CHEMISTRY]
 
 
+# Shown first when there are no major oxides (minerals)
+_USEFUL_TRACES = ("Ti", "Hf", "Th", "U", "Y", "Ce", "Eu", "Yb", "Nb", "Sr", "La", "Zr")
+
+
 def _pick_elements(df, elements, max_n=9):
-    """Choose a readable subset of analytic columns for small-multiple plots."""
-    if elements is None:
-        cols = _chemistry_cols(df)
-    else:
-        cols = [c for c in elements if c in df.columns]
-    # drop all-NaN columns
-    cols = [c for c in cols if df[c].notna().any()]
+    """The elements asked for, or a readable subset for small-multiple plots."""
+    cols = _chemistry_cols(df) if elements is None else elements
+    cols = [c for c in cols if c in df.columns and df[c].notna().any()]
+    if elements is not None:
+        return cols
+    if "SiO2" not in cols:
+        cols = sorted(cols, key=lambda c: (_USEFUL_TRACES.index(c) if c in _USEFUL_TRACES
+                                           else len(_USEFUL_TRACES)))
     return cols[:max_n]
 
 
 def group_colors(df, group_col) -> dict:
     """
-    {group: color}, groups in order of appearance. Colors are dealt in sorted order,
-    like the other diagrams, and start over once the palette is used up.
+    {group: color}, groups in sorted order like the other diagrams. Colors start over
+    once the palette is used up.
     """
     palette = [p["color"] for p in plt.rcParams["axes.prop_cycle"]]
-    ranked = {g: palette[i % len(palette)]
-              for i, (g, _) in enumerate(df.groupby(group_col))}
-    return {g: ranked[g] for g in pd.unique(df[group_col].dropna())}
+    return {g: palette[i % len(palette)]
+            for i, (g, _) in enumerate(df.groupby(group_col))}
 
 
 # ── Box plots ──────────────────────────────────────────────────────────────────
@@ -72,11 +78,14 @@ def boxplot(df, group_col=None, elements=None, log="auto", figsize=None) -> plt.
     groups = None
     if group_col and group_col in df.columns:
         groups = group_colors(df, group_col)
+    median = {"color": "black", "lw": 1.4}       # not the second color of the palette
+    fliers = {"marker": "o", "ms": 2.5, "mfc": "none", "mec": "0.4", "mew": 0.6,
+              "gid": "reference"}            # customize() leaves them small
 
     for i, col in enumerate(cols):
         ax = axes[i]
         colvals = df[col].dropna().values.astype(float)
-        use_log = _spans_orders(colvals) if log == "auto" else bool(log)
+        use_log = spans_orders(colvals) if log == "auto" else bool(log)
 
         def _clean(arr):
             arr = arr[np.isfinite(arr)]
@@ -85,16 +94,18 @@ def boxplot(df, group_col=None, elements=None, log="auto", figsize=None) -> plt.
         if groups:
             data = [_clean(df.loc[df[group_col] == g, col].dropna().values.astype(float))
                     for g in groups]
-            bp = ax.boxplot(data, patch_artist=True, showfliers=True)
+            bp = ax.boxplot(data, patch_artist=True, showfliers=True, medianprops=median,
+                            flierprops=fliers)
             # not the labels= argument: renamed in matplotlib 3.9, then removed
             ax.set_xticks(range(1, len(groups) + 1), [str(g) for g in groups])
             for patch, (g, c) in zip(bp["boxes"], groups.items()):
                 patch.set(facecolor=c, alpha=0.6, gid=f"group:{g}")
             ax.tick_params(axis="x", labelrotation=45, labelsize=7)
         else:
-            ax.boxplot(_clean(colvals), patch_artist=True)
+            ax.boxplot(_clean(colvals), patch_artist=True, medianprops=median,
+                       flierprops=fliers, boxprops={"facecolor": "#0072B2", "alpha": 0.6})
         if use_log:
-            ax.set_yscale("log")
+            log_scale(ax, "y")
         ax.set_title(col + ("  (log)" if use_log else ""), fontsize=9)
     for j in range(n, len(axes)):
         axes[j].set_visible(False)
@@ -104,15 +115,6 @@ def boxplot(df, group_col=None, elements=None, log="auto", figsize=None) -> plt.
 
 
 # ── Violin plots ────────────────────────────────────────────────────────────────
-
-def _spans_orders(values, factor=100) -> bool:
-    """True if all-positive data spans > ~2 orders of magnitude (log-worthy)."""
-    v = values[np.isfinite(values)]
-    v = v[v > 0]
-    if len(v) < 3:
-        return False
-    return (v.max() / v.min()) > factor
-
 
 @no_minor_ticks
 def violin(df, group_col=None, elements=None, show_points=True,
@@ -170,7 +172,7 @@ def violin(df, group_col=None, elements=None, show_points=True,
     for i, col in enumerate(cols):
         ax = axes[i]
         colvals = df[col].dropna().values.astype(float)
-        use_log = _spans_orders(colvals) if log == "auto" else bool(log)
+        use_log = spans_orders(colvals) if log == "auto" else bool(log)
 
         if groups:
             data, present, pal = [], [], []
@@ -231,7 +233,7 @@ def histogram(df, group_col=None, elements=None, bins=15, log="auto",
     for i, col in enumerate(cols):
         ax = axes[i]
         colvals = df[col].dropna().values.astype(float)
-        use_log = _spans_orders(colvals) if log == "auto" else bool(log)
+        use_log = spans_orders(colvals) if log == "auto" else bool(log)
 
         # build common bin edges (log-spaced when use_log) so groups align
         pos = colvals[colvals > 0] if use_log else colvals[np.isfinite(colvals)]
@@ -247,17 +249,16 @@ def histogram(df, group_col=None, elements=None, bins=15, log="auto",
                     d = d[d > 0]
                 if len(d):
                     ax.hist(d, bins=edges, alpha=0.5, label=str(g), color=c, gid=f"group:{g}")
-            if i == 0:
-                ax.legend(fontsize=7, frameon=False)
         else:
             ax.hist(pos, bins=edges, color="#0072B2", alpha=0.8)
         if use_log:
-            ax.set_xscale("log")
+            log_scale(ax, "x")
         ax.set_title(col + ("  (log)" if use_log else ""), fontsize=9)
     for j in range(n, len(axes)):
         axes[j].set_visible(False)
     fig.suptitle("Histograms" + (f" by {group_col}" if groups else ""), y=1.01)
     fig.tight_layout()
+    shared_legend(fig)
     return fig
 
 
@@ -297,7 +298,9 @@ def density_scatter(df, group_col=None, x=None, y=None,
     fig, ax = plt.subplots(figsize=figsize)
     hb = ax.hexbin(data[x].values, data[y].values,
                    gridsize=gridsize, cmap="viridis", mincnt=1, linewidths=0.2)
-    fig.colorbar(hb, ax=ax, label="Number of analyses")
+    if hb.get_array().max() == 1:
+        hb.set_clim(0, 1)
+    fig.colorbar(hb, ax=ax, label="Number of analyses", ticks=MaxNLocator(integer=True))
     ax.set_xlabel(x)
     ax.set_ylabel(y)
     ax.set_title(f"Point density: {y} vs {x}  (n={len(data)})")
@@ -337,7 +340,10 @@ def correlation_heatmap(df, group_col=None, method="pearson", figsize=None) -> p
 
 @no_minor_ticks
 def scatter_matrix(df, group_col=None, elements=None, max_n=5, figsize=None) -> plt.Figure:
-    """Pairwise scatter matrix of a few elements, colored by group."""
+    """
+    Pairwise scatter matrix of a few elements, colored by group. An element that
+    spans more than 2 orders of magnitude gets log axes.
+    """
     cols = _pick_elements(df, elements, max_n=max_n)
     if len(cols) < 2:
         raise ValueError("Need at least 2 numeric columns for a scatter matrix")
@@ -349,42 +355,77 @@ def scatter_matrix(df, group_col=None, elements=None, max_n=5, figsize=None) -> 
     if group_col and group_col in df.columns:
         groups = group_colors(df, group_col)
 
+    # a zero has no place on a log axis: better a squeezed plot than a missing sample
+    wide = [spans_orders(df[c].to_numpy(float)) and not (df[c] <= 0).any() for c in cols]
+
     for i in range(n):
         for j in range(n):
             ax = axes[i][j]
             if i == j:
-                ax.hist(df[cols[i]].dropna().values, bins=12, color="0.6")
+                v = df[cols[i]].dropna().to_numpy(float)
+                ax.hist(v, bins=np.geomspace(v.min(), v.max(), 13) if wide[i] else 12, color="0.6")
             else:
                 if groups:
                     for g, c in groups.items():
                         sub = df[df[group_col] == g]
                         ax.scatter(sub[cols[j]], sub[cols[i]], s=10, color=c, alpha=0.7,
-                                   gid=f"group:{g}")
+                                   gid=f"group:{g}", label=str(g))
                 else:
                     ax.scatter(df[cols[j]], df[cols[i]], s=10, color="#0072B2", alpha=0.7,
                                gid="group:")
+            log_scale(ax, ("x" if wide[j] else "") + ("y" if wide[i] and i != j else ""))
             if i == n - 1:
                 ax.set_xlabel(cols[j], fontsize=8)
             else:
-                ax.set_xticklabels([])
+                ax.xaxis.set_major_formatter(NullFormatter())
+                ax.xaxis.set_minor_formatter(NullFormatter())
             if j == 0:
                 ax.set_ylabel(cols[i], fontsize=8)
             else:
-                ax.set_yticklabels([])
+                ax.yaxis.set_major_formatter(NullFormatter())
+                ax.yaxis.set_minor_formatter(NullFormatter())
             ax.tick_params(labelsize=6)
     fig.suptitle("Scatter matrix", y=1.005)
     fig.tight_layout()
+    shared_legend(fig)
     return fig
 
 
 # ── PCA biplot ───────────────────────────────────────────────────────────────────
 
-def pca_biplot(df, group_col=None, figsize=(8, 7)) -> plt.Figure:
+def _spread_labels(ax, texts):
+    """Move overlapping labels apart, up or down, inside the frame."""
+    fig = ax.figure
+    renderer = fig.canvas.get_renderer()
+    frame, to_data = ax.get_window_extent(renderer), ax.transData.inverted()
+    placed = []
+    for t in texts:
+        box = t.get_window_extent(renderer)
+        step, x = box.height * 0.25, (box.x0 + box.x1) / 2
+        # nearest free place: here, then a little further each time on both sides
+        for k in range(400):
+            moved = box.translated(0, step * ((k + 1) // 2) * (1 if k % 2 else -1))
+            if (frame.y0 <= moved.y0 and moved.y1 <= frame.y1
+                    and not any(moved.overlaps(p) for p in placed)):
+                break
+        placed.append(moved.padded(0.5))
+        t.set_position(to_data.transform((x, (moved.y0 + moved.y1) / 2)))
+
+
+def pca_biplot(df, group_col=None, transform="none", figsize=(8, 7)) -> plt.Figure:
     """
     Principal Component Analysis biplot (PC1 vs PC2) with variable loadings.
-    Standardizes variables, drops rows with missing data.
+    Drops rows with missing data.
+
+    transform : "none" standardizes the concentrations. "clr" takes centered
+        log-ratios instead (Aitchison & Greenacre 2002): concentrations sum to 100 %,
+        so one rising makes the others fall, and log-ratios are free of that effect,
+        of units and of dilution. It leaves out isotope ratios and rows with a zero.
     """
     cols = [c for c in _chemistry_cols(df) if df[c].notna().sum() > 2]
+    if transform == "clr":
+        cols = [c for c in cols if "/" not in c and c not in ("eNd", "eSr")]
+        df = df.assign(**{c: df[c].where(df[c] > 0) for c in cols})
     if len(cols) < 3:
         raise ValueError("Need at least 3 numeric columns for PCA")
     sub = df[cols].dropna(axis=0)
@@ -396,7 +437,12 @@ def pca_biplot(df, group_col=None, figsize=(8, 7)) -> plt.Figure:
     sub = sub[cols]
 
     X = sub.values.astype(float)
-    X = (X - X.mean(0)) / X.std(0, ddof=1)
+    if transform == "clr":
+        X = np.log(X)
+        X = X - X.mean(1, keepdims=True)
+        X = X - X.mean(0)
+    else:
+        X = (X - X.mean(0)) / X.std(0, ddof=1)
     U, S, Vt = np.linalg.svd(X, full_matrices=False)
     scores = U * S
     var = (S ** 2) / np.sum(S ** 2) * 100
@@ -415,18 +461,25 @@ def pca_biplot(df, group_col=None, figsize=(8, 7)) -> plt.Figure:
     # variable loadings (arrows)
     load = Vt.T[:, :2]
     scale = np.abs(scores[:, :2]).max() / (np.abs(load).max() + 1e-9) * 0.8
-    for k, name in enumerate(cols):
-        ax.arrow(0, 0, load[k, 0] * scale, load[k, 1] * scale,
-                 color="0.4", alpha=0.6, head_width=scale * 0.02, length_includes_head=True)
-        ax.text(load[k, 0] * scale * 1.08, load[k, 1] * scale * 1.08, name,
-                fontsize=6.5, color="0.3", ha="center", va="center")
+    tips = load * scale
+    for x, y in tips:
+        ax.add_patch(FancyArrowPatch((0, 0), (x, y), arrowstyle="-|>", mutation_scale=9,
+                                     color="0.45", lw=0.8, shrinkA=0, shrinkB=0))
+    ax.update_datalim(tips * 1.15)
+    ax.autoscale_view()
+    # the longest arrows choose their place first
+    order = np.argsort(-np.hypot(*tips.T))
+    names = [ax.text(*(tips[k] * 1.07), cols[k], fontsize=7, color="0.2",
+                     ha="center", va="center", zorder=6) for k in order]
 
     ax.axhline(0, color="gray", lw=0.5, ls="--")
     ax.axvline(0, color="gray", lw=0.5, ls="--")
     ax.set_xlabel(f"PC1 ({var[0]:.1f} %)")
     ax.set_ylabel(f"PC2 ({var[1]:.1f} %)")
-    ax.set_title(f"PCA biplot (n = {len(sub)}/{len(df)})")
+    ax.set_title(f"PCA biplot{', centered log-ratios' if transform == 'clr' else ''}"
+                 f" (n = {len(sub)}/{len(df)})")
     fig.tight_layout()
+    _spread_labels(ax, names)
     return fig
 
 

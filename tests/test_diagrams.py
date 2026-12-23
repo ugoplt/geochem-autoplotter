@@ -245,7 +245,11 @@ def test_adakite_thresholds_are_richards_and_kerrich(sample):
 
 def test_grouped_boxplot_names_its_groups(sample):
     ax = boxplot(sample, group_col="Rock_type", elements=["SiO2"]).axes[0]
-    assert [t.get_text() for t in ax.get_xticklabels()][:2] == ["Basalt", "Andesite"]
+    names = [t.get_text() for t in ax.get_xticklabels()]
+    assert names == sorted(names)
+    # la boîte au-dessus de chaque nom est bien celle du groupe
+    medians = [l.get_ydata()[0] for l in ax.lines if l.get_linewidth() == 1.4]
+    assert medians == sample.groupby("Rock_type")["SiO2"].median()[names].tolist()
 
 
 def test_oxide_total_counts_iron_once():

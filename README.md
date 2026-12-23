@@ -114,6 +114,11 @@ dans l'appli — idéal pour les gros jeux où les points se chevauchent), matri
 corrélation (Pearson), matrice de nuages, **ACP biplot** (PC1/PC2 + loadings des
 variables) et **dendrogramme** (classification hiérarchique de Ward).
 
+`boxplot`, `violin`, `histogram` et `scatter_matrix` prennent les éléments de ton choix
+(`elements=["Sr", "Y"]`). `pca_biplot(df, transform="clr")` travaille sur des
+log-ratios centrés (Aitchison & Greenacre 2002) : le résultat ne dépend plus des unités
+ni de la dilution, et la somme à 100 % ne crée plus de fausses corrélations.
+
 ### Sources des limites
 
 | Diagramme | Limites et valeurs |
@@ -202,7 +207,7 @@ Raccourcis disponibles : `title`, `title_fontsize`, `title_color`, `title_weight
 `legend_loc`, `legend_fontsize`, `legend_title`, `legend_ncol`, `show_legend`,
 `font_family`, `font_size`, `figsize`, `facecolor`, `dpi`, `marker_size`,
 `marker_shape`, `marker_fill`, `marker_color`, `marker_edgecolor`, `marker_edgewidth`,
-`marker_alpha`, `line_width`, `group_styles`.
+`marker_alpha`, `line_width`, `group_styles`, `point_names`.
 
 ### Style par groupe (forme · intérieur · couleur · taille · opacité)
 
@@ -229,6 +234,17 @@ d'une des 12 palettes, dont 5 lisibles par les daltoniens. La légende est
 automatiquement mise à jour pour refléter ces styles. Dans l'application,
 ces contrôles apparaissent automatiquement par catégorie dès qu'un
 regroupement est actif.
+
+Pour écrire le nom des échantillons à côté des points, dans l'ordre du tableau
+(`None` : pas de nom) :
+
+```python
+names = {g: list(s) for g, s in df.groupby("Rock_type")["Sample"]}
+customize(fig, point_names=names)
+```
+
+Dans l'application, « Enregistrer mes réglages » garde le style dans un fichier
+`reglages.json`, à reprendre plus tard ou sur un autre tableau.
 
 ### Méthode B — objet `PlotConfig` (contrôle maximal, réutilisable)
 

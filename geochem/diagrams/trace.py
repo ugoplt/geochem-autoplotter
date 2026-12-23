@@ -6,7 +6,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 import pandas as pd
 
-from ..style import mark_reference
+from ..style import log_scale, mark_reference
 from .fertility import _require_whole_rock
 
 
@@ -124,8 +124,7 @@ def zr_ti(df: pd.DataFrame, group_col: str = None,
     else:
         ax.scatter(x, y, s=35, zorder=5, color="#0072B2")
 
-    ax.set_xscale("log")
-    ax.set_yscale("log")
+    log_scale(ax)
     # published frame, widened when a sample falls outside it
     ax.set_xlim(*_widen((0.01, 10), x))
     ax.set_ylim(*_widen((0.001, 5), y))
@@ -204,8 +203,7 @@ def la_yb_nb_yb(df: pd.DataFrame, group_col: str = None,
     else:
         ax.scatter(x, y, s=35, zorder=5, color="#0072B2")
 
-    ax.set_xscale("log")
-    ax.set_yscale("log")
+    log_scale(ax)
     ax.set_xlabel("Nb/Yb")
     ax.set_ylabel("La/Yb")
     ax.set_title("La/Yb vs Nb/Yb")

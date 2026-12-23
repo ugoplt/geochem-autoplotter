@@ -4,6 +4,7 @@ Publication-quality matplotlib style settings.
 import matplotlib.pyplot as plt
 import matplotlib as mpl
 import numpy as np
+from matplotlib.ticker import LogFormatterSciNotation
 
 PUBLICATION_RC = {
     # Figure
@@ -100,11 +101,41 @@ def save_figure(fig, path: str, formats=("pdf", "png"), dpi=300):
 
 
 def shared_legend(fig, **style):
-    """One legend for all panels, below them, built from the first panel."""
-    handles, labels = fig.axes[0].get_legend_handles_labels()
-    if handles:
-        fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, 0),
-                   **{"ncols": min(len(labels), 6), "frameon": False, **style})
+    """One legend for all panels, below them. A group may be missing from some."""
+    entries = {}
+    for ax in fig.axes:
+        for handle, label in zip(*ax.get_legend_handles_labels()):
+            entries.setdefault(label, handle)
+    if entries:
+        fig.legend(entries.values(), entries.keys(), loc="upper center", bbox_to_anchor=(0.5, 0),
+                   **{"ncols": min(len(entries), 6), "frameon": False, **style})
+
+
+def spans_orders(values, factor=100) -> bool:
+    """True if all-positive data spans > ~2 orders of magnitude (log-worthy)."""
+    v = values[np.isfinite(values)]
+    v = v[v > 0]
+    if len(v) < 3:
+        return False
+    return bool(v.max() / v.min() > factor)
+
+
+class _PlainLog(LogFormatterSciNotation):
+    """0.1, 2, 50 rather than 10^-1, 2×10^0, 5×10^1, unless the axis is very wide."""
+
+    def __call__(self, x, pos=None):
+        text = super().__call__(x, pos)
+        low, high = sorted(self.axis.get_view_interval())
+        return f"{x:g}" if text and low >= 1e-3 and high <= 1e4 else text
+
+
+def log_scale(ax, axes="xy"):
+    """Log axes with readable tick labels."""
+    for name in axes:
+        getattr(ax, f"set_{name}scale")("log")
+        axis = getattr(ax, f"{name}axis")
+        axis.set_major_formatter(_PlainLog())
+        axis.set_minor_formatter(_PlainLog(minor_thresholds=(1, 0.4)))
 
 
 def mark_reference(ax):

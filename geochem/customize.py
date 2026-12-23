@@ -8,14 +8,15 @@ Two ways to use:
 Works on any Figure returned by the diagram functions.
 """
 from __future__ import annotations
-from dataclasses import dataclass, field, asdict
+from dataclasses import dataclass, field
 from typing import Any
 import matplotlib.pyplot as plt
+import numpy as np
 from matplotlib.colors import to_rgba
 from matplotlib.figure import Figure
 
 from .markers import SHAPES, marker_colors, marker_path
-from .style import shared_legend
+from .style import log_scale, shared_legend
 from matplotlib.axes import Axes
 
 
@@ -116,6 +117,11 @@ class PlotConfig:
     #                                             "alpha","edgecolor"}}
     group_styles: dict[str, dict] = field(default_factory=dict)
 
+    # names written next to the points: {group_label: [name or None, ...]}, in the order
+    # of the table; "" stands for the points of a figure without groups
+    point_names: dict[str, list] = field(default_factory=dict)
+    point_names_fontsize: float = 7
+
     # annotations to add: list of dicts {text,xy,xytext,...}
     annotations: list[dict] = field(default_factory=list)
 
@@ -140,7 +146,10 @@ def _apply_axis(ax: Axes, axis: str, cfg: AxisConfig):
         set_label(text, **label_kw)
 
     if cfg.scale is not None:
-        ax.set_xscale(cfg.scale) if is_x else ax.set_yscale(cfg.scale)
+        if cfg.scale == "log":
+            log_scale(ax, axis)
+        else:
+            ax.set_xscale(cfg.scale) if is_x else ax.set_yscale(cfg.scale)
     if cfg.lim is not None:
         ax.set_xlim(cfg.lim) if is_x else ax.set_ylim(cfg.lim)
     if cfg.invert:
@@ -339,6 +348,52 @@ def _apply_markers(ax: Axes, cfg: PlotConfig):
             line.set_markeredgewidth(width)
 
 
+def _name_points(ax: Axes, cfg: PlotConfig):
+    """Each name goes to the freest place around its point."""
+    from matplotlib.collections import PathCollection
+
+    renderer = ax.figure.canvas.get_renderer()
+    samples = [c for c in ax.collections if isinstance(c, PathCollection)
+               and c.get_gid() != "reference" and len(c.get_offsets())]
+    if not samples:
+        return
+    on_screen = np.vstack([ax.transData.transform(np.ma.filled(c.get_offsets(), np.nan))
+                           for c in samples])
+    radius = max(c.get_sizes()[0] for c in samples) ** 0.5 / 2 * ax.figure.dpi / 72
+    frame, taken = ax.get_window_extent(renderer), []
+
+    def crowding(box):
+        near = box.padded(radius)
+        inside = np.all((on_screen > near.min) & (on_screen < near.max), axis=1).sum()
+        out = box.x0 < frame.x0 or box.x1 > frame.x1 or box.y0 < frame.y0 or box.y1 > frame.y1
+        return inside + 3 * sum(box.overlaps(b) for b in taken) + out
+
+    for coll in ax.collections:
+        if not isinstance(coll, PathCollection) or coll.get_gid():
+            continue                         # reference points, panels too small for names
+        label = coll.get_label()
+        names = cfg.point_names.get(label if _is_data_label(label) else "", [])
+        points = coll.get_offsets()
+        if len(names) != len(points):
+            continue                         # rows were left out: who is who is lost
+        for name, (x, y) in zip(names, points):
+            if name is not None and np.isfinite(x) and np.isfinite(y):
+                text = ax.annotate(str(name), (x, y), xytext=(0, 0), textcoords="offset points",
+                                   fontsize=cfg.point_names_fontsize, color="0.15", zorder=7,
+                                   annotation_clip=True)
+                gap = 1 + coll.get_sizes()[0] ** 0.5 / 2          # clear of the symbol
+
+                def place(side):
+                    dx, dy = side
+                    text.set(ha={1: "left", 0: "center", -1: "right"}[dx],
+                             va={1: "bottom", 0: "center", -1: "top"}[dy],
+                             position=(gap * dx, gap * dy))
+                    return text.get_window_extent(renderer)
+
+                sides = [(1, 1), (-1, 1), (1, -1), (-1, -1), (1, 0), (-1, 0), (0, 1), (0, -1)]
+                taken.append(place(min(sides, key=lambda side: crowding(place(side)))))
+
+
 def customize(fig: Figure, config: PlotConfig | None = None,
               ax_index: int | None = None, **overrides) -> Figure:
     """
@@ -398,6 +453,9 @@ def customize(fig: Figure, config: PlotConfig | None = None,
     if fig.legends:
         _apply_figure_legend(fig, config.legend)
     fig.tight_layout()
+    if config.point_names:
+        for ax in axes:
+            _name_points(ax, config)         # last: the places depend on the final layout
     return fig
 
 
@@ -441,7 +499,8 @@ def _merge_overrides(config: PlotConfig, ov: dict[str, Any]):
     }
     direct = {"figsize", "facecolor", "dpi", "marker_size", "marker_shape", "marker_fill",
               "marker_color", "marker_edgecolor", "marker_edgewidth",
-              "marker_alpha", "line_width", "group_styles"}
+              "marker_alpha", "line_width", "group_styles",
+              "point_names", "point_names_fontsize"}
 
     for key, val in ov.items():
         if key in mapping:
