@@ -3,6 +3,7 @@ Publication-quality matplotlib style settings.
 """
 import matplotlib.pyplot as plt
 import matplotlib as mpl
+import numpy as np
 
 PUBLICATION_RC = {
     # Figure
@@ -49,6 +50,38 @@ PALETTE = [
     "#D55E00",  # vermillion
     "#CC79A7",  # pink
 ]
+
+# Ready-made palettes. The first five stay readable with color blindness; the names of
+# matplotlib colormaps stand for a gradient, for groups that have an order (age, depth).
+PALETTES = {
+    "Okabe-Ito": PALETTE,
+    # Paul Tol, https://sronpersonalpages.nl/~pault/
+    "Tol bright": ["#4477AA", "#EE6677", "#228833", "#CCBB44", "#66CCEE", "#AA3377", "#BBBBBB"],
+    "Tol vibrant": ["#EE7733", "#0077BB", "#33BBEE", "#EE3377", "#CC3311", "#009988", "#BBBBBB"],
+    "Tol muted": ["#CC6677", "#332288", "#DDCC77", "#117733", "#88CCEE", "#882255",
+                  "#44AA99", "#999933", "#AA4499"],
+    "cividis": "cividis",
+    "viridis": "viridis",
+    "plasma": "plasma",
+    "coolwarm": "coolwarm",
+    "tab10": "tab10",
+    "Set1": "Set1",
+    "Dark2": "Dark2",
+    "Greys": "Greys",
+}
+
+
+def palette_colors(name: str, n: int) -> list[str]:
+    """`n` colors of a palette: spread over a gradient, or repeated once used up."""
+    colors = PALETTES[name]
+    if isinstance(colors, str):
+        cmap = mpl.colormaps[colors]
+        if cmap.N > 20:
+            # the ends of a gradient are too pale or too dark to print
+            low, high = (0.3, 1.0) if name == "Greys" else (0.0, 0.92)
+            return [mpl.colors.to_hex(cmap(x)) for x in np.linspace(low, high, n)]
+        colors = [mpl.colors.to_hex(c) for c in cmap.colors]
+    return [colors[i % len(colors)] for i in range(n)]
 
 
 def apply_publication_style():

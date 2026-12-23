@@ -30,8 +30,8 @@ def test_default_colors_match_the_diagrams(app):
     app.radio[0].set_value("Majeurs").run()
     colors = {p.key: p.value for p in app.sidebar.color_picker}
     # ordre alphabétique des groupes, comme dans les figures
-    assert colors["col_Andesite"] == "#000000"
-    assert colors["col_Basalt"] == "#E69F00"
+    assert colors["col_Okabe-Ito_Andesite"] == "#000000"
+    assert colors["col_Okabe-Ito_Basalt"] == "#E69F00"
 
 
 def test_app_works_without_groups(app):
@@ -81,3 +81,47 @@ def test_all_figures_in_one_zip():
     assert z.proto.url and not z.proto.deferred_file_id
     # 30 figures possibles avec l'exemple de roches totales, moins les 2 du zircon
     assert any("30 figures" in s.value for s in app.success)
+
+
+def widget(app, kind, label):
+    return next(w for w in app.sidebar.get(kind) if w.label == label)
+
+
+def test_palette_fill_and_shape_for_all_groups():
+    app = AppTest.from_file("../app.py", default_timeout=120).run()
+    widget(app, "selectbox", "Palette").set_value("Tol bright")
+    widget(app, "selectbox", "Remplissage").set_value("○ Vide")
+    widget(app, "selectbox", "Formes").set_value("■ Carré").run()
+    assert not app.exception
+    assert "#4477AA" in {c.value for c in app.sidebar.color_picker}
+    shapes = [s.value for s in app.sidebar.selectbox if s.label == "Forme"]
+    fills = [s.value for s in app.sidebar.selectbox if s.label == "Intérieur"]
+    assert len(shapes) == 4 and set(shapes) == {"■ Carré"} and set(fills) == {"○ Vide"}
+
+
+def test_every_shape_and_fill_has_a_french_name():
+    from geochem.markers import FILLS, SHAPES
+    import ast
+    tree = ast.parse(open("app.py", encoding="utf-8").read())
+    names = {n.targets[0].id: ast.literal_eval(n.value) for n in tree.body
+             if isinstance(n, ast.Assign) and n.targets[0].id in ("SHAPE_LABELS", "FILL_LABELS")}
+    assert set(names["SHAPE_LABELS"].values()) == set(SHAPES)
+    assert set(names["FILL_LABELS"].values()) == set(FILLS)
+
+
+def test_size_and_opacity_by_group_and_symbol_panel():
+    app = AppTest.from_file("../app.py", default_timeout=120).run()
+    before = len([s for s in app.sidebar.slider if s.label.startswith("Taille ")])
+    widget(app, "checkbox", "Taille et opacité par groupe").check()
+    widget(app, "toggle", "Voir tous les symboles").set_value(True).run()
+    assert not app.exception
+    after = [s for s in app.sidebar.slider if s.label.startswith("Taille ")]
+    assert len(after) == before + 4
+
+
+def test_ungrouped_points_can_be_open():
+    app = AppTest.from_file("../app.py", default_timeout=120).run()
+    color_by(app).set_value("(aucun)").run()
+    widget(app, "selectbox", "Remplissage").set_value("◎ Anneau")
+    widget(app, "selectbox", "Forme").set_value("★ Étoile").run()
+    assert not app.exception and app.subheader

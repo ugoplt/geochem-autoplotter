@@ -33,6 +33,8 @@ from geochem.diagrams import (
 )
 from geochem.customize import customize, PlotConfig
 from geochem.diagrams.stats import group_colors
+from geochem.markers import symbol_chart
+from geochem.style import PALETTES, palette_colors
 from examples import zircon_alaska
 
 
@@ -77,16 +79,37 @@ DIAGRAMS = {
 CATEGORIES = ["Majeurs", "REE", "Spider", "Traces", "Isotopes", "Fertilité", "Stats"]
 
 # Friendly marker name → matplotlib code
-MARKER_SHAPES = {
-    "● Cercle": "o", "■ Carré": "s", "▲ Triangle haut": "^",
-    "▼ Triangle bas": "v", "◆ Losange": "D", "★ Étoile": "*",
-    "✚ Plus": "P", "✖ Croix": "X", "⬟ Pentagone": "p", "⬢ Hexagone": "h",
-    "◀ Triangle gauche": "<", "▶ Triangle droit": ">",
+# In dealing order: the first ones are the easiest to tell apart
+SHAPE_LABELS = {
+    "● Cercle": "o", "■ Carré": "s", "▲ Triangle": "^", "◆ Losange": "D",
+    "▼ Triangle bas": "v", "★ Étoile": "*", "✚ Plus épais": "P", "✖ Croix épaisse": "X",
+    "⬟ Pentagone": "p", "⬢ Hexagone": "h", "◀ Triangle gauche": "<", "▶ Triangle droit": ">",
+    "♦ Losange fin": "d", "⬣ Hexagone couché": "H", "⯃ Octogone": "8",
+    "✦ Étoile à 4 branches": "star4", "✶ Étoile à 6 branches": "star6",
+    "✷ Étoile à 8 branches": "star8", "◓ Dôme": "dome", "◒ Coupe": "bowl",
+    "× Croix": "x", "+ Plus": "+", "✳ Astérisque": "asterisk",
+    "Y Trépied bas": "1", "⅄ Trépied haut": "2",
 }
-SHAPE_NAMES = list(MARKER_SHAPES.keys())
+FILL_LABELS = {
+    "● Plein": "full", "○ Vide": "open", "◎ Anneau": "ring", "⊙ Point au centre": "dot",
+    "◐ Demi-plein": "half", "◍ Pastel": "light", "◯ Fond blanc": "white",
+}
+VARIED = "Au choix par groupe"
+OUTLINES = {"Noir": "black", "Blanc": "white", "Gris": "#666666", "Couleur du groupe": None}
 
 # Beyond this many values a column is not offered for grouping (unreadable legend)
 MAX_GROUPS = 30
+
+# Beyond this many rows the points start smaller and see-through
+CROWDED = 300
+
+PALETTE_LABELS = {
+    "Okabe-Ito": "Okabe-Ito (daltoniens)", "Tol bright": "Tol vif (daltoniens)",
+    "Tol vibrant": "Tol contrasté (daltoniens)", "Tol muted": "Tol doux (daltoniens)",
+    "cividis": "Dégradé cividis (daltoniens)", "viridis": "Dégradé viridis",
+    "plasma": "Dégradé plasma", "coolwarm": "Dégradé bleu-rouge", "tab10": "Tableau 10",
+    "Set1": "Set1", "Dark2": "Dark2", "Greys": "Niveaux de gris",
+}
 
 # Example → (column to color by, category to open)
 EXAMPLES = {"Roches totales": ("Rock_type", "Majeurs"),
@@ -125,6 +148,25 @@ def _load_dataset(data: bytes, name: str):
         return geochem.load(tmp_path)
     finally:
         os.unlink(tmp_path)
+
+
+@st.cache_resource
+def _matplotlib_lock():
+    """matplotlib is not thread-safe, and every visitor of the app is a thread."""
+    return threading.RLock()
+
+
+@st.cache_data(show_spinner=False)
+def _symbol_chart() -> bytes:
+    with _matplotlib_lock():
+        geochem.apply_publication_style()
+        fig = symbol_chart(names={code: name.split(" ", 1)[1] for name, code in SHAPE_LABELS.items()},
+                           fill_names={code: name.split(" ", 1)[1].replace(" ", "\n")
+                                       for name, code in FILL_LABELS.items()})
+        buf = io.BytesIO()
+        fig.savefig(buf, format="png", dpi=160, bbox_inches="tight")
+        plt.close(fig)
+    return buf.getvalue()
 
 
 @st.cache_data(show_spinner=False)
@@ -248,36 +290,61 @@ with st.sidebar:
         label_size = st.slider("Taille des labels d'axes", 6, 20, 11)
         tick_size = st.slider("Taille des ticks", 6, 18, 9)
         show_grid = st.checkbox("Afficher la grille", False)
-    with st.expander("Marqueurs (forme · couleur · taille)", expanded=bool(group_col)):
-        marker_edge = st.checkbox("Bordure noire sur marqueurs", True)
+    with st.expander("Points (forme · intérieur · couleur · taille · opacité)",
+                     expanded=bool(group_col)):
+        show_symbols = st.toggle("Voir tous les symboles")
+        crowded = len(df) > CROWDED
+        marker_size = st.slider("Taille", 5, 200, 25 if crowded else 50)
+        marker_alpha = st.slider("Opacité", 0.1, 1.0, 0.75 if crowded else 1.0, 0.05,
+                                 help="Le format EPS ne connaît pas la transparence.")
+        c1, c2 = st.columns([3, 2])
+        outline = c1.selectbox("Contour des points pleins", OUTLINES)
+        outline_width = c2.number_input("Épaisseur", 0.0, 4.0, 0.8, 0.2,
+                                        help="Aussi le trait des points vides. "
+                                             "0 : points pleins sans contour.")
+        all_fill = st.selectbox("Remplissage", [*FILL_LABELS, VARIED])
         group_styles = {}
         if group_col and group_col in df.columns:
-            st.caption(f"Style par valeur de « {group_col} »")
+            all_shape = st.selectbox("Formes", [VARIED, *SHAPE_LABELS])
+            palette = st.selectbox("Palette", PALETTES, format_func=PALETTE_LABELS.get,
+                                   help="Dégradés : pour des groupes ordonnés "
+                                        "(âge, profondeur).")
+            by_group = st.checkbox("Taille et opacité par groupe")
             geochem.apply_publication_style()
-            default_colors = group_colors(df, group_col)
-            uniform_size = st.slider("Taille (toutes catégories)", 10, 200, 50)
+            names = [str(g) for g in df[group_col].dropna().unique()]
+            with plt.rc_context({"axes.prop_cycle":
+                                 plt.cycler(color=palette_colors(palette, len(names)))}):
+                default_colors = group_colors(df, group_col)
+            # A new choice for all groups gives new keys: it replaces what was set one by one
             for i, (g, default_color) in enumerate(default_colors.items()):
-                st.markdown(f"**{g}**")
-                c1, c2 = st.columns([1, 2])
-                color = c1.color_picker(
-                    "Couleur", default_color,
-                    key=f"col_{g}", label_visibility="collapsed")
-                shape_name = c2.selectbox(
-                    "Forme", SHAPE_NAMES, index=i % len(SHAPE_NAMES),
-                    key=f"shp_{g}", label_visibility="collapsed")
-                group_styles[str(g)] = {
-                    "color": color,
-                    "marker": MARKER_SHAPES[shape_name],
-                    "size": uniform_size,
-                }
-            marker_size = uniform_size
-            marker_shape = None
-            marker_color = None
+                c1, c2 = st.columns([1, 4])
+                color = c1.color_picker("Couleur", default_color, key=f"col_{palette}_{g}",
+                                        label_visibility="collapsed")
+                c2.markdown(f"**{g}**")
+                shape = c2.selectbox(
+                    "Forme", SHAPE_LABELS, key=f"shp_{all_shape}_{g}",
+                    index=(i % len(SHAPE_LABELS) if all_shape == VARIED
+                           else list(SHAPE_LABELS).index(all_shape)),
+                    label_visibility="collapsed")
+                fill = c2.selectbox(
+                    "Intérieur", FILL_LABELS, key=f"fil_{all_fill}_{g}",
+                    index=(i % len(FILL_LABELS) if all_fill == VARIED
+                           else list(FILL_LABELS).index(all_fill)),
+                    label_visibility="collapsed")
+                style = {"color": color, "marker": SHAPE_LABELS[shape],
+                         "fill": FILL_LABELS[fill]}
+                if by_group:
+                    c1, c2 = st.columns(2)
+                    style["size"] = c1.slider(f"Taille {g}", 5, 200, marker_size,
+                                              key=f"siz_{marker_size}_{g}")
+                    style["alpha"] = c2.slider(f"Opacité {g}", 0.1, 1.0, marker_alpha, 0.05,
+                                               key=f"opa_{marker_alpha}_{g}")
+                group_styles[str(g)] = style
+            marker_shape = marker_color = marker_fill = None
         else:
-            marker_size = st.slider("Taille des marqueurs", 10, 200, 40)
-            shape_name = st.selectbox("Forme", SHAPE_NAMES, index=0)
-            marker_shape = MARKER_SHAPES[shape_name]
+            marker_shape = SHAPE_LABELS[st.selectbox("Forme", SHAPE_LABELS)]
             marker_color = st.color_picker("Couleur des points", "#0072B2")
+            marker_fill = FILL_LABELS.get(all_fill, "full")
     with st.expander("Légende"):
         legend_loc = st.selectbox("Position de la légende",
                                   ["best", "upper right", "upper left",
@@ -309,22 +376,17 @@ def build_config() -> PlotConfig:
     cfg.marker_size = marker_size
     cfg.marker_shape = marker_shape
     cfg.marker_color = marker_color
+    cfg.marker_fill = marker_fill
+    cfg.marker_alpha = marker_alpha
     cfg.group_styles = group_styles
-    if marker_edge:
-        cfg.marker_edgecolor = "black"
-        cfg.marker_edgewidth = 0.6
+    cfg.marker_edgecolor = OUTLINES[outline]
+    cfg.marker_edgewidth = outline_width
     cfg.legend.loc = legend_loc
     cfg.legend.fontsize = legend_size
     return cfg
 
 
 # ── 4. Diagram selection & live preview ─────────────────────────────────────────
-@st.cache_resource
-def _matplotlib_lock():
-    """matplotlib is not thread-safe, and every visitor of the app is a thread."""
-    return threading.RLock()
-
-
 @st.cache_data(show_spinner=False, max_entries=300)
 def render(name, df, group_col, run_kw, cfg, base_font, fmt, dpi) -> bytes:
     """One diagram as a file. Raises ValueError when the data do not allow it."""
@@ -359,6 +421,9 @@ def density_axes(name) -> dict:
     y = ax_y.selectbox("Axe Y", [c for c in num_cols if c != x], key=f"densy_{name}")
     return {"x": x, "y": y}
 
+
+if show_symbols:
+    st.image(_symbol_chart(), width=720)
 
 st.header("Diagrammes")
 # Only the open category is drawn.

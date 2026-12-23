@@ -201,27 +201,31 @@ Raccourcis disponibles : `title`, `title_fontsize`, `title_color`, `title_weight
 `xtick_fontsize`/`ytick_fontsize`, `xtick_rotation`, `invert_x`/`invert_y`,
 `legend_loc`, `legend_fontsize`, `legend_title`, `legend_ncol`, `show_legend`,
 `font_family`, `font_size`, `figsize`, `facecolor`, `dpi`, `marker_size`,
-`marker_shape`, `marker_color`, `marker_edgecolor`, `marker_edgewidth`,
+`marker_shape`, `marker_fill`, `marker_color`, `marker_edgecolor`, `marker_edgewidth`,
 `marker_alpha`, `line_width`, `group_styles`.
 
-### Style par groupe (forme · couleur · taille)
+### Style par groupe (forme · intérieur · couleur · taille · opacité)
 
-Pour donner à chaque groupe sa propre forme, couleur et taille de point :
+![Les 145 symboles](docs/symbols.png)
+
+20 formes en 7 remplissages, et 5 croix. Chaque groupe a son propre style :
 
 ```python
 styles = {
-    "Basalt":   {"color": "#d62728", "marker": "^", "size": 90},   # triangle rouge
-    "Andesite": {"color": "#2ca02c", "marker": "s", "size": 70},   # carré vert
-    "Dacite":   {"color": "#1f77b4", "marker": "D", "size": 70},   # losange bleu
-    "Rhyolite": {"color": "#9467bd", "marker": "*", "size": 160},  # étoile violette
+    "Basalt":   {"color": "#d62728", "marker": "^", "size": 90},                  # plein
+    "Andesite": {"color": "#2ca02c", "marker": "s", "fill": "open"},              # vide
+    "Dacite":   {"color": "#1f77b4", "marker": "o", "fill": "ring", "size": 70},  # anneau
+    "Rhyolite": {"color": "#9467bd", "marker": "star4", "fill": "light", "alpha": 0.7},
 }
 fig = geochem.diagrams.tas(df, group_col="Rock_type")
 customize(fig, group_styles=styles, marker_edgecolor="black")
 ```
 
-Les clés sont les valeurs du `group_col`. Formes matplotlib courantes :
-`o` cercle, `s` carré, `^ v < >` triangles, `D` losange, `*` étoile,
-`P` plus, `X` croix, `p` pentagone, `h` hexagone. La légende est
+Les clés sont les valeurs du `group_col`. Clés de style : `color`, `marker`, `fill`,
+`size`, `alpha`, `edgecolor`. Remplissages : `full`, `open`, `ring`, `dot`, `half`,
+`light` (pastel), `white` (fond blanc). `geochem.markers.symbol_chart()` dessine la
+planche ci-dessus, et `geochem.style.palette_colors("viridis", 5)` donne les couleurs
+d'une des 12 palettes, dont 5 lisibles par les daltoniens. La légende est
 automatiquement mise à jour pour refléter ces styles. Dans l'application,
 ces contrôles apparaissent automatiquement par catégorie dès qu'un
 regroupement est actif.
@@ -337,6 +341,7 @@ geochem/
   recognizer.py     chargement tableur + classement des colonnes
   style.py          style publication
   customize.py      couche de personnalisation fine
+  markers.py        les 145 symboles (formes et remplissages)
   cli.py            commande geochem-autoplotter
   diagrams/         tous les diagrammes
 tests/              tests automatiques et banc de robustesse
