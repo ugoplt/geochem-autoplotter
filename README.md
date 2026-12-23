@@ -3,6 +3,10 @@
 Génère automatiquement des diagrammes géochimiques de qualité publication à partir
 de n'importe quel tableur (CSV ou Excel), quels que soient les noms de colonnes.
 
+**[Essayer en ligne](https://geochem-autoplotter.vercel.app)**, sans installation.
+Tout tourne dans le navigateur : le tableur reste sur ton ordinateur. Le premier
+chargement prend environ 30 secondes (67 Mo).
+
 ## Fonctionnalités
 
 - **Reconnaissance automatique des colonnes** — oxydes, éléments et rapports
@@ -310,5 +314,6 @@ geochem/
 tests/              tests automatiques et banc de robustesse
 examples/           données et scripts de démonstration
 app.py              application Streamlit
+web/                page de la démo en ligne (app.py dans le navigateur)
 main.py             CLI
 ```
