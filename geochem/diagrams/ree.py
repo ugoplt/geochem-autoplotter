@@ -6,7 +6,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 import pandas as pd
 
-from ..style import mark_reference
+from ..style import log_scale, mark_reference, spans_orders
 from .normalization import (
     CHONDRITE_MCDONOUGH1995, CHONDRITE_BOYNTON1984, REE_ORDER
 )
@@ -58,9 +58,8 @@ def la_yb_yb(df: pd.DataFrame, group_col: str = None,
 
     ax.set_xlabel("Yb$_N$ (chondrite-normalized)")
     ax.set_ylabel("(La/Yb)$_N$")
-    ax.set_title("(La/Yb)N vs YbN")
-    ax.set_xscale("log")
-    ax.set_yscale("log")
+    ax.set_title("(La/Yb)$_N$ vs Yb$_N$")
+    log_scale(ax)
     fig.tight_layout()
     return fig
 
@@ -101,6 +100,8 @@ def eu_anomaly(df: pd.DataFrame, group_col: str = None,
     else:
         ax.scatter(x, eu_eu, s=35, zorder=5, color="#0072B2")
 
+    if "La/Yb" in xlabel and spans_orders(x.to_numpy(float)) and not (x <= 0).any():
+        log_scale(ax, "x")
     ax.set_xlabel(xlabel)
     ax.set_ylabel("Eu/Eu*")
     ax.set_title("Europium Anomaly")

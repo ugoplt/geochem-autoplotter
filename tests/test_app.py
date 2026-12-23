@@ -1,4 +1,6 @@
 """L'application s'affiche, catégorie par catégorie."""
+import json
+
 import pytest
 
 pytest.importorskip("streamlit")
@@ -30,8 +32,8 @@ def test_default_colors_match_the_diagrams(app):
     app.radio[0].set_value("Majeurs").run()
     colors = {p.key: p.value for p in app.sidebar.color_picker}
     # ordre alphabétique des groupes, comme dans les figures
-    assert colors["col_Okabe-Ito_Andesite"] == "#000000"
-    assert colors["col_Okabe-Ito_Basalt"] == "#E69F00"
+    assert colors["s_col_Andesite"] == "#000000"
+    assert colors["s_col_Basalt"] == "#E69F00"
 
 
 def test_app_works_without_groups(app):
@@ -104,7 +106,7 @@ def test_every_shape_and_fill_has_a_french_name():
     import ast
     tree = ast.parse(open("app.py", encoding="utf-8").read())
     names = {n.targets[0].id: ast.literal_eval(n.value) for n in tree.body
-             if isinstance(n, ast.Assign) and n.targets[0].id in ("SHAPE_LABELS", "FILL_LABELS")}
+             if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") in ("SHAPE_LABELS", "FILL_LABELS")}
     assert set(names["SHAPE_LABELS"].values()) == set(SHAPES)
     assert set(names["FILL_LABELS"].values()) == set(FILLS)
 
@@ -125,3 +127,53 @@ def test_ungrouped_points_can_be_open():
     widget(app, "selectbox", "Remplissage").set_value("◎ Anneau")
     widget(app, "selectbox", "Forme").set_value("★ Étoile").run()
     assert not app.exception and app.subheader
+
+
+def settings(app):
+    return {k: v for k, v in app.session_state._state.filtered_state.items() if k.startswith("s_")}
+
+
+def test_settings_come_back_in_another_session():
+    app = AppTest.from_file("../app.py", default_timeout=120).run()
+    widget(app, "selectbox", "Palette").set_value("Tol bright")
+    widget(app, "slider", "Taille").set_value(90).run()
+    app.sidebar.color_picker[0].set_value("#123456").run()
+    saved = json.loads(json.dumps(settings(app)))
+
+    other = AppTest.from_file("../app.py", default_timeout=120)
+    other.session_state["_restore"] = saved
+    other.run()
+    assert not other.exception and not other.warning
+    assert widget(other, "slider", "Taille").value == 90
+    assert widget(other, "selectbox", "Palette").value == "Tol bright"
+    assert other.sidebar.color_picker[0].value == "#123456"
+    assert settings(other) == saved
+
+
+def test_a_damaged_settings_file_changes_nothing():
+    app = AppTest.from_file("../app.py", default_timeout=120)
+    app.session_state["_restore"] = {"s_size": "grand", "s_palette": "inconnue", "s_col_Basalt": "rouge",
+                                     "s_alpha": 12, "s_group": "Colonne absente", "make_zip": True}
+    app.run()
+    assert not app.exception
+    assert widget(app, "slider", "Taille").value == 50
+    assert widget(app, "selectbox", "Palette").value == "Okabe-Ito"
+    assert color_by(app).value == "Rock_type"
+
+
+def test_elements_of_the_statistics():
+    app = AppTest.from_file("../app.py", default_timeout=120).run()
+    app.radio[0].set_value("Stats").run()
+    app.multiselect(key="s_elements").set_value(["Sr", "Y", "La"]).run()
+    assert not app.exception
+    assert len([*app.get("image"), *app.get("imgs")]) == FIGURES["Stats"]
+
+
+def test_naming_the_points():
+    app = AppTest.from_file("../app.py", default_timeout=120).run()
+    widget(app, "checkbox", "Nommer les points").check().run()
+    assert not app.exception
+    names = widget(app, "multiselect", "Lesquels (vide : tous)")
+    assert "GE-01" in names.options
+    names.set_value(["GE-01"]).run()
+    assert not app.exception

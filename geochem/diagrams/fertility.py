@@ -18,9 +18,8 @@ These follow the uniform  fn(df, group_col=None)  signature.
 from __future__ import annotations
 import numpy as np
 import matplotlib.pyplot as plt
-import pandas as pd
 
-from ..style import mark_reference, shared_legend
+from ..style import log_scale, mark_reference, shared_legend
 from .normalization import CHONDRITE_MCDONOUGH1995 as _CH
 from .ree import eu_ratio
 
@@ -98,7 +97,7 @@ def sr_y(df, group_col=None, threshold=_ADAKITE_SRY, show_threshold=True,
                 fontsize=8, color="#2c7a3f", style="italic")
 
     _scatter_by_group(ax, df, y_val, sry, group_col)
-    ax.set_xscale("log"); ax.set_yscale("log")
+    log_scale(ax)
     ax.set_ylim(*_log_limits(sry, *([threshold] if show_threshold else [])))
     ax.set_xlabel("Y (ppm)")
     ax.set_ylabel("Sr/Y")
@@ -131,7 +130,7 @@ def la_yb(df, group_col=None, threshold=_ADAKITE_LAYB_N, show_threshold=True,
                 fontsize=8, color="#2c7a3f", style="italic")
 
     _scatter_by_group(ax, df, y_val, layb_n, group_col)
-    ax.set_xscale("log"); ax.set_yscale("log")
+    log_scale(ax)
     ax.set_ylim(*_log_limits(layb_n, *([threshold] if show_threshold else [])))
     ax.set_xlabel("Y (ppm)")
     ax.set_ylabel("(La/Yb)$_N$")
@@ -162,7 +161,7 @@ def fertility_crossplot(df, group_col=None, figsize=(7, 6)) -> plt.Figure:
             fontsize=9, color="#2c7a3f", style="italic", fontweight="bold")
 
     _scatter_by_group(ax, df, layb_n, sry, group_col)
-    ax.set_xscale("log"); ax.set_yscale("log")
+    log_scale(ax)
     ax.set_xlim(*_log_limits(layb_n, _ADAKITE_LAYB_N))
     ax.set_ylim(*_log_limits(sry, _ADAKITE_SRY))
     ax.set_xlabel("(La/Yb)$_N$")
@@ -192,7 +191,7 @@ def zircon_fertility(df, group_col=None, figsize=(11, 5)) -> plt.Figure:
     fig, axes = plt.subplots(1, 2, figsize=figsize)
     for ax, (x, x_key, xlabel, y, y_key, ylabel) in zip(axes, panels):
         x0, y0 = LU2016[x_key], LU2016[y_key]
-        ax.set_xscale("log"); ax.set_yscale("log")
+        log_scale(ax)
         ax.set_xlim(*_log_limits(x, x0)); ax.set_ylim(*_log_limits(y, y0))
         ax.axvline(x0, color="0.5", lw=0.8, ls="--")
         ax.axhline(y0, color="0.5", lw=0.8, ls="--")
