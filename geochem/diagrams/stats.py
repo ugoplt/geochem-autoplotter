@@ -28,8 +28,15 @@ def _pick_elements(df, elements, max_n=9):
     return cols[:max_n]
 
 
-def _palette():
-    return [p["color"] for p in plt.rcParams["axes.prop_cycle"]]
+def _group_colors(df, group_col) -> dict:
+    """
+    {group: color}, groups in order of appearance. Colors are dealt in sorted order,
+    like the other diagrams, and start over once the palette is used up.
+    """
+    palette = [p["color"] for p in plt.rcParams["axes.prop_cycle"]]
+    ranked = {g: palette[i % len(palette)]
+              for i, (g, _) in enumerate(df.groupby(group_col))}
+    return {g: ranked[g] for g in pd.unique(df[group_col].dropna())}
 
 
 # ── Box plots ──────────────────────────────────────────────────────────────────
@@ -53,7 +60,7 @@ def boxplot(df, group_col=None, elements=None, log="auto", figsize=None) -> plt.
 
     groups = None
     if group_col and group_col in df.columns:
-        groups = list(pd.unique(df[group_col].dropna()))
+        groups = _group_colors(df, group_col)
 
     for i, col in enumerate(cols):
         ax = axes[i]
@@ -67,9 +74,10 @@ def boxplot(df, group_col=None, elements=None, log="auto", figsize=None) -> plt.
         if groups:
             data = [_clean(df.loc[df[group_col] == g, col].dropna().values.astype(float))
                     for g in groups]
-            bp = ax.boxplot(data, labels=[str(g) for g in groups],
-                            patch_artist=True, showfliers=True)
-            for patch, c in zip(bp["boxes"], _palette()):
+            bp = ax.boxplot(data, patch_artist=True, showfliers=True)
+            # not the labels= argument: renamed in matplotlib 3.9, then removed
+            ax.set_xticks(range(1, len(groups) + 1), [str(g) for g in groups])
+            for patch, c in zip(bp["boxes"], groups.values()):
                 patch.set_facecolor(c); patch.set_alpha(0.6)
             ax.tick_params(axis="x", labelrotation=45, labelsize=7)
         else:
@@ -122,7 +130,7 @@ def violin(df, group_col=None, elements=None, show_points=True,
 
     groups = None
     if group_col and group_col in df.columns:
-        groups = list(pd.unique(df[group_col].dropna()))
+        groups = _group_colors(df, group_col)
 
     def _prep(values, use_log):
         """Drop non-finite (and non-positive if log); return transformed array."""
@@ -152,11 +160,11 @@ def violin(df, group_col=None, elements=None, show_points=True,
         use_log = _spans_orders(colvals) if log == "auto" else bool(log)
 
         if groups:
-            data, present, pal = [], [], _palette()
-            for g in groups:
+            data, present, pal = [], [], []
+            for g, c in groups.items():
                 d = _prep(df.loc[df[group_col] == g, col].dropna().values.astype(float), use_log)
                 if len(d) > 1:                  # KDE needs ≥2 points
-                    data.append(d); present.append(g)
+                    data.append(d); present.append(g); pal.append(c)
             if not data:
                 ax.set_visible(False); continue
             parts = ax.violinplot(data, showmedians=True)
@@ -205,7 +213,7 @@ def histogram(df, group_col=None, elements=None, bins=15, log="auto",
 
     groups = None
     if group_col and group_col in df.columns:
-        groups = list(pd.unique(df[group_col].dropna()))
+        groups = _group_colors(df, group_col)
 
     for i, col in enumerate(cols):
         ax = axes[i]
@@ -220,7 +228,7 @@ def histogram(df, group_col=None, elements=None, bins=15, log="auto",
             edges = bins
 
         if groups:
-            for g, c in zip(groups, _palette()):
+            for g, c in groups.items():
                 d = df.loc[df[group_col] == g, col].dropna().values.astype(float)
                 if use_log:
                     d = d[d > 0]
@@ -324,8 +332,7 @@ def scatter_matrix(df, group_col=None, elements=None, max_n=5, figsize=None) -> 
 
     groups = None
     if group_col and group_col in df.columns:
-        groups = list(pd.unique(df[group_col].dropna()))
-    pal = _palette()
+        groups = _group_colors(df, group_col)
 
     for i in range(n):
         for j in range(n):
@@ -334,7 +341,7 @@ def scatter_matrix(df, group_col=None, elements=None, max_n=5, figsize=None) -> 
                 ax.hist(df[cols[i]].dropna().values, bins=12, color="0.6")
             else:
                 if groups:
-                    for g, c in zip(groups, pal):
+                    for g, c in groups.items():
                         sub = df[df[group_col] == g]
                         ax.scatter(sub[cols[j]], sub[cols[i]], s=10, color=c, alpha=0.7)
                 else:
@@ -375,10 +382,9 @@ def pca_biplot(df, group_col=None, figsize=(8, 7)) -> plt.Figure:
     var = (S ** 2) / np.sum(S ** 2) * 100
 
     fig, ax = plt.subplots(figsize=figsize)
-    pal = _palette()
     if group_col and group_col in df.columns:
         labels = df.loc[sub.index, group_col]
-        for g, c in zip(pd.unique(labels.dropna()), pal):
+        for g, c in _group_colors(df, group_col).items():
             m = labels == g
             ax.scatter(scores[m.values, 0], scores[m.values, 1], s=40,
                        color=c, label=str(g), zorder=5)

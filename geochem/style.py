@@ -64,3 +64,12 @@ def save_figure(fig, path: str, formats=("pdf", "png"), dpi=300):
     for fmt in formats:
         fig.savefig(f"{base}.{fmt}", dpi=dpi, bbox_inches="tight")
         print(f"Saved: {base}.{fmt}")
+
+
+def mark_reference(ax):
+    """
+    Tag what is drawn so far (field boundaries, reference points) as reference, so
+    that customize() restyles the samples only. Call it before plotting the data.
+    """
+    for artist in (*ax.lines, *ax.collections):
+        artist.set_gid("reference")

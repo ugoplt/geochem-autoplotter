@@ -233,7 +233,7 @@ def _apply_markers(ax: Axes, cfg: PlotConfig):
 
     # ── Scatter points (PathCollection only — skips filled fields/fill_between) ──
     for coll in ax.collections:
-        if not isinstance(coll, PathCollection):
+        if not isinstance(coll, PathCollection) or coll.get_gid() == "reference":
             continue
         label = coll.get_label()
         gstyle = cfg.group_styles.get(label, {}) if _is_data_label(label) else {}
@@ -262,6 +262,8 @@ def _apply_markers(ax: Axes, cfg: PlotConfig):
 
     # ── Line-based series (REE / spider patterns) ───────────────────────────────
     for line in ax.lines:
+        if line.get_gid() == "reference":
+            continue
         label = line.get_label()
         gstyle = cfg.group_styles.get(label, {}) if _is_data_label(label) else {}
 

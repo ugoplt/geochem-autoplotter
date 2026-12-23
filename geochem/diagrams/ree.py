@@ -6,6 +6,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 import pandas as pd
 
+from ..style import mark_reference
 from .normalization import (
     CHONDRITE_MCDONOUGH1995, CHONDRITE_BOYNTON1984, REE_ORDER
 )
@@ -106,6 +107,7 @@ def eu_anomaly(df: pd.DataFrame, group_col: str = None,
         x = np.arange(len(df))
         xlabel = "Sample index"
 
+    mark_reference(ax)
     if group_col and group_col in df.columns:
         for cat, grp in df.groupby(group_col):
             i = grp.index
