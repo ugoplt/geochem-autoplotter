@@ -1,0 +1,217 @@
+"""Le site (web/) : ce que la page demande à Python, sans le navigateur."""
+import io
+import json
+import re
+import sys
+import zipfile
+from pathlib import Path
+from unittest.mock import patch
+
+import matplotlib.pyplot as plt
+import pytest
+
+import geochem
+from geochem.catalog import DIAGRAMS, FILL_LABELS, SHAPE_LABELS
+from geochem.markers import FILLS, SHAPES
+from stress_test import _load, gen_datasets
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "web"))
+from studio import Studio, clean_settings, symbols            # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+@pytest.fixture
+def rocks():
+    return Studio.example("roches")
+
+
+@pytest.fixture(scope="module")
+def zircons():
+    return Studio.example("zircons")
+
+
+def table(text, name="t.csv"):
+    return Studio.read(name, text.encode())
+
+
+def drawn(studio, name, **settings):
+    """The customized figure, instead of its file."""
+    kept = []
+    with patch("studio.plt.close", kept.append):
+        studio.draw(name, {**studio.settings, **settings}, "png", 50)
+    return kept[0]
+
+
+# ── Ouverture d'un tableau ────────────────────────────────────────────────────
+
+def test_every_shape_and_fill_has_a_french_name():
+    assert set(SHAPE_LABELS.values()) == set(SHAPES) and set(FILL_LABELS.values()) == set(FILLS)
+
+
+def test_the_page_gets_plain_json(rocks, zircons):
+    for studio in (rocks, zircons):
+        assert json.loads(json.dumps(studio.describe())) == studio.describe()
+
+
+def test_the_example_opens_on_a_figure_it_can_draw(rocks, zircons):
+    assert rocks.describe()["first"] == "TAS" and rocks.settings["group"] == "Rock_type"
+    assert "oxydation" in zircons.describe()["first"] and zircons.settings["group"] == "Période"
+
+
+def test_the_reading_is_reported():
+    d = table("Analyte Symbol,SiO2,Na2O,K2O,Truc\nDetection Limit,0.01,0.01,0.01,\n"
+              "R1,55.1,3.2,<0.01,a\nR2,61.3,3.5,2.1,b\n").describe()
+    assert d["rows"] == 2 and any("Detection Limit" in n for n in d["notes"])
+    assert {"raw": "Truc", "name": None, "unit": ""} in d["columns"]
+
+
+@pytest.mark.parametrize("name, text", [("t.csv", "nom,lieu\nx,y\n"), ("t.xlsx", "pas un classeur"), ("t.csv", "")])
+def test_an_unreadable_file_is_explained(name, text):
+    with pytest.raises(ValueError, match="^(Aucune colonne|Impossible)"):
+        table(text, name)
+
+
+# ── Liste des diagrammes ──────────────────────────────────────────────────────
+
+def test_the_list_says_what_is_missing(zircons):
+    missing = {d["name"]: d["why"] for d in zircons.describe()["diagrams"] if d["why"]}
+    assert missing["TAS"] == "Il manque SiO2, Na2O, K2O"
+    assert missing["Sr/Y vs Y"] == "Il manque Sr"
+    assert missing["Th/Yb vs Nb/Yb (Pearce)"] == "Réservé aux roches totales"
+    assert missing["AFM"] == "Il manque Na2O, K2O, MgO, fer total"
+    assert not [w for w in missing.values() if "required" in w.lower()]
+
+
+@pytest.mark.parametrize("name, payload, options", gen_datasets(), ids=lambda v: v if isinstance(v, str) else "")
+def test_the_list_agrees_with_the_drawing(name, payload, options):
+    """The list is made without drawing: it must not promise a figure that fails, nor hide one."""
+    df = _load(payload, options)
+    studio = Studio(geochem.RecognizedDataset(df=df), df)
+    for diagram in DIAGRAMS:
+        try:
+            with patch("matplotlib.figure.Figure.savefig"):       # the slow part, tested elsewhere
+                studio.draw(diagram, studio.settings)
+            possible = True
+        except ValueError:
+            possible = False
+        assert (studio.why_not(diagram, studio.settings) is None) == possible, diagram
+
+
+# ── Réglages ──────────────────────────────────────────────────────────────────
+
+def test_group_settings_reach_the_figure(rocks):
+    fig = drawn(rocks, "TAS", groups={"Basalt": {"color": "#123456", "alpha": 0.5}}, fill="ring")
+    basalt = next(c for c in fig.axes[0].collections if c.get_label() == "Basalt")
+    assert plt.matplotlib.colors.to_hex(basalt.get_facecolor()[0]) == "#123456"
+
+
+def test_default_colors_are_announced(rocks):
+    groups = {g["name"]: g for g in rocks.describe()["groups"]}
+    assert list(groups) == sorted(groups)
+    assert groups["Andesite"]["color"] == "#000000" and groups["Basalt"]["shape"] == "s"
+
+
+def test_palette_changes_the_default_colors(rocks):
+    groups = rocks.groups({**rocks.settings, "palette": "Tol bright"})
+    assert groups[0]["color"] == "#4477AA"
+
+
+def test_a_title_belongs_to_one_diagram(rocks):
+    titles = {"titles": {"TAS": "Mon titre"}}
+    assert drawn(rocks, "TAS", **titles).axes[0].get_title() == "Mon titre"
+    assert drawn(rocks, "AFM", **titles).axes[0].get_title() != "Mon titre"
+
+
+def test_names_on_the_points(rocks):
+    texts = lambda **s: [t.get_text() for t in drawn(rocks, "TAS", **s).axes[0].texts]
+    assert "GE-01" not in texts()
+    assert {"GE-01", "GE-08"} <= set(texts(names=True))
+    some = texts(names=True, named=["GE-03"])
+    assert "GE-03" in some and "GE-01" not in some
+
+
+def test_a_crowd_is_not_named_all_at_once(zircons):
+    name = zircons.describe()["first"]
+    few, all_ = (len(drawn(zircons, name, names=on).axes[0].texts) for on in (False, True))
+    assert few == all_
+
+
+def test_elements_and_axes_of_the_statistics(rocks):
+    fig = drawn(rocks, "Boîtes à moustaches", elements=["Sr", "Y"])
+    assert sum(ax.get_visible() and bool(ax.get_title()) for ax in fig.axes) == 2
+    ax = drawn(rocks, "Densité de points (2D)", density_x="Zr", density_y="Nb").axes[0]
+    assert "Zr" in ax.get_xlabel() and "Nb" in ax.get_ylabel()
+
+
+def test_cleaning_changes_the_list():
+    text = "Sample,SiO2,Na2O,K2O\nA,55,-3,2\nB,60,3,2\nC,61,3,2\n"
+    studio = table(text)
+    cleaning = {**studio.settings, "impossible": True}
+    assert studio.describe(cleaning)["cleaning"]["cells"] == 1
+    assert studio.describe()["cleaning"] is None
+
+
+def test_odd_values_are_named_in_french():
+    text = "Sample,SiO2,Na2O,K2O,MgO\nA,55,-3,2,1\nB,60,3,2,1\nC,61,3,2,1\n"
+    studio = table(text)
+    cleaning = {**studio.settings, "impossible": True, "totals": True}
+    flags = studio.describe(cleaning)["cleaning"]["flags"]
+    assert ["A", "Na2O", "-3.0", "valeur impossible"] in flags
+    assert ["B", "Total", "66.0", "total des oxydes hors de 95 à 105 %"] in flags
+
+
+def test_a_file_that_is_not_a_workbook_is_said_in_french():
+    with pytest.raises(ValueError, match="n'est pas un vrai classeur Excel"):
+        table("pas un classeur", "t.xlsx")
+
+
+def test_a_damaged_settings_file_keeps_what_is_valid(rocks):
+    kept = clean_settings({"size": 90, "alpha": "beaucoup", "fill": "rayé", "palette": [], "inconnu": 1,
+                           "groups": {"Basalt": {"color": "rouge", "shape": "s"}, "Dacite": 3},
+                           "group": "absent", "titles": {"TAS": 4}, "elements": ["Sr", "Xx"]}, rocks.settings, rocks.df)
+    assert kept == {**rocks.settings, "size": 90, "groups": {"Basalt": {"shape": "s"}}, "elements": ["Sr"]}
+    assert clean_settings(["pas", "un", "dict"], rocks.settings, rocks.df) == rocks.settings
+
+
+def test_the_figure_ignores_unusable_settings(rocks):
+    assert rocks.draw("TAS", {"size": "x"}, "png", 30).startswith(b"\x89PNG")
+
+
+# ── Fichiers ──────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("fmt, start", [("pdf", b"%PDF"), ("svg", b"<?xml"), ("eps", b"%!PS")])
+def test_file_formats(rocks, fmt, start):
+    assert rocks.draw("TAS", rocks.settings, fmt, 72).startswith(start)
+
+
+def test_all_figures_in_one_zip(rocks):
+    seen = []
+    data = rocks.archive({**rocks.settings, "formats": ["png"], "dpi": 72}, lambda i, n: seen.append((i, n)))
+    names = zipfile.ZipFile(io.BytesIO(data)).namelist()
+    assert len(names) == 30 == len(set(names)) and "Majeurs/TAS.png" in names
+    assert all(n.isascii() for n in names) and seen[-1] == (30, 30)
+
+
+def test_the_symbols_can_be_seen():
+    assert symbols().startswith(b"\x89PNG")
+
+
+def test_scipy_is_only_needed_by_the_dendrogram(rocks):
+    """The page loads scipy (the heaviest package) for this diagram alone."""
+    with patch.dict(sys.modules, {"scipy": None, "scipy.cluster.hierarchy": None}):
+        for name in DIAGRAMS:
+            if rocks.why_not(name, rocks.settings) is None and name != "Dendrogramme":
+                with patch("matplotlib.figure.Figure.savefig"):
+                    rocks.draw(name, rocks.settings)
+
+
+# ── Mise en ligne ─────────────────────────────────────────────────────────────
+
+def test_the_build_publishes_every_file_the_page_needs():
+    build = json.loads((ROOT / "vercel.json").read_text())["buildCommand"]
+    pages = "".join((ROOT / "web" / f).read_text(encoding="utf-8")
+                    for f in ("index.html", "site.css", "site.js", "worker.js"))
+    needed = set(re.findall(r"""["'(]([\w-]+\.(?:css|js|svg|woff2))["')]""", pages))
+    assert needed == {"site.css", "site.js", "worker.js", "apercu.svg", "archivo.woff2"}
+    assert all(f"web/{f} " in build and (ROOT / "web" / f).exists() for f in needed)

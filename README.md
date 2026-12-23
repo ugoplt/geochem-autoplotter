@@ -5,9 +5,10 @@
 Génère automatiquement des diagrammes géochimiques de qualité publication à partir
 de n'importe quel tableur (CSV ou Excel), quels que soient les noms de colonnes.
 
-**[Essayer en ligne](https://geochem-autoplotter.vercel.app)**, sans installation.
-Tout tourne dans le navigateur : le tableur reste sur ton ordinateur. Le premier
-chargement prend environ 30 secondes (67 Mo).
+**[Ouvrir le site](https://geochem-autoplotter.vercel.app)**, sans installation : dépose
+ton tableau, choisis un diagramme dans la liste, règle la figure, télécharge-la. Tout
+tourne dans le navigateur : le tableur reste sur ton ordinateur. Le premier chargement
+pèse 24 Mo, soit une dizaine de secondes avec une bonne connexion.
 
 ## Fonctionnalités
 
@@ -46,9 +47,10 @@ puis lance `pip install -r requirements.txt`.
 streamlit run app.py
 ```
 
+L'application locale offre les mêmes diagrammes et les mêmes réglages que le site.
 Upload d'un tableur → reconnaissance des colonnes → aperçu des diagrammes
-disponibles, par catégorie (Majeurs, REE, Spider, Traces, Isotopes, Fertilité,
-Stats). Contrôles de mise en forme dans la barre latérale (titre, police,
+disponibles, par catégorie (Majeurs, Terres rares, Multi-éléments, Traces, Isotopes,
+Fertilité, Statistiques). Contrôles de mise en forme dans la barre latérale (titre, police,
 axes, marqueurs, légende) appliqués en temps réel. Boutons de téléchargement
 PDF / PNG / SVG / EPS pour chaque figure, ou toutes les figures dans un ZIP. Deux
 exemples intégrés : roches totales, et zircons d'Alaska publiés par l'USGS.
@@ -363,12 +365,13 @@ geochem/
   style.py          style publication
   customize.py      couche de personnalisation fine
   markers.py        les 145 symboles (formes et remplissages)
+  catalog.py        liste des diagrammes et noms français des options
   cli.py            commande geochem-autoplotter
   diagrams/         tous les diagrammes
 tests/              tests automatiques et banc de robustesse
 examples/           données et scripts de démonstration
 app.py              application Streamlit
-web/                page de la démo en ligne (app.py dans le navigateur)
+web/                le site : la page, et studio.py qui tourne dans le navigateur (Pyodide)
 main.py             ligne de commande, sans installation
 pyproject.toml      paquet installable avec pip
 ```
