@@ -35,6 +35,20 @@ LU2016 = {"Eu/Eu*": 0.3, "10000*(Eu/Eu*)/Y": 1, "(Ce/Nd)/Y": 0.01, "Dy/Yb": 0.3}
 _ZIRCON_MIN_HF = 1000
 
 
+def _is_zircon(df):
+    return "Hf" in df.columns and df["Hf"].median() >= _ZIRCON_MIN_HF
+
+
+def _require_whole_rock(df):
+    if _is_zircon(df):
+        raise ValueError("This is a whole-rock diagram, and these are zircon analyses")
+
+
+def _require_zircon(df):
+    if not _is_zircon(df):
+        raise ValueError(f"These are not zircon analyses (median Hf below {_ZIRCON_MIN_HF} ppm)")
+
+
 def _require(df, cols):
     missing = [c for c in cols if c not in df.columns]
     if missing:
@@ -70,6 +84,7 @@ def sr_y(df, group_col=None, threshold=_ADAKITE_SRY, show_threshold=True,
     Sr/Y — set your own threshold or show_threshold=False for minerals.
     """
     _require(df, ["Sr", "Y"])
+    _require_whole_rock(df)
     y_val = df["Y"]
     sry = df["Sr"] / df["Y"]
 
@@ -78,7 +93,7 @@ def sr_y(df, group_col=None, threshold=_ADAKITE_SRY, show_threshold=True,
         ax.axhspan(threshold, 1e4, color="#41ab5d", alpha=0.07)
         ax.axhline(threshold, color="#41ab5d", lw=1, ls="--")
         ax.text(0.97, threshold * 1.15,
-                f"Sr/Y ≥ {threshold:g} (type adakite, roche totale)",
+                f"Sr/Y ≥ {threshold:g} (adakite-like, whole rock)",
                 transform=ax.get_yaxis_transform(), ha="right", va="bottom",
                 fontsize=8, color="#2c7a3f", style="italic")
 
@@ -87,7 +102,7 @@ def sr_y(df, group_col=None, threshold=_ADAKITE_SRY, show_threshold=True,
     ax.set_ylim(*_log_limits(sry, *([threshold] if show_threshold else [])))
     ax.set_xlabel("Y (ppm)")
     ax.set_ylabel("Sr/Y")
-    ax.set_title("Sr/Y vs Y — fertilité")
+    ax.set_title("Sr/Y vs Y (fertility)")
     fig.tight_layout()
     return fig
 
@@ -102,6 +117,7 @@ def la_yb(df, group_col=None, threshold=_ADAKITE_LAYB_N, show_threshold=True,
     a whole-rock criterion (set your own for minerals).
     """
     _require(df, ["La", "Yb", "Y"])
+    _require_whole_rock(df)
     layb_n = (df["La"] / _CH["La"]) / (df["Yb"] / _CH["Yb"])
     y_val = df["Y"]
 
@@ -110,7 +126,7 @@ def la_yb(df, group_col=None, threshold=_ADAKITE_LAYB_N, show_threshold=True,
         ax.axhspan(threshold, 1e4, color="#41ab5d", alpha=0.07)
         ax.axhline(threshold, color="#41ab5d", lw=1, ls="--")
         ax.text(0.97, threshold * 1.15,
-                f"(La/Yb)$_N$ ≥ {threshold:.3g} (type adakite, roche totale)",
+                f"(La/Yb)$_N$ ≥ {threshold:.3g} (adakite-like, whole rock)",
                 transform=ax.get_yaxis_transform(), ha="right", va="bottom",
                 fontsize=8, color="#2c7a3f", style="italic")
 
@@ -119,7 +135,7 @@ def la_yb(df, group_col=None, threshold=_ADAKITE_LAYB_N, show_threshold=True,
     ax.set_ylim(*_log_limits(layb_n, *([threshold] if show_threshold else [])))
     ax.set_xlabel("Y (ppm)")
     ax.set_ylabel("(La/Yb)$_N$")
-    ax.set_title("(La/Yb)$_N$ vs Y — fertilité")
+    ax.set_title("(La/Yb)$_N$ vs Y (fertility)")
     fig.tight_layout()
     return fig
 
@@ -132,6 +148,7 @@ def fertility_crossplot(df, group_col=None, figsize=(7, 6)) -> plt.Figure:
     Adakite-like magmas plot in the upper-right quadrant (both ratios high).
     """
     _require(df, ["Sr", "Y", "La", "Yb"])
+    _require_whole_rock(df)
     sry = df["Sr"] / df["Y"]
     layb_n = (df["La"] / _CH["La"]) / (df["Yb"] / _CH["Yb"])
 
@@ -141,7 +158,7 @@ def fertility_crossplot(df, group_col=None, figsize=(7, 6)) -> plt.Figure:
     ax.axhspan(_ADAKITE_SRY, 1e4, color="#41ab5d", alpha=0.05)
     ax.axhline(_ADAKITE_SRY, color="0.5", lw=0.8, ls="--")
     ax.axvline(_ADAKITE_LAYB_N, color="0.5", lw=0.8, ls="--")
-    ax.text(0.97, 0.97, "type adakite", transform=ax.transAxes, ha="right", va="top",
+    ax.text(0.97, 0.97, "adakite-like", transform=ax.transAxes, ha="right", va="top",
             fontsize=9, color="#2c7a3f", style="italic", fontweight="bold")
 
     _scatter_by_group(ax, df, layb_n, sry, group_col)
@@ -150,7 +167,7 @@ def fertility_crossplot(df, group_col=None, figsize=(7, 6)) -> plt.Figure:
     ax.set_ylim(*_log_limits(sry, _ADAKITE_SRY))
     ax.set_xlabel("(La/Yb)$_N$")
     ax.set_ylabel("Sr/Y")
-    ax.set_title("Sr/Y vs (La/Yb)$_N$ — fertilité")
+    ax.set_title("Sr/Y vs (La/Yb)$_N$ (fertility)")
     fig.tight_layout()
     return fig
 
@@ -165,8 +182,7 @@ def zircon_fertility(df, group_col=None, figsize=(11, 5)) -> plt.Figure:
     two others as moderately useful. A fertile magma is not a deposit.
     """
     _require(df, ["Hf", "Y", "Ce", "Nd", "Sm", "Eu", "Gd", "Dy", "Yb"])
-    if not df["Hf"].median() >= _ZIRCON_MIN_HF:
-        raise ValueError(f"These are not zircon analyses (median Hf below {_ZIRCON_MIN_HF} ppm)")
+    _require_zircon(df)
     eu = eu_ratio(df)
     panels = [
         (df["Ce"] / df["Nd"] / df["Y"], "(Ce/Nd)/Y", "(Ce/Nd)/Y",
@@ -184,14 +200,14 @@ def zircon_fertility(df, group_col=None, figsize=(11, 5)) -> plt.Figure:
         top = ax.get_ylim()[1]
         ax.add_patch(plt.Rectangle((left, y0), right - left, top - y0,
                                    color="#41ab5d", alpha=0.08, lw=0))
-        ax.text(*((0.03, 0.97) if x_key == "Dy/Yb" else (0.97, 0.97)), "magmas fertiles",
+        ax.text(*((0.03, 0.97) if x_key == "Dy/Yb" else (0.97, 0.97)), "fertile magmas",
                 transform=ax.transAxes, ha="left" if x_key == "Dy/Yb" else "right",
                 va="top", fontsize=9, color="#2c7a3f", style="italic")
         _scatter_by_group(ax, df, x, y, group_col)
         if ax.get_legend():
             ax.get_legend().remove()
         ax.set_xlabel(xlabel); ax.set_ylabel(ylabel)
-    fig.suptitle("Fertilité du zircon (Lu et al. 2016)")
+    fig.suptitle("Zircon fertility (Lu et al. 2016)")
     fig.tight_layout()
     shared_legend(fig)
     return fig

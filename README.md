@@ -33,8 +33,12 @@ chargement prend environ 30 secondes (67 Mo).
 ## Installation
 
 ```bash
-pip install -r requirements.txt
+pip install git+https://github.com/ugoplt/geochem-autoplotter
 ```
+
+Cette commande installe la bibliothèque (`import geochem`) et la commande
+`geochem-autoplotter`. Pour l'application Streamlit et les exemples, clone le dépôt
+puis lance `pip install -r requirements.txt`.
 
 ## Application interactive (aperçu en direct)
 
@@ -46,7 +50,8 @@ Upload d'un tableur → reconnaissance des colonnes → aperçu des diagrammes
 disponibles, par catégorie (Majeurs, REE, Spider, Traces, Isotopes, Fertilité,
 Stats). Contrôles de mise en forme dans la barre latérale (titre, police,
 axes, marqueurs, légende) appliqués en temps réel. Boutons de téléchargement
-PDF / PNG / SVG / EPS pour chaque figure.
+PDF / PNG / SVG / EPS pour chaque figure, ou toutes les figures dans un ZIP. Deux
+exemples intégrés : roches totales, et zircons d'Alaska publiés par l'USGS.
 
 ## Utilisation rapide (ligne de commande)
 
@@ -91,7 +96,7 @@ fig = geochem.diagrams.tas(df, group_col="Pluton")
 | **Spider** | `spider_pm` (manteau primitif), `spider_morb` (N-MORB) |
 | **Traces** | `nb_y_zr_y`, `zr_ti`, `th_yb_nb_yb`, `la_yb_nb_yb`, `cr_ni`, `zr_nb` |
 | **Isotopes** | `sr_nd`, `pb_pb` |
-| **Fertilité** | `sr_y`, `la_yb`, `fertility_crossplot` (roche totale), `zircon_fertility` |
+| **Fertilité** | `sr_y`, `la_yb`, `fertility_crossplot` (roche totale), `zircon_fertility`, `zircon_redox` (zircon) |
 | **Stats** | `boxplot`, `violin`, `histogram`, `density_scatter`, `correlation_heatmap`, `scatter_matrix`, `pca_biplot`, `dendrogram` |
 
 Les figures **Fertilité** (Sr/Y vs Y, (La/Yb)N vs Y, et leur cross-plot) servent
@@ -124,7 +129,8 @@ variables) et **dendrogramme** (classification hiérarchique de Ward).
 | Sr-Nd | CHUR : Jacobsen & Wasserburg (1980) ; Terre globale : DePaolo & Wasserburg (1976) |
 | Pb-Pb | NHRL : Hart (1984) |
 | Fertilité | Richards & Kerrich (2007), seuils roche totale |
-| Zircon | Lu et al. (2016) : Eu/Eu* > 0,3 ; 10⁴(Eu/Eu*)/Y > 1 ; (Ce/Nd)/Y > 0,01 ; Dy/Yb < 0,3 |
+| Oxydation et température du zircon | Loucks et al. (2020), étalonné de FMQ-4,9 à FMQ+2,9 ; Ferry & Watson (2007) |
+| Fertilité du zircon | Lu et al. (2016) : Eu/Eu* > 0,3 ; 10⁴(Eu/Eu*)/Y > 1 ; (Ce/Nd)/Y > 0,01 ; Dy/Yb < 0,3 |
 | Normalisation | McDonough & Sun (1995), Boynton (1984), Sun & McDonough (1989) |
 
 Les pôles mantelliques (DMM, EM1, EM2, HIMU) ne sont pas tracés, faute d'une
@@ -153,6 +159,20 @@ auteurs le sont aussi ici.
 
 Ces critères décrivent le magma. Ils ne prouvent pas la présence d'un gisement, et les
 groupes les plus petits reposent sur 2 à 6 échantillons.
+
+![Oxydation et température des mêmes zircons](docs/zircon_redox.png)
+
+Le même script trace l'oxydation du magma en fonction de la température. Les
+intrusions de 116-133 Ma ressortent comme les plus oxydées (médiane FMQ+2,4), celles
+de 55-57 Ma comme les plus réduites (FMQ-0,8).
+
+- **Température** : le calcul redonne les 1021 valeurs publiées par l'USGS, à moins de
+  2 °C près (aTiO₂ = 0,7, aSiO₂ = 1).
+- **Oxydation** : à lire par population, pas grain par grain. L'erreur type est de
+  0,6 unité log, et des mesures directes de la valence de l'uranium
+  ([Houchin, thèse Caltech](https://thesis.caltech.edu/18771/)) trouvent cette méthode
+  moins juste et moins précise sur certains zircons. Les bandes grises sont hors du
+  domaine d'étalonnage.
 
 ## Personnalisation
 
@@ -291,7 +311,7 @@ python -m pytest                 # lecture des colonnes, unités, limites, appli
 python tests/stress_test.py      # banc de robustesse, quelques minutes
 ```
 
-Le banc passe **45 tableurs × 32 diagrammes = 1440 exécutions** (en-têtes sales,
+Le banc passe **45 tableurs × 33 diagrammes = 1485 exécutions** (en-têtes sales,
 données trouées, limites de détection, zéros/négatifs, échantillon unique, Excel
 multi-feuilles, préambule, décimale européenne, unités dans les cellules, tableau
 transposé, fichier de 5000 lignes…). Chaque figure est exportée en PDF et en PNG, et
@@ -301,10 +321,10 @@ compté à part (`skip`), ni réussi ni en échec.
 ## Citer
 
 > Pillault, U. (2026). geochem-autoplotter: automatic geochemical diagrams from any
-> spreadsheet (v1.0.0). Zenodo. https://doi.org/10.5281/zenodo.25570552
+> spreadsheet (v1.1.0). Zenodo. https://doi.org/10.5281/zenodo.25570552
 
-Ce DOI mène toujours à la dernière version. Pour citer exactement la version 1.0.0 :
-https://doi.org/10.5281/zenodo.25570553. Formats APA et BibTeX : bouton « Cite this
+Ce DOI mène toujours à la dernière version ; chaque version a aussi le sien sur la page
+Zenodo. Formats APA et BibTeX : bouton « Cite this
 repository » sur GitHub.
 
 ## Structure
@@ -317,10 +337,12 @@ geochem/
   recognizer.py     chargement tableur + classement des colonnes
   style.py          style publication
   customize.py      couche de personnalisation fine
+  cli.py            commande geochem-autoplotter
   diagrams/         tous les diagrammes
 tests/              tests automatiques et banc de robustesse
 examples/           données et scripts de démonstration
 app.py              application Streamlit
 web/                page de la démo en ligne (app.py dans le navigateur)
-main.py             CLI
+main.py             ligne de commande, sans installation
+pyproject.toml      paquet installable avec pip
 ```

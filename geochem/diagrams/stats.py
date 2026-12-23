@@ -98,7 +98,7 @@ def boxplot(df, group_col=None, elements=None, log="auto", figsize=None) -> plt.
         ax.set_title(col + ("  (log)" if use_log else ""), fontsize=9)
     for j in range(n, len(axes)):
         axes[j].set_visible(False)
-    fig.suptitle("Box plots" + (f" par {group_col}" if groups else ""), y=1.01)
+    fig.suptitle("Box plots" + (f" by {group_col}" if groups else ""), y=1.01)
     fig.tight_layout()
     return fig
 
@@ -198,7 +198,7 @@ def violin(df, group_col=None, elements=None, show_points=True,
 
     for j in range(n, len(axes)):
         axes[j].set_visible(False)
-    fig.suptitle("Violin plots" + (f" par {group_col}" if groups else ""), y=1.01)
+    fig.suptitle("Violin plots" + (f" by {group_col}" if groups else ""), y=1.01)
     fig.tight_layout()
     return fig
 
@@ -256,7 +256,7 @@ def histogram(df, group_col=None, elements=None, bins=15, log="auto",
         ax.set_title(col + ("  (log)" if use_log else ""), fontsize=9)
     for j in range(n, len(axes)):
         axes[j].set_visible(False)
-    fig.suptitle("Histogrammes" + (f" par {group_col}" if groups else ""), y=1.01)
+    fig.suptitle("Histograms" + (f" by {group_col}" if groups else ""), y=1.01)
     fig.tight_layout()
     return fig
 
@@ -297,10 +297,10 @@ def density_scatter(df, group_col=None, x=None, y=None,
     fig, ax = plt.subplots(figsize=figsize)
     hb = ax.hexbin(data[x].values, data[y].values,
                    gridsize=gridsize, cmap="viridis", mincnt=1, linewidths=0.2)
-    fig.colorbar(hb, ax=ax, label="Nombre d'analyses")
+    fig.colorbar(hb, ax=ax, label="Number of analyses")
     ax.set_xlabel(x)
     ax.set_ylabel(y)
-    ax.set_title(f"Densité de points — {y} vs {x}  (n={len(data)})")
+    ax.set_title(f"Point density: {y} vs {x}  (n={len(data)})")
     fig.tight_layout()
     return fig
 
@@ -328,7 +328,7 @@ def correlation_heatmap(df, group_col=None, method="pearson", figsize=None) -> p
                 ax.text(j, i, f"{v:.2f}", ha="center", va="center",
                         fontsize=5.5, color="white" if abs(v) > 0.6 else "0.2")
     fig.colorbar(im, ax=ax, fraction=0.046, pad=0.04, label=f"{method.capitalize()} r")
-    ax.set_title(f"Matrice de corrélation ({method})")
+    ax.set_title(f"Correlation matrix ({method})")
     fig.tight_layout()
     return fig
 
@@ -370,7 +370,7 @@ def scatter_matrix(df, group_col=None, elements=None, max_n=5, figsize=None) -> 
             else:
                 ax.set_yticklabels([])
             ax.tick_params(labelsize=6)
-    fig.suptitle("Matrice de nuages de points", y=1.005)
+    fig.suptitle("Scatter matrix", y=1.005)
     fig.tight_layout()
     return fig
 
@@ -423,7 +423,7 @@ def pca_biplot(df, group_col=None, figsize=(8, 7)) -> plt.Figure:
     ax.axvline(0, color="gray", lw=0.5, ls="--")
     ax.set_xlabel(f"PC1 ({var[0]:.1f} %)")
     ax.set_ylabel(f"PC2 ({var[1]:.1f} %)")
-    ax.set_title(f"ACP — biplot (n = {len(sub)}/{len(df)})")
+    ax.set_title(f"PCA biplot (n = {len(sub)}/{len(df)})")
     fig.tight_layout()
     return fig
 
@@ -462,6 +462,6 @@ def dendrogram(df, group_col=None, figsize=(10, 5)) -> plt.Figure:
     merged = {"truncate_mode": "lastp", "p": _MAX_LEAVES} if len(sub) > _MAX_LEAVES else {}
     scipy_dendro(Z, labels=labels, ax=ax, leaf_rotation=90, leaf_font_size=7, **merged)
     ax.set_ylabel("Distance (Ward)")
-    ax.set_title(f"Dendrogramme — classification hiérarchique (n = {len(sub)}/{len(df)})")
+    ax.set_title(f"Hierarchical clustering (n = {len(sub)}/{len(df)})")
     fig.tight_layout()
     return fig

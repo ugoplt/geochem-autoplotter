@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 import geochem
-from geochem.diagrams import ree_pattern, zircon_fertility
+from geochem.diagrams import ree_pattern, zircon_fertility, zircon_redox
 from geochem.diagrams.fertility import LU2016
 from geochem.diagrams.ree import eu_ratio
 
@@ -26,9 +26,13 @@ PERIODS = {"A. 55-57 Ma": (50, 60), "B. 66-74 Ma": (60, 80), "C. 95-112 Ma": (90
            "D. 116-133 Ma": (115, 140), "E. 181-199 Ma": (175, 205)}
 
 
-def load_zircons() -> pd.DataFrame:
-    """Un grain par ligne, avec la période de son échantillon."""
-    grains = geochem.load(DATA / "geochronology_SHRIMP-RG_yukonTananaUpland_kreiner.csv")
+def load_grains() -> geochem.RecognizedDataset:
+    return geochem.load(DATA / "geochronology_SHRIMP-RG_yukonTananaUpland_kreiner.csv")
+
+
+def load_zircons(grains=None) -> pd.DataFrame:
+    """Un grain par ligne, avec l'âge et la période de son échantillon."""
+    grains = grains or load_grains()
     df = grains.canonical_df(keep=["Excluded_median"])
     df = df[df["Excluded_median"].isna()].drop(columns="Excluded_median")
 
@@ -36,6 +40,7 @@ def load_zircons() -> pd.DataFrame:
     ages = samples.canonical_df()
     # "18ADk013" dans une table, "18ADK013" dans l'autre
     age = df["Sample"].str.upper().map(ages.set_index(ages["Sample"].str.upper())["Age"])
+    df["Age"] = age
     df["Période"] = None
     for name, (low, high) in PERIODS.items():
         df.loc[age.between(low, high), "Période"] = name
@@ -62,6 +67,7 @@ if __name__ == "__main__":
     print(share_of_fertile_grains(zircons).to_string())
     out = ROOT / "examples" / "figures"
     out.mkdir(exist_ok=True)
-    for name, diagram in [("zircon_fertility", zircon_fertility), ("zircon_ree", ree_pattern)]:
+    for name, diagram in [("zircon_fertility", zircon_fertility),
+                          ("zircon_redox", zircon_redox), ("zircon_ree", ree_pattern)]:
         geochem.save_figure(diagram(zircons, group_col="Période"), str(out / name),
                             formats=("png", "pdf"))
