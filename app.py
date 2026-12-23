@@ -9,7 +9,6 @@ import json
 import re
 import sys
 import threading
-import unicodedata
 import zipfile
 from functools import partial
 from pathlib import Path
@@ -21,16 +20,12 @@ import matplotlib.pyplot as plt
 import streamlit as st
 
 import geochem
-from geochem import recognizer
+from geochem.catalog import (
+    CROWDED, DIAGRAMS, EXPORT_FORMATS, FAMILIES, FILL_LABELS, MAX_GROUPS, MAX_NAMES,
+    OUTLINES, PALETTE_LABELS, SHAPE_LABELS, file_name,
+)
 from geochem.diagrams import (
-    harker, tas, afm, k2o_sio2, anorthite_alkali, shand,
-    ree_pattern, la_yb_yb, eu_anomaly,
-    spider_pm, spider_morb,
-    nb_y_zr_y, zr_ti, th_yb_nb_yb, la_yb_nb_yb, cr_ni, zr_nb,
-    sr_nd, pb_pb,
-    sr_y, la_yb, fertility_crossplot, zircon_fertility, zircon_redox,
-    boxplot, violin, histogram, correlation_heatmap,
-    scatter_matrix, pca_biplot, dendrogram, density_scatter,
+    boxplot, density_scatter, histogram, pca_biplot, scatter_matrix, violin,
 )
 from geochem.customize import customize, PlotConfig
 from geochem.diagrams.stats import _chemistry_cols, group_colors
@@ -39,86 +34,10 @@ from geochem.style import PALETTES, palette_colors
 from examples import zircon_alaska
 
 
-# ── Diagram registry ────────────────────────────────────────────────────────────
-# name → (function, category, extra kwargs)
-DIAGRAMS = {
-    "Harker (oxydes vs SiO₂)":        (harker, "Majeurs", {}),
-    "TAS":                            (tas, "Majeurs", {}),
-    "AFM":                            (afm, "Majeurs", {}),
-    "K₂O vs SiO₂":                    (k2o_sio2, "Majeurs", {}),
-    "Indice de Shand":                (shand, "Majeurs", {}),
-    "MALI (Frost 2001)":              (anorthite_alkali, "Majeurs", {}),
-    "REE — chondrite (McDonough)":    (ree_pattern, "REE", {"normalization": "mcdonough1995"}),
-    "REE — chondrite (Boynton)":      (ree_pattern, "REE", {"normalization": "boynton1984"}),
-    "(La/Yb)N vs YbN":                (la_yb_yb, "REE", {}),
-    "Anomalie Eu":                    (eu_anomaly, "REE", {}),
-    "Spider — Manteau primitif":      (spider_pm, "Spider", {}),
-    "Spider — N-MORB":                (spider_morb, "Spider", {}),
-    "Nb/Y vs Zr/Y":                   (nb_y_zr_y, "Traces", {}),
-    "Zr/TiO₂ vs Nb/Y":                (zr_ti, "Traces", {}),
-    "Th/Yb vs Nb/Yb (Pearce)":        (th_yb_nb_yb, "Traces", {}),
-    "La/Yb vs Nb/Yb":                 (la_yb_nb_yb, "Traces", {}),
-    "Cr vs Ni":                       (cr_ni, "Traces", {}),
-    "Zr vs Nb":                       (zr_nb, "Traces", {}),
-    "Sr–Nd isotopes":                 (sr_nd, "Isotopes", {}),
-    "Pb–Pb isotopes":                 (pb_pb, "Isotopes", {}),
-    "Sr/Y vs Y":                      (sr_y, "Fertilité", {}),
-    "(La/Yb)N vs Y":                  (la_yb, "Fertilité", {}),
-    "Sr/Y vs (La/Yb)N":               (fertility_crossplot, "Fertilité", {}),
-    "Zircon : fertilité (Lu et al. 2016)": (zircon_fertility, "Fertilité", {}),
-    "Zircon : oxydation et température":   (zircon_redox, "Fertilité", {}),
-    "Box plots":                      (boxplot, "Stats", {}),
-    "Violons":                        (violin, "Stats", {}),
-    "Histogrammes":                   (histogram, "Stats", {}),
-    "Matrice de corrélation":         (correlation_heatmap, "Stats", {}),
-    "Matrice de nuages":              (scatter_matrix, "Stats", {}),
-    "ACP (PCA) biplot":               (pca_biplot, "Stats", {}),
-    "Dendrogramme":                   (dendrogram, "Stats", {}),
-    "Densité de points (2D)":         (density_scatter, "Stats", {}),
-}
-
-CATEGORIES = ["Majeurs", "REE", "Spider", "Traces", "Isotopes", "Fertilité", "Stats"]
-
-# Friendly marker name → matplotlib code
-# In dealing order: the first ones are the easiest to tell apart
-SHAPE_LABELS = {
-    "● Cercle": "o", "■ Carré": "s", "▲ Triangle": "^", "◆ Losange": "D",
-    "▼ Triangle bas": "v", "★ Étoile": "*", "✚ Plus épais": "P", "✖ Croix épaisse": "X",
-    "⬟ Pentagone": "p", "⬢ Hexagone": "h", "◀ Triangle gauche": "<", "▶ Triangle droit": ">",
-    "♦ Losange fin": "d", "⬣ Hexagone couché": "H", "⯃ Octogone": "8",
-    "✦ Étoile à 4 branches": "star4", "✶ Étoile à 6 branches": "star6",
-    "✷ Étoile à 8 branches": "star8", "◓ Dôme": "dome", "◒ Coupe": "bowl",
-    "× Croix": "x", "+ Plus": "+", "✳ Astérisque": "asterisk",
-    "Y Trépied bas": "1", "⅄ Trépied haut": "2",
-}
-FILL_LABELS = {
-    "● Plein": "full", "○ Vide": "open", "◎ Anneau": "ring", "⊙ Point au centre": "dot",
-    "◐ Demi-plein": "half", "◍ Pastel": "light", "◯ Fond blanc": "white",
-}
 SHAPE_NAMES, FILL_NAMES = list(SHAPE_LABELS), list(FILL_LABELS)
 VARIED = "Au choix par groupe"
-OUTLINES = {"Noir": "black", "Blanc": "white", "Gris": "#666666", "Couleur du groupe": None}
-
-# Beyond this many values a column is not offered for grouping (unreadable legend)
-MAX_GROUPS = 30
-
-# Beyond this many points, only chosen samples are named
-MAX_NAMES = 60
-
 CLR = "Log-ratios centrés (clr)"
 
-EXPORT_FORMATS = ["pdf", "png", "svg", "eps"]
-
-# Beyond this many rows the points start smaller and see-through
-CROWDED = 300
-
-PALETTE_LABELS = {
-    "Okabe-Ito": "Okabe-Ito (daltoniens)", "Tol bright": "Tol vif (daltoniens)",
-    "Tol vibrant": "Tol contrasté (daltoniens)", "Tol muted": "Tol doux (daltoniens)",
-    "cividis": "Dégradé cividis (daltoniens)", "viridis": "Dégradé viridis",
-    "plasma": "Dégradé plasma", "coolwarm": "Dégradé bleu-rouge", "tab10": "Tableau 10",
-    "Set1": "Set1", "Dark2": "Dark2", "Greys": "Niveaux de gris",
-}
 
 # Example → (column to color by, category to open)
 EXAMPLES = {"Roches totales": ("Rock_type", "Majeurs"),
@@ -126,10 +45,6 @@ EXAMPLES = {"Roches totales": ("Rock_type", "Majeurs"),
 
 
 # ── Page config ─────────────────────────────────────────────────────────────────
-# A file is written when its button is clicked, except in the browser demo (web/),
-# which has no server to ask it from: there every file is written with the page.
-IN_BROWSER = sys.platform == "emscripten"
-
 st.set_page_config(page_title="Geochem Autoplotter", page_icon="🌋", layout="wide")
 st.title("🌋 Geochem Autoplotter")
 st.caption("Tableur → diagrammes géochimiques de qualité publication, en direct.")
@@ -435,7 +350,7 @@ with st.sidebar:
         legend_size = kept_slider("Taille de la légende", "legend_size", 9, 6, 16)
     with st.expander("Export"):
         export_formats = kept(st.multiselect, "Formats de téléchargement", "formats",
-                              ["pdf"] if IN_BROWSER else ["pdf", "png"], EXPORT_FORMATS,
+                              ["pdf", "png"], EXPORT_FORMATS,
                               valid=lambda v: set(v) <= set(EXPORT_FORMATS))
         export_dpi = kept_slider("Résolution (DPI, pour PNG)", "dpi", 300, 72, 600)
     with st.expander("Enregistrer mes réglages"):
@@ -505,12 +420,6 @@ def render(name, df, group_col, run_kw, cfg, base_font, fmt, dpi) -> bytes:
     return buf.getvalue()
 
 
-def file_name(name) -> str:
-    """Plain ASCII: with a "₂" in it, the browser saves the file as "download"."""
-    ascii_name = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
-    return re.sub(r"\W+", "_", ascii_name).strip("_")
-
-
 def density_axes(name) -> dict:
     """Let the user choose the X and Y axes of the density plot."""
     num_cols = [c for c in df.columns if c not in ("Sample", "Rock_type")
@@ -529,7 +438,7 @@ if show_symbols:
 
 st.header("Diagrammes")
 # Only the open category is drawn.
-category = st.radio("Catégorie", CATEGORIES, index=CATEGORIES.index(default_category),
+category = st.radio("Catégorie", FAMILIES, index=FAMILIES.index(default_category),
                     horizontal=True, label_visibility="collapsed")
 cfg = build_config()
 
@@ -581,10 +490,9 @@ for name in [n for n, (_, cat, _) in DIAGRAMS.items() if cat == category]:
 
         safe = file_name(name)
         for col, fmt in zip(st.columns(max(len(export_formats), 1)), export_formats):
-            make_file = partial(render, *args, fmt, export_dpi)
             col.download_button(
                 f"⬇ {fmt.upper()}",
-                make_file() if IN_BROWSER else make_file,
+                partial(render, *args, fmt, export_dpi),       # written when clicked
                 file_name=f"{safe}.{fmt}",
                 mime={"pdf": "application/pdf", "svg": "image/svg+xml",
                       "eps": "application/postscript"}.get(fmt, f"image/{fmt}"),

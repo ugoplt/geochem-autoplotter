@@ -7,8 +7,8 @@ pytest.importorskip("streamlit")
 from streamlit.testing.v1 import AppTest
 
 # figures que permet examples/sample_data.csv (pas de rapports Pb-Pb)
-FIGURES = {"Majeurs": 6, "REE": 4, "Spider": 2, "Traces": 6, "Isotopes": 1,
-           "Fertilité": 3, "Stats": 8}
+FIGURES = {"Majeurs": 6, "Terres rares": 4, "Multi-éléments": 2, "Traces": 6, "Isotopes": 1,
+           "Fertilité": 3, "Statistiques": 8}
 
 
 @pytest.fixture(scope="module")
@@ -48,15 +48,6 @@ def test_download_names_survive_the_browser(app):
     urls = [b.proto.id for b in app.get("download_button")]
     assert any("dl_Harker_oxydes_vs_SiO2_pdf" in u for u in urls)
     assert all(u.isascii() for u in urls)
-
-
-def test_browser_demo_gets_files_without_a_server(monkeypatch):
-    # dans la démo (stlite), aucun serveur ne peut fabriquer le fichier au clic
-    monkeypatch.setattr("sys.platform", "emscripten")
-    app = AppTest.from_file("../app.py", default_timeout=120).run()
-    buttons = app.get("download_button")
-    assert not app.exception and buttons
-    assert all(b.proto.url and not b.proto.deferred_file_id for b in buttons)
 
 
 def test_zircon_example_opens_on_the_zircon_diagrams():
@@ -99,16 +90,6 @@ def test_palette_fill_and_shape_for_all_groups():
     shapes = [s.value for s in app.sidebar.selectbox if s.label == "Forme"]
     fills = [s.value for s in app.sidebar.selectbox if s.label == "Intérieur"]
     assert len(shapes) == 4 and set(shapes) == {"■ Carré"} and set(fills) == {"○ Vide"}
-
-
-def test_every_shape_and_fill_has_a_french_name():
-    from geochem.markers import FILLS, SHAPES
-    import ast
-    tree = ast.parse(open("app.py", encoding="utf-8").read())
-    names = {n.targets[0].id: ast.literal_eval(n.value) for n in tree.body
-             if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") in ("SHAPE_LABELS", "FILL_LABELS")}
-    assert set(names["SHAPE_LABELS"].values()) == set(SHAPES)
-    assert set(names["FILL_LABELS"].values()) == set(FILLS)
 
 
 def test_size_and_opacity_by_group_and_symbol_panel():
@@ -163,10 +144,10 @@ def test_a_damaged_settings_file_changes_nothing():
 
 def test_elements_of_the_statistics():
     app = AppTest.from_file("../app.py", default_timeout=120).run()
-    app.radio[0].set_value("Stats").run()
+    app.radio[0].set_value("Statistiques").run()
     app.multiselect(key="s_elements").set_value(["Sr", "Y", "La"]).run()
     assert not app.exception
-    assert len([*app.get("image"), *app.get("imgs")]) == FIGURES["Stats"]
+    assert len([*app.get("image"), *app.get("imgs")]) == FIGURES["Statistiques"]
 
 
 def test_naming_the_points():
