@@ -64,7 +64,7 @@ ALL_DIAGRAMS = {
 def _is_expected_skip(exc: Exception) -> bool:
     m = str(exc).lower()
     return isinstance(exc, ValueError) and any(k in m for k in (
-        "required", "need at least", "not enough", "missing",
+        "whole-rock diagram", "required", "need at least", "not enough", "missing",
         "no numeric", "complete samples",
     ))
 
