@@ -9,6 +9,7 @@ import re
 import sys
 import threading
 import unicodedata
+from functools import partial
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -86,6 +87,10 @@ MAX_GROUPS = 30
 
 
 # ── Page config ─────────────────────────────────────────────────────────────────
+# A file is written when its button is clicked, except in the browser demo (web/),
+# which has no server to ask it from: there every file is written with the page.
+IN_BROWSER = sys.platform == "emscripten"
+
 st.set_page_config(page_title="Geochem Autoplotter", page_icon="🌋", layout="wide")
 st.title("🌋 Geochem Autoplotter")
 st.caption("Tableur → diagrammes géochimiques de qualité publication, en direct.")
@@ -267,7 +272,8 @@ with st.sidebar:
         legend_size = st.slider("Taille de la légende", 6, 16, 9)
     with st.expander("Export"):
         export_formats = st.multiselect("Formats de téléchargement",
-                                        ["pdf", "png", "svg", "eps"], default=["pdf", "png"])
+                                        ["pdf", "png", "svg", "eps"],
+                                        default=["pdf"] if IN_BROWSER else ["pdf", "png"])
         export_dpi = st.slider("Résolution (DPI, pour PNG)", 72, 600, 300)
 
 
@@ -342,7 +348,7 @@ def density_axes(name) -> dict:
 
 
 st.header("Diagrammes")
-# Only the open category is drawn; a file is written when its button is clicked.
+# Only the open category is drawn.
 category = st.radio("Catégorie", CATEGORIES, horizontal=True, label_visibility="collapsed")
 cfg = build_config()
 
@@ -361,9 +367,10 @@ for name in [n for n, (_, cat, _) in DIAGRAMS.items() if cat == category]:
 
         safe = file_name(name)
         for col, fmt in zip(st.columns(max(len(export_formats), 1)), export_formats):
+            make_file = partial(render, *args, fmt, export_dpi)
             col.download_button(
                 f"⬇ {fmt.upper()}",
-                lambda args=args, fmt=fmt: render(*args, fmt, export_dpi),
+                make_file() if IN_BROWSER else make_file,
                 file_name=f"{safe}.{fmt}",
                 mime={"pdf": "application/pdf", "svg": "image/svg+xml",
                       "eps": "application/postscript"}.get(fmt, f"image/{fmt}"),

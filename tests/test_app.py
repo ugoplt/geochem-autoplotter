@@ -42,3 +42,12 @@ def test_download_names_survive_the_browser(app):
     urls = [b.proto.id for b in app.get("download_button")]
     assert any("dl_Harker_oxydes_vs_SiO2_pdf" in u for u in urls)
     assert all(u.isascii() for u in urls)
+
+
+def test_browser_demo_gets_files_without_a_server(monkeypatch):
+    # dans la démo (stlite), aucun serveur ne peut fabriquer le fichier au clic
+    monkeypatch.setattr("sys.platform", "emscripten")
+    app = AppTest.from_file("../app.py", default_timeout=120).run()
+    buttons = app.get("download_button")
+    assert not app.exception and buttons
+    assert all(b.proto.url and not b.proto.deferred_file_id for b in buttons)
