@@ -2,6 +2,7 @@
 import io
 import json
 import re
+import subprocess
 import sys
 import zipfile
 from pathlib import Path
@@ -208,10 +209,24 @@ def test_scipy_is_only_needed_by_the_dendrogram(rocks):
 
 # ── Mise en ligne ─────────────────────────────────────────────────────────────
 
-def test_the_build_publishes_every_file_the_page_needs():
-    build = json.loads((ROOT / "vercel.json").read_text())["buildCommand"]
-    pages = "".join((ROOT / "web" / f).read_text(encoding="utf-8")
+@pytest.mark.skipif(sys.platform == "win32", reason="needs sh and tar")
+def test_the_build_publishes_every_file_the_page_needs(tmp_path):
+    command = json.loads((ROOT / "vercel.json").read_text())["buildCommand"]
+    assert command == "sh web/build.sh public"            # Vercel refuses more than 256 characters
+    subprocess.run(["sh", "web/build.sh", str(tmp_path)], cwd=ROOT, check=True)
+    pages = "".join((tmp_path / f).read_text(encoding="utf-8")
                     for f in ("index.html", "site.css", "site.js", "worker.js"))
-    needed = set(re.findall(r"""["'(]([\w-]+\.(?:css|js|svg|woff2))["')]""", pages))
-    assert needed == {"site.css", "site.js", "worker.js", "apercu.svg", "archivo.woff2"}
-    assert all(f"web/{f} " in build and (ROOT / "web" / f).exists() for f in needed)
+    needed = set(re.findall(r"""["'(]([\w-]+\.(?:css|js|svg|woff2|tar\.gz))["')]""", pages))
+    assert needed == {"site.css", "site.js", "worker.js", "apercu.svg", "archivo.woff2", "app.tar.gz"}
+    assert needed <= {f.name for f in tmp_path.iterdir()}
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs sh and tar")
+def test_the_published_python_runs_on_its_own(tmp_path):
+    subprocess.run(["sh", "web/build.sh", str(tmp_path)], cwd=ROOT, check=True)
+    subprocess.run(["tar", "xzf", "app.tar.gz"], cwd=tmp_path, check=True)
+    code = ("import sys; sys.path.insert(0, 'web'); import studio;"
+            "print([studio.Studio.example(e).describe()['first'] for e in ('roches', 'zircons')], studio.ROOT)")
+    run = subprocess.run([sys.executable, "-I", "-X", "utf8", "-c", code], cwd=tmp_path, capture_output=True,
+                         text=True, encoding="utf-8")
+    assert "TAS" in run.stdout and str(tmp_path) in run.stdout, run.stderr
