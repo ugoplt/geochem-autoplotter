@@ -32,6 +32,8 @@ def main():
     except (OSError, ValueError) as e:
         parser.error(str(e))
     print(dataset.summary())
+    for note in dataset.notes:
+        print(f"! {note}")
 
     if args.summary:
         return

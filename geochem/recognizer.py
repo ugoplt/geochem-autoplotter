@@ -5,13 +5,14 @@ from __future__ import annotations
 
 import io
 import re
+import unicodedata
 import numpy as np
 import pandas as pd
 from pathlib import Path
 from dataclasses import dataclass, field
 
 from .aliases import recognize_dataframe, ALIASES, recognize
-from .units import factor, parse_unit, split_unit
+from .units import clean_text, factor, parse_unit, split_unit
 
 # Which canonical names belong to which geochemical group
 MAJOR_OXIDES = {"SiO2","TiO2","Al2O3","Fe2O3","FeO","Fe2O3T","FeOT","MnO","MgO","CaO","Na2O","K2O","P2O5","Cr2O3","NiO","LOI","Total"}
@@ -33,6 +34,7 @@ class ColumnInfo:
 class RecognizedDataset:
     df: pd.DataFrame
     columns: list[ColumnInfo] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)   # what load() changed or left out
 
     @property
     def majors(self) -> list[str]:
@@ -270,6 +272,29 @@ def _score_columns(cols) -> int:
     return sum(1 for c in cols if recognize(str(c)) is not None)
 
 
+def _filled(row) -> list[str]:
+    return [str(c).strip() for c in row if pd.notna(c) and str(c).strip()]
+
+
+def _find_header(rows: list) -> tuple[int, int, int]:
+    """
+    (score, filled cells, -index) of the header row: the one with the most recognized
+    names. In a transposed table the names are in the first column instead, and the
+    header is the first row with several cells (a title has only one).
+    """
+    best = (0, 0, 0)
+    for i, row in enumerate(rows[:20]):
+        cells = _filled(row)
+        best = max(best, (_score_columns(cells), len(cells), -i))
+    if best[0] < 3:
+        firsts = [row[0] for row in rows[:200] if len(row) > 1 and _filled(row[:1])]
+        score = _score_columns(firsts)
+        if score >= 3:
+            i, row = next((i, r) for i, r in enumerate(rows) if len(_filled(r)) > 1)
+            best = max(best, (score, len(_filled(row)), -i))
+    return best
+
+
 def _read_csv_smart(path: Path) -> pd.DataFrame:
     """
     Robust CSV reader: auto-detects encoding, delimiter, and header row
@@ -277,9 +302,10 @@ def _read_csv_smart(path: Path) -> pd.DataFrame:
     """
     import csv as _csv
 
-    # decode (handle UTF-8 BOM, fall back to latin-1)
+    # UTF-16 is the "Unicode text" of Excel; any bytes are valid latin-1
     raw = Path(path).read_bytes()
-    for enc in ("utf-8-sig", "utf-8", "latin-1"):
+    utf16 = raw.startswith((b"\xff\xfe", b"\xfe\xff"))
+    for enc in ("utf-16",) if utf16 else ("utf-8-sig", "latin-1"):
         try:
             text = raw.decode(enc)
             break
@@ -288,36 +314,30 @@ def _read_csv_smart(path: Path) -> pd.DataFrame:
     else:
         text = raw.decode("utf-8", errors="replace")
 
-    # choose (delimiter, header-row index) that maximizes recognized headers.
-    # whitespace ("\s+") is handled specially via regex split.
-    best = None  # (score, ncols, -header_idx, delim, header_idx)
-    for delim in (",", ";", "\t", "|", "WS"):
-        try:
-            if delim == "WS":
-                import re as _re
-                rows = [_re.split(r"\s+", ln.strip()) for ln in text.splitlines()]
-            else:
+    # the delimiter whose header is best recognized; at equality, spaces come last
+    # because they also cut the names ("Mean Creek 3")
+    best = None  # (header, not spaces, delimiter)
+    for delim in (",", ";", "\t", "|", r"\s+"):
+        if delim == r"\s+":
+            rows = [re.split(delim, line.strip()) for line in text.splitlines()]
+        else:
+            try:
                 rows = list(_csv.reader(io.StringIO(text), delimiter=delim))
-        except Exception:
-            continue
-        for i, row in enumerate(rows[:20]):
-            if not any(cell.strip() for cell in row):
+            except _csv.Error:
                 continue
-            score = _score_columns(row)
-            ncols = sum(1 for c in row if c.strip())
-            cand = (score, ncols, -i, delim, i)
-            if score > 0 and (best is None or cand > best):
-                best = cand
+        candidate = (_find_header(rows), delim != r"\s+", delim)
+        if candidate[0][0] > 0 and (best is None or candidate > best):
+            best = candidate
 
     if best is None:
         # nothing recognized in any layout — fall back to a plain read
         return pd.read_csv(io.StringIO(text), engine="python",
                            sep=None, skip_blank_lines=True, on_bad_lines="skip")
 
-    _, _, _, delim, header_idx = best
-    sep = r"\s+" if delim == "WS" else delim
+    (_, _, minus_i), _, sep = best
     return pd.read_csv(
-        io.StringIO(text), sep=sep, skiprows=header_idx,
+        io.StringIO(text), sep=sep, skiprows=-minus_i,
+        index_col=False,                 # a trailing delimiter must not shift the columns
         engine="python", skip_blank_lines=True, on_bad_lines="skip",
     )
 
@@ -334,34 +354,63 @@ def _maybe_transpose(df: pd.DataFrame) -> pd.DataFrame:
     n_row_rec = sum(1 for v in first if recognize(v) is not None)
     if n_row_rec >= 3 and n_row_rec > n_col_rec:
         t = df.set_index(df.columns[0]).T
-        t.insert(0, "Sample", t.index.astype(str))
+        if not any(recognize(c) == "Sample" for c in t.columns):
+            t.insert(0, "Sample", t.index.astype(str))
         return t.reset_index(drop=True)
     return df
 
 
-def _read_excel_best(path: Path) -> pd.DataFrame:
-    """Read the Excel sheet with the most recognizable geochemical columns."""
-    # .xls (before 2007): the default engine depends on the pandas version
-    engine = "calamine" if path.suffix.lower() == ".xls" else None
-    best = None  # (score, df)
-    with pd.ExcelFile(path, engine=engine) as xls:
-        for sheet in xls.sheet_names:
-            try:
-                df = pd.read_excel(xls, sheet_name=sheet)
-            except Exception:
-                continue
-            score = _score_columns(df.columns)
-            if best is None or score > best[0]:
-                best = (score, df)
-    return best[1] if best is not None else pd.read_excel(path, engine=engine)
+def _sheet_table(raw: pd.DataFrame) -> pd.DataFrame:
+    """The table of a sheet read without header: titles above it are left out."""
+    if raw.empty:
+        return raw
+    i = -_find_header(raw.values.tolist())[2]
+    names, seen = [], {}
+    for k, cell in enumerate(raw.iloc[i]):
+        if isinstance(cell, float) and cell.is_integer():
+            cell = int(cell)                               # a sample named 12
+        name = f"Unnamed: {k}" if pd.isna(cell) else str(cell)
+        seen[name] = seen.get(name, -1) + 1
+        names.append(f"{name}.{seen[name]}" if seen[name] else name)
+    table = raw.iloc[i + 1:].dropna(how="all").reset_index(drop=True).infer_objects()
+    table.columns = names
+    return table
 
 
 def _clean_frame(df: pd.DataFrame) -> pd.DataFrame:
     """Drop fully-empty columns and unnamed/blank-named columns."""
     df = df.dropna(axis=1, how="all")
-    keep = [c for c in df.columns
-            if not (str(c).strip() == "" or str(c).startswith("Unnamed"))]
-    return df[keep]
+
+    def unnamed(c):
+        return str(c).strip() == "" or str(c).startswith("Unnamed")
+
+    if df.shape[1] and unnamed(df.columns[0]) and _names_samples(df, df.columns[0]) \
+            and not any(recognize(c) == "Sample" for c in df.columns):
+        df = df.rename(columns={df.columns[0]: "Sample"})
+    return df[[c for c in df.columns if not unnamed(c)]]
+
+
+def _names_samples(df: pd.DataFrame, column) -> bool:
+    """A text column where every row has its own name."""
+    values = df[column].dropna()
+    return (len(values) > 1 and values.is_unique
+            and not pd.api.types.is_numeric_dtype(values)
+            and _coerce_numeric(values.astype(str)).isna().mean() > 0.5)
+
+
+# First cell of the rows that laboratories and papers add around the samples
+_NOT_SAMPLES = {
+    "detectionlimit", "detectionlimits", "limitofdetection", "lowerdetectionlimit",
+    "limitededetection", "limitesdedetection", "lod", "loq", "lld", "mdl", "dl", "ldd",
+    "analysismethod", "analyticalmethod", "method", "methode", "methodedanalyse",
+    "average", "avg", "mean", "moyenne", "median", "mediane", "min", "minimum", "max", "maximum",
+    "stddev", "stdev", "std", "sd", "standarddeviation", "ecarttype", "rsd", "count",
+}
+
+
+def _is_not_a_sample(label) -> bool:
+    text = unicodedata.normalize("NFKD", re.sub(r"\(.*?\)", "", clean_text(label)))
+    return re.sub(r"[^a-z0-9]", "", text) in _NOT_SAMPLES
 
 
 def _pop_units_row(df: pd.DataFrame, mapping: dict) -> tuple[pd.DataFrame, dict[str, str]]:
@@ -376,28 +425,127 @@ def _pop_units_row(df: pd.DataFrame, mapping: dict) -> tuple[pd.DataFrame, dict[
     return df.iloc[1:].reset_index(drop=True), units
 
 
+def _recognize_table(df: pd.DataFrame) -> RecognizedDataset:
+    """One table: orientation, rows that are not samples, units, meaning of the columns."""
+    df = _clean_frame(_maybe_transpose(df))
+    mapping, notes = recognize_dataframe(df), []
+
+    names = next((raw for raw, canon in mapping.items() if canon == "Sample"), None)
+    first = df.columns[0] if df.shape[1] else None
+    if names is None and first is not None and mapping[first] is None:
+        names = first
+    if names is not None:
+        extra = df[names].map(lambda v: pd.notna(v) and _is_not_a_sample(v)).astype(bool)
+        if extra.any():
+            notes.append("Lignes retirées, ce ne sont pas des échantillons : "
+                         + ", ".join(df.loc[extra, names].astype(str)))
+            df = df[~extra].reset_index(drop=True)
+
+    df, row_units = _pop_units_row(df, mapping)
+    if names is not None and mapping[names] is None and _names_samples(df, names) \
+            and len(df) == df[names].notna().sum():
+        mapping[names] = "Sample"
+    columns = [ColumnInfo(raw_name=raw, canonical=canonical, group=_detect_group(canonical),
+                          unit=row_units.get(raw) or _detect_unit(canonical, raw))
+               for raw, canonical in mapping.items()]
+    return RecognizedDataset(df=df, columns=columns, notes=notes)
+
+
+def _chemistry(dataset: RecognizedDataset) -> list[str]:
+    return [c.canonical for c in dataset.columns if c.group not in ("metadata", "unknown")]
+
+
+def _sample_keys(dataset: RecognizedDataset) -> pd.Series | None:
+    """The sample names as text, or None when they cannot identify the rows."""
+    raw = next((c.raw_name for c in dataset.columns if c.canonical == "Sample"), None)
+    if raw is None:
+        return None
+    keys = dataset.df[raw].map(lambda v: int(v) if isinstance(v, float) and v.is_integer() else v)
+    if keys.isna().any() or not keys.astype(str).str.strip().is_unique:
+        return None
+    return keys.astype(str).str.strip()
+
+
+def _join(base: RecognizedDataset, other: RecognizedDataset) -> str | None:
+    """Add to `base` the columns it lacks; the reason when nothing can be added."""
+    left, right = _sample_keys(base), _sample_keys(other)
+    if left is None or right is None:
+        return "noms d'échantillons absents ou répétés"
+    if 2 * right.isin(left).sum() < min(len(left), len(right)):
+        return "autres échantillons"
+    known = {c.canonical for c in base.columns if c.canonical}
+    added = [c for c in other.columns
+             if c.raw_name not in base.df and c.canonical not in known]
+    if not added:
+        return "mêmes colonnes"
+
+    joined = base.df.set_axis(left).join(other.df[[c.raw_name for c in added]].set_axis(right),
+                                         how="outer")
+    joined = joined.loc[[*left, *right[~right.isin(left)]]]
+    sample = next(c.raw_name for c in base.columns if c.canonical == "Sample")
+    joined[sample] = joined.index
+    base.df = joined.reset_index(drop=True)
+    base.columns += added
+    base.notes += [note for note in other.notes if note not in base.notes]
+    return None
+
+
+def _load_excel(path: Path) -> RecognizedDataset:
+    """The richest sheet, completed by the sheets that describe the same samples."""
+    # named, because the default engines depend on the pandas version
+    engine = "calamine" if path.suffix.lower() == ".xls" else "openpyxl"
+    sheets = {}
+    with pd.ExcelFile(path, engine=engine) as xls:
+        for name in xls.sheet_names:
+            try:
+                raw = pd.read_excel(xls, sheet_name=name, header=None)
+            except AttributeError:               # a sheet that is only a chart
+                continue
+            if not raw.empty:
+                sheets[name] = _recognize_table(_sheet_table(raw))
+    if not sheets:
+        raise ValueError("classeur vide")
+    main = max(sheets, key=lambda n: sum(c.canonical is not None for c in sheets[n].columns))
+    dataset, joined = sheets.pop(main), [main]
+    for name, other in sheets.items():
+        problem = _join(dataset, other)
+        if problem is None:
+            joined.append(name)
+        elif _chemistry(other):
+            dataset.notes.append(f"Feuille « {name} » non lue : {problem}")
+    if len(joined) > 1:
+        dataset.notes.insert(0, "Feuilles réunies par nom d'échantillon : " + ", ".join(joined))
+    return dataset
+
+
+def _limit_notes(dataset: RecognizedDataset) -> list[str]:
+    cells = [str(v).strip() for c in dataset.columns if c.group not in ("metadata", "unknown")
+             for v in dataset.df[c.raw_name] if isinstance(v, str)]
+    cells = [v for v in cells if re.match(r"[<>]\s*[\d.,]", v)]
+    below = sum(v[0] == "<" for v in cells)
+    above = len(cells) - below
+    notes = []
+    if below:
+        notes.append(f"{below} valeur{'s' * (below > 1)} sous la limite de détection, "
+                     "comptée" + "s" * (below > 1) + " à la moitié de cette limite")
+    if above:
+        notes.append(f"{above} valeur{'s' * (above > 1)} au-dessus de la limite de mesure, "
+                     "comptée" + "s" * (above > 1) + " à cette limite")
+    return notes
+
+
 def load(path: str | Path) -> RecognizedDataset:
     """Load a CSV or Excel file and recognize all geochemical columns.
 
-    Robust to: wrong/auto delimiters, decimal commas, preamble/comment lines,
-    blank or ragged rows, UTF-8 BOM, multi-sheet Excel (picks the data sheet),
-    and trailing empty columns.
+    Robust to: wrong/auto delimiters, decimal commas, titles above the table,
+    blank or ragged rows, UTF-8 BOM and UTF-16, transposed tables, trailing empty
+    columns, rows of detection limits, methods or averages, and Excel files with
+    majors and traces on separate sheets. `notes` says what was changed or left out.
     """
     path = Path(path)
     if path.suffix.lower() in (".xlsx", ".xls"):
-        df = _read_excel_best(path)
+        dataset = _load_excel(path)
     else:
-        df = _read_csv_smart(path)
-
-    df = _maybe_transpose(df)
-    df = _clean_frame(df)
-
-    mapping = recognize_dataframe(df)
-    df, row_units = _pop_units_row(df, mapping)
-    columns = []
-    for raw, canonical in mapping.items():
-        group = _detect_group(canonical)
-        unit = row_units.get(raw) or _detect_unit(canonical, raw)
-        columns.append(ColumnInfo(raw_name=raw, canonical=canonical, group=group, unit=unit))
-
-    return RecognizedDataset(df=df, columns=columns)
+        dataset = _recognize_table(_read_csv_smart(path))
+    dataset.notes += _limit_notes(dataset)
+    return dataset
