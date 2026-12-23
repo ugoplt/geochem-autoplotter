@@ -14,6 +14,10 @@ def app():
     return AppTest.from_file("../app.py", default_timeout=60).run()
 
 
+def color_by(app):
+    return next(s for s in app.sidebar.selectbox if s.label == "Colorer par")
+
+
 @pytest.mark.parametrize("category, figures", FIGURES.items())
 def test_each_category_draws_the_example(app, category, figures):
     app.radio[0].set_value(category).run()
@@ -31,7 +35,7 @@ def test_default_colors_match_the_diagrams(app):
 
 
 def test_app_works_without_groups(app):
-    app.sidebar.selectbox[0].set_value("(aucun)").run()
+    color_by(app).set_value("(aucun)").run()
     assert not app.exception
     assert app.subheader
 
@@ -51,3 +55,29 @@ def test_browser_demo_gets_files_without_a_server(monkeypatch):
     buttons = app.get("download_button")
     assert not app.exception and buttons
     assert all(b.proto.url and not b.proto.deferred_file_id for b in buttons)
+
+
+def test_zircon_example_opens_on_the_zircon_diagrams():
+    app = AppTest.from_file("../app.py", default_timeout=120).run()
+    app.sidebar.selectbox(key="example").set_value("Zircons d'Alaska (USGS)").run()
+    assert not app.exception
+    assert app.radio[0].value == "Fertilité"
+    assert color_by(app).value == "Période"
+    drawn = {h.value for h in app.subheader}
+    assert {"Zircon : fertilité (Lu et al. 2016)", "Zircon : oxydation et température"} <= drawn
+
+
+def test_unavailable_diagrams_are_listed_once(app):
+    app.radio[0].set_value("Fertilité").run()
+    assert "Zircon : fertilité (Lu et al. 2016)" not in {h.value for h in app.subheader}
+    assert any("Zircon : fertilité (Lu et al. 2016)" in c.value for c in app.caption)
+
+
+def test_all_figures_in_one_zip():
+    app = AppTest.from_file("../app.py", default_timeout=180).run()
+    app.button(key="make_zip").click().run()
+    assert not app.exception
+    [z] = [b for b in app.get("download_button") if "ZIP" in b.proto.label]
+    assert z.proto.url and not z.proto.deferred_file_id
+    # 30 figures possibles avec l'exemple de roches totales, moins les 2 du zircon
+    assert any("30 figures" in s.value for s in app.success)

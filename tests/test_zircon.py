@@ -75,3 +75,67 @@ def test_published_example_runs_on_the_untouched_usgs_tables(monkeypatch):
     # calculé à la main depuis le CSV, 1er grain : Eu/Eu* = 0,51/0,0563 / √(2,22/0,148 × 12,04/0,199)
     from geochem.diagrams.ree import eu_ratio
     assert eu_ratio(df).iloc[0] == pytest.approx(0.3007, abs=1e-3)
+
+
+def test_ti_thermometer_gives_back_the_temperatures_published_by_the_usgs():
+    from geochem.diagrams.zircon import ti_in_zircon
+    raw = pd.read_csv("examples/usgs_yukon_tanana/geochronology_SHRIMP-RG_yukonTananaUpland_kreiner.csv",
+                      encoding="latin-1")
+    ti, published = (pd.to_numeric(raw[c], errors="coerce") for c in ("Ti_ppm", "T_C"))
+    gap = (ti_in_zircon(ti, a_sio2=1.0, a_tio2=0.7) - published).dropna().abs()
+    assert len(gap) == 1021
+    assert gap.max() < 2                      # Ti n'est publié qu'au centième
+
+
+def test_oxybarometer_is_loucks_2020():
+    from geochem.diagrams.zircon import delta_fmq
+    # Ce/√(U·Ti) = 10/√(25·4) = 1, puis 100/√(25·4) = 10
+    df = pd.DataFrame({"Ce": [10., 100.], "U": [25., 25.], "Ti": [4., 4.]})
+    assert delta_fmq(df).tolist() == pytest.approx([2.284, 2.284 + 3.998])
+
+
+def test_old_zircons_get_their_initial_uranium_back():
+    from geochem.diagrams.zircon import initial_uranium
+    u = initial_uranium(pd.Series([100., 100., 100.]), pd.Series([0., 4567., np.nan]))
+    # 238U a perdu la moitié de ses atomes (T½ 4468 Ma) et 235U a été divisé par 90
+    assert u.iloc[0] == pytest.approx(100)
+    assert u.iloc[1] == pytest.approx(266, abs=2)
+    assert u.iloc[2] == pytest.approx(100)    # âge inconnu : pas de correction
+
+
+def test_redox_diagram_refuses_whole_rock(zircon):
+    from geochem.diagrams import zircon_redox
+    grains = zircon.assign(U=300., Ti=8.)
+    assert zircon_redox(grains).axes[0].get_ylabel().startswith("ΔFMQ")
+    with pytest.raises(ValueError, match="zircon"):
+        zircon_redox(grains.assign(Hf=4.))
+    with pytest.raises(ValueError, match="Ti"):
+        zircon_redox(grains.drop(columns="Ti"))
+
+
+def test_redox_diagram_says_what_it_leaves_out(zircon):
+    from geochem.diagrams import zircon_redox
+    grains = pd.concat([zircon] * 3, ignore_index=True).assign(U=300., Ti=[8., 9., 10., 8., 9., 650.])
+    ax = zircon_redox(grains).axes[0]
+    assert ax.get_xlim()[1] <= 1100           # 650 ppm de Ti : 1470 °C, une inclusion
+    assert "1 analysis above 1100 °C" in {t.get_text() for t in ax.texts}
+    ax = zircon_redox(grains.iloc[:3]).axes[0]
+    assert not [t for t in ax.texts if "above" in t.get_text()]
+
+
+def test_redox_diagram_shades_what_is_outside_the_calibration(zircon):
+    from geochem.diagrams import zircon_redox
+    ax = zircon_redox(zircon.assign(U=[1., 300.], Ti=8.)).axes[0]      # ΔFMQ ≈ 5,7 et -0,5
+    low, high = sorted((p.get_y(), p.get_y() + p.get_height()) for p in ax.patches)
+    assert low[1] == pytest.approx(-4.9) and high[0] == pytest.approx(2.9)
+    assert ax.get_ylim()[0] > -4.9            # pas d'axe étiré pour montrer la limite
+
+
+@pytest.mark.parametrize("name", ["la_yb", "sr_y", "fertility_crossplot", "th_yb_nb_yb",
+                                  "la_yb_nb_yb", "nb_y_zr_y", "zr_ti"])
+def test_whole_rock_diagrams_refuse_zircon(name):
+    from geochem import diagrams
+    rock = geochem.load("examples/sample_data.csv").canonical_df()
+    getattr(diagrams, name)(rock)
+    with pytest.raises(ValueError, match="whole-rock"):
+        getattr(diagrams, name)(rock.assign(Hf=10000.))

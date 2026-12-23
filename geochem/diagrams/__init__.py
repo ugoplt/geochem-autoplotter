@@ -4,6 +4,7 @@ from .spider import spider_pm, spider_morb
 from .trace import nb_y_zr_y, zr_ti, th_yb_nb_yb, la_yb_nb_yb, cr_ni, zr_nb
 from .isotopes import sr_nd, pb_pb, sr_nd_mantle_array
 from .fertility import sr_y, la_yb, fertility_crossplot, zircon_fertility
+from .zircon import zircon_redox
 from .stats import (
     boxplot, violin, histogram, correlation_heatmap,
     scatter_matrix, pca_biplot, dendrogram, density_scatter,

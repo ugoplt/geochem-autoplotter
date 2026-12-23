@@ -7,12 +7,14 @@ import matplotlib.pyplot as plt
 import pandas as pd
 
 from ..style import mark_reference
+from .fertility import _require_whole_rock
 
 
 def _req(df, *cols):
     missing = [c for c in cols if c not in df.columns]
     if missing:
         raise ValueError(f"Required columns missing: {missing}")
+    _require_whole_rock(df)
 
 
 def _widen(frame, values):

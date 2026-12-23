@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "geochem-autoplotter"
+version = "1.1.0"
+description = "Publication-quality geochemical diagrams from any spreadsheet"
+readme = "README.md"
+license = "MIT"
+authors = [{name = "Ugo Pillault"}]
+requires-python = ">=3.10"
+dependencies = [
+    "pandas>=2.2",
+    "openpyxl>=3.1",
+    "python-calamine>=0.2",
+    "matplotlib>=3.9",
+    "scipy>=1.11",
+]
+
+[project.scripts]
+geochem-autoplotter = "geochem.cli:main"
+
+[project.urls]
+Demo = "https://geochem-autoplotter.vercel.app"
+Source = "https://github.com/ugoplt/geochem-autoplotter"
+DOI = "https://doi.org/10.5281/zenodo.25570552"
+
+[tool.setuptools.packages.find]
+include = ["geochem*"]

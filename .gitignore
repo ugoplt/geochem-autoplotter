@@ -20,3 +20,5 @@ examples/figures/
 
 # Demo build
 public/
+build/
+dist/

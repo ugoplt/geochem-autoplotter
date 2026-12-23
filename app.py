@@ -9,6 +9,7 @@ import re
 import sys
 import threading
 import unicodedata
+import zipfile
 from functools import partial
 from pathlib import Path
 
@@ -26,12 +27,13 @@ from geochem.diagrams import (
     spider_pm, spider_morb,
     nb_y_zr_y, zr_ti, th_yb_nb_yb, la_yb_nb_yb, cr_ni, zr_nb,
     sr_nd, pb_pb,
-    sr_y, la_yb, fertility_crossplot, zircon_fertility,
+    sr_y, la_yb, fertility_crossplot, zircon_fertility, zircon_redox,
     boxplot, violin, histogram, correlation_heatmap,
     scatter_matrix, pca_biplot, dendrogram, density_scatter,
 )
 from geochem.customize import customize, PlotConfig
 from geochem.diagrams.stats import group_colors
+from examples import zircon_alaska
 
 
 # ── Diagram registry ────────────────────────────────────────────────────────────
@@ -60,7 +62,8 @@ DIAGRAMS = {
     "Sr/Y vs Y":                      (sr_y, "Fertilité", {}),
     "(La/Yb)N vs Y":                  (la_yb, "Fertilité", {}),
     "Sr/Y vs (La/Yb)N":               (fertility_crossplot, "Fertilité", {}),
-    "Zircon (Lu et al. 2016)":        (zircon_fertility, "Fertilité", {}),
+    "Zircon : fertilité (Lu et al. 2016)": (zircon_fertility, "Fertilité", {}),
+    "Zircon : oxydation et température":   (zircon_redox, "Fertilité", {}),
     "Box plots":                      (boxplot, "Stats", {}),
     "Violons":                        (violin, "Stats", {}),
     "Histogrammes":                   (histogram, "Stats", {}),
@@ -85,6 +88,10 @@ SHAPE_NAMES = list(MARKER_SHAPES.keys())
 # Beyond this many values a column is not offered for grouping (unreadable legend)
 MAX_GROUPS = 30
 
+# Example → (column to color by, category to open)
+EXAMPLES = {"Roches totales": ("Rock_type", "Majeurs"),
+            "Zircons d'Alaska (USGS)": ("Période", "Fertilité")}
+
 
 # ── Page config ─────────────────────────────────────────────────────────────────
 # A file is written when its button is clicked, except in the browser demo (web/),
@@ -100,7 +107,10 @@ st.caption("Tableur → diagrammes géochimiques de qualité publication, en dir
 with st.sidebar:
     st.header("1 · Données")
     uploaded = st.file_uploader("Tableur (CSV ou Excel)", type=["csv", "xlsx", "xls"])
-    use_demo = st.checkbox("Utiliser le jeu de données d'exemple", value=not uploaded)
+    example = None if uploaded else st.selectbox("Ou un exemple", EXAMPLES, key="example")
+    if example == "Zircons d'Alaska (USGS)":
+        st.caption("852 grains, 54 échantillons : Kreiner & Vazquez (2022), "
+                   "[doi:10.5066/P9Q6GYMH](https://doi.org/10.5066/P9Q6GYMH)")
 
 
 @st.cache_data(show_spinner=False)
@@ -117,25 +127,26 @@ def _load_dataset(data: bytes, name: str):
         os.unlink(tmp_path)
 
 
-dataset = None
-if uploaded is not None:
+@st.cache_data(show_spinner=False)
+def _load_example(name: str):
+    """The recognized columns, and the table to plot."""
+    if name == "Zircons d'Alaska (USGS)":
+        grains = zircon_alaska.load_grains()
+        return grains, zircon_alaska.load_zircons(grains)
+    rocks = geochem.load(Path(__file__).parent / "examples" / "sample_data.csv")
+    return rocks, rocks.canonical_df(keep=rocks.unknown)
+
+
+# ── 2. Recognition ──────────────────────────────────────────────────────────────
+if uploaded is None:
+    dataset, df = _load_example(example)
+else:
     try:
         dataset = _load_dataset(uploaded.getvalue(), uploaded.name)
     except Exception as e:
         st.error(f"Impossible de lire le fichier : {e}")
         st.stop()
-elif use_demo:
-    demo_path = Path(__file__).parent / "examples" / "sample_data.csv"
-    if demo_path.exists():
-        dataset = geochem.load(demo_path)
-
-if dataset is None:
-    st.info("⬅️ Charge un tableur ou coche « jeu de données d'exemple » pour commencer.")
-    st.stop()
-
-
-# ── 2. Recognition ──────────────────────────────────────────────────────────────
-df = dataset.canonical_df(keep=dataset.unknown)   # kept as labels, to color by them
+    df = dataset.canonical_df(keep=dataset.unknown)   # kept as labels, to color by them
 
 with st.expander("🔍 Reconnaissance des colonnes", expanded=False):
     rec_table = pd.DataFrame([
@@ -156,7 +167,9 @@ with st.expander("🔍 Reconnaissance des colonnes", expanded=False):
 with st.sidebar:
     st.header("2 · Regroupement")
     group_options = ["(aucun)"] + [c for c in df.columns if df[c].nunique() <= MAX_GROUPS]
-    default_grp = "Rock_type" if "Rock_type" in group_options else "(aucun)"
+    default_grp, default_category = EXAMPLES.get(example, ("Rock_type", "Majeurs"))
+    if default_grp not in group_options:
+        default_grp = "(aucun)"
     group_col = st.selectbox("Colorer par", group_options,
                              index=group_options.index(default_grp),
                              help=f"Colonnes de {MAX_GROUPS} valeurs distinctes au plus")
@@ -349,19 +362,51 @@ def density_axes(name) -> dict:
 
 st.header("Diagrammes")
 # Only the open category is drawn.
-category = st.radio("Catégorie", CATEGORIES, horizontal=True, label_visibility="collapsed")
+category = st.radio("Catégorie", CATEGORIES, index=CATEGORIES.index(default_category),
+                    horizontal=True, label_visibility="collapsed")
 cfg = build_config()
+
+
+def zip_all_figures() -> tuple[bytes, int]:
+    """Every diagram the data allow, in the chosen formats."""
+    buf, n = io.BytesIO(), 0
+    bar = st.progress(0.0)
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for i, (name, (_, cat, kw)) in enumerate(DIAGRAMS.items()):
+            bar.progress(i / len(DIAGRAMS), text=name)
+            try:
+                files = {fmt: render(name, df, group_col, kw, cfg, base_font, fmt, export_dpi)
+                         for fmt in export_formats}
+            except Exception:
+                continue                 # not enough data: the page says why
+            for fmt, data in files.items():
+                z.writestr(f"{file_name(cat)}/{file_name(name)}.{fmt}", data)
+            n += 1
+    bar.empty()
+    return buf.getvalue(), n
+
+
+if st.button("📦 Préparer toutes les figures (ZIP)", key="make_zip",
+             disabled=not export_formats):
+    archive, n_figures = zip_all_figures()
+    st.success(f"{n_figures} figures prêtes, en {', '.join(export_formats).upper()}.")
+    st.download_button("⬇ Télécharger le ZIP", archive, file_name="figures.zip",
+                       mime="application/zip", on_click="ignore")
+
+unavailable = {}
 
 for name in [n for n, (_, cat, _) in DIAGRAMS.items() if cat == category]:
     fn, _, kw = DIAGRAMS[name]
-    with st.container(border=True):
+    slot = st.empty()
+    with slot.container(border=True):
         st.subheader(name)
         run_kw = {**kw, **(density_axes(name) if fn is density_scatter else {})}
         args = (name, df, group_col, run_kw, cfg, base_font)
         try:
             preview = render(*args, "png", 150)
         except Exception as e:
-            st.caption(f"⚪ Indisponible : {e}")
+            unavailable[name] = e
+            slot.empty()
             continue
         st.image(preview)
 
@@ -375,3 +420,7 @@ for name in [n for n, (_, cat, _) in DIAGRAMS.items() if cat == category]:
                 mime={"pdf": "application/pdf", "svg": "image/svg+xml",
                       "eps": "application/postscript"}.get(fmt, f"image/{fmt}"),
                 key=f"dl_{safe}_{fmt}")
+
+if unavailable:
+    st.caption("Indisponibles avec ces données : "
+               + " · ".join(f"**{name}** ({why})" for name, why in unavailable.items()))
