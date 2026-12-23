@@ -182,7 +182,7 @@ def kept_color(label, key, default, where=st, **kwargs):
 # ── 1. Data loading ─────────────────────────────────────────────────────────────
 with st.sidebar:
     st.header("1 · Données")
-    uploaded = st.file_uploader("Tableur (CSV ou Excel)", type=["csv", "xlsx", "xls"])
+    uploaded = st.file_uploader("Tableur (CSV ou Excel)", type=["csv", "xlsx", "xls", "txt", "tsv"])
     example = None if uploaded else st.selectbox("Ou un exemple", EXAMPLES, key="example")
     if example == "Zircons d'Alaska (USGS)":
         st.caption("852 grains, 54 échantillons : Kreiner & Vazquez (2022), "
@@ -242,6 +242,9 @@ else:
         st.error(f"Impossible de lire le fichier : {e}")
         st.stop()
     df = dataset.canonical_df(keep=dataset.unknown)   # kept as labels, to color by them
+
+if dataset.notes:
+    st.info("**À la lecture du fichier**\n\n" + "\n".join(f"- {note}" for note in dataset.notes))
 
 with st.expander("🔍 Reconnaissance des colonnes", expanded=False):
     rec_table = pd.DataFrame([

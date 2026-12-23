@@ -177,3 +177,14 @@ def test_naming_the_points():
     assert "GE-01" in names.options
     names.set_value(["GE-01"]).run()
     assert not app.exception
+
+
+@pytest.mark.skipif(not hasattr(AppTest, "file_uploader"), reason="needs a newer streamlit")
+def test_the_app_says_what_was_left_out_of_the_file():
+    app = AppTest.from_file("../app.py", default_timeout=120).run()
+    table = ("Analyte Symbol,SiO2,Na2O,K2O\nUnit Symbol,%,%,%\nDetection Limit,0.01,0.01,0.01\n"
+             "R1,55.1,3.2,<0.01\nR2,61.3,3.5,2.1\n")
+    app.file_uploader[0].upload("labo.csv", table.encode(), "text/csv").run()
+    assert not app.exception
+    shown = " ".join(i.value for i in app.info)
+    assert "Detection Limit" in shown and "limite de détection" in shown

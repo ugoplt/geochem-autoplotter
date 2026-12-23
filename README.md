@@ -303,14 +303,19 @@ Le **loader** (`geochem.load`) gère automatiquement les fichiers du monde réel
 
 - **Délimiteur auto** : virgule, point-virgule, tabulation, pipe, **espaces** (`.txt`/`.dat`)
 - **Tableau transposé** : éléments en lignes / échantillons en colonnes → **remis dans le bon sens**
-- **Préambule** : lignes de commentaires/titres avant l'en-tête → ignorées
+- **Préambule** : lignes de commentaires/titres avant l'en-tête → ignorées (CSV et Excel)
+- **Lignes ajoutées par les labos** : limites de détection, méthodes, moyennes, écarts-types → retirées, elles ne sont pas tracées comme des échantillons
 - **En-tête détecté** : la bonne ligne d'en-tête est trouvée même précédée de texte
-- **Excel multi-feuilles** : la feuille la plus riche en colonnes géochimiques est choisie
-- **Encodage** : BOM UTF-8, accents, indices unicode (`SiO₂`→SiO2), repli latin-1
+- **Excel multi-feuilles** : majeurs et traces sur deux feuilles → réunis par nom d'échantillon ; une feuille qui porte sur d'autres échantillons n'est pas mélangée
+- **Noms des échantillons** : sans colonne reconnue, la première colonne de texte est prise si chaque nom est unique
+- **Encodage** : UTF-8, UTF-16 (« Texte Unicode » d'Excel), accents, indices unicode (`SiO₂`→SiO2), repli latin-1
 - **Fins de ligne** : Unix (`\n`) ou Windows (`\r\n`)
 - **Champs entre guillemets**, **lignes vides / inégales**, **ordre de colonnes quelconque** : tolérés
 - **Colonnes vides / sans nom** : supprimées
 - Fichier sans donnée numérique → échoue proprement (jamais de crash)
+
+`dataset.notes` dit ce qui a été retiré, réuni ou laissé de côté ; l'application l'affiche
+au-dessus des figures.
 
 Puis les colonnes reconnues sont nettoyées (`canonical_df()`) :
 
