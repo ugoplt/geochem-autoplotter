@@ -5,16 +5,23 @@ de n'importe quel tableur (CSV ou Excel), quels que soient les noms de colonnes.
 
 ## Fonctionnalités
 
-- **Reconnaissance automatique des colonnes** — ~150 éléments/oxydes avec leurs
-  variantes (FR/EN, abréviations, unités, fautes de frappe). `Nickel`→Ni,
-  `SiO2 (wt%)`→SiO2, `Fe2O3T`→Fe2O3… Correspondance exacte puis *fuzzy matching*.
+- **Reconnaissance automatique des colonnes** — oxydes, éléments et rapports
+  isotopiques avec leurs variantes (FR/EN, abréviations, unités, fautes de frappe).
+  `Nickel`→Ni, `SiO2 (wt%)`→SiO2, `143Nd/144Nd(i)`→143Nd/144Nd… Correspondance
+  exacte puis approchée.
+- **Unités converties** — oxydes en wt%, éléments en ppm, que le tableur soit en
+  ppb, ppt, %, mg/kg, µg/g ou g/t. L'unité est lue dans l'en-tête, sur la ligne
+  d'unités ou dans la cellule.
+- **Fer total sans double compte** — `FeO`, `Fe2O3`, `FeOT` et `Fe2O3T` restent
+  distincts ; le fer total mesuré passe avant la somme FeO + Fe2O3.
 - **Format LA-ICP-MS / iolite** — colonnes type `Mg24_ppm_mean`, `Ce140_ppm_mean`
   reconnues (masse isotopique retirée → Mg, Ce). Les colonnes d'incertitude
-  (`_2SE`, `_LOD`), de ratios et de datation U-Pb (`Final…`, `age`, `/`) sont
-  automatiquement écartées. Quand plusieurs colonnes désignent le même élément,
+  (`_2SE`, `_LOD`), de rapports élémentaires et de datation U-Pb sont écartées. Quand plusieurs colonnes désignent le même élément,
   la plus remplie est conservée.
 - **Tous les diagrammes standards** générés selon les données disponibles.
 - **Style publication** par défaut (300 DPI, PDF vectoriel, palette colorblind-safe).
+- **Limites de champs vérifiées** sur les publications citées, et testées
+  (voir [Sources des limites](#sources-des-limites)).
 - **Personnalisation fine** de tous les éléments (axes, police, titre, légende…).
 
 ## Installation
@@ -29,9 +36,9 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-Upload d'un tableur → reconnaissance des colonnes → aperçu live de tous les
-diagrammes disponibles, organisés par onglets (Majeurs, REE, Spider, Traces,
-Isotopes). Contrôles de mise en forme dans la barre latérale (titre, police,
+Upload d'un tableur → reconnaissance des colonnes → aperçu des diagrammes
+disponibles, par catégorie (Majeurs, REE, Spider, Traces, Isotopes, Fertilité,
+Stats). Contrôles de mise en forme dans la barre latérale (titre, police,
 axes, marqueurs, légende) appliqués en temps réel. Boutons de téléchargement
 PDF / PNG / SVG / EPS pour chaque figure.
 
@@ -42,7 +49,8 @@ PDF / PNG / SVG / EPS pour chaque figure.
 python main.py mon_tableau.xlsx
 
 # Avec couleurs par lithologie, sortie PDF + PNG
-python main.py data.csv --group Rock_type --out figures/ --fmt pdf png
+# (--group accepte n'importe quelle colonne, sous son nom dans le tableur)
+python main.py data.csv --group Lithologie --out figures/ --fmt pdf png
 
 # Juste voir la reconnaissance des colonnes
 python main.py data.csv --summary
@@ -57,11 +65,15 @@ ds = geochem.load("data.xlsx")
 print(ds.summary())                      # rapport de reconnaissance
 
 # Auto : tous les diagrammes
-geochem.diagrams.auto_plot_all(ds, output_dir="figures", group_col="Rock_type")
+geochem.diagrams.auto_plot_all(ds, output_dir="figures", group_col="Lithologie")
 
 # Ou un diagramme précis
-df = ds.canonical_df()
+df = ds.canonical_df()                   # la lithologie s'y appelle Rock_type
 fig = geochem.diagrams.tas(df, group_col="Rock_type")
+
+# Colorer par une colonne que la géochimie ne connaît pas
+df = ds.canonical_df(keep=["Pluton"])
+fig = geochem.diagrams.tas(df, group_col="Pluton")
 ```
 
 ## Diagrammes disponibles
@@ -78,9 +90,10 @@ fig = geochem.diagrams.tas(df, group_col="Rock_type")
 
 Les figures **Fertilité** (Sr/Y vs Y, (La/Yb)N vs Y, et leur cross-plot) servent
 à discriminer les magmas hydratés/profonds « adakitiques » fertiles pour les
-systèmes porphyriques. ⚠️ Les seuils par défaut (Sr/Y > 40, (La/Yb)N > 20) sont
-des conventions **roche totale** ; pour la chimie minérale (apatite, zircon) les
-valeurs diffèrent — passe ton propre `threshold=` ou `show_threshold=False`.
+systèmes porphyriques. ⚠️ Les seuils par défaut (Sr/Y ≥ 20 et La/Yb ≥ 20, soit
+(La/Yb)N ≥ 13,6 ; Richards & Kerrich 2007) valent pour la **roche totale** ; pour
+la chimie minérale (apatite, zircon), passe ton propre `threshold=` ou
+`show_threshold=False`.
 
 Les figures **Stats** explorent la distribution et la structure des données :
 box plots, **violons avec points individuels superposés** (densité dans la
@@ -90,9 +103,25 @@ dans l'appli — idéal pour les gros jeux où les points se chevauchent), matri
 corrélation (Pearson), matrice de nuages, **ACP biplot** (PC1/PC2 + loadings des
 variables) et **dendrogramme** (classification hiérarchique de Ward).
 
-Références : Le Bas (1986), Irvine & Baragar (1971), Peccerillo & Taylor (1976),
-Frost (2001), Sun & McDonough (1989), McDonough & Sun (1995), Boynton (1984),
-Winchester & Floyd (1977), Pearce (2008).
+### Sources des limites
+
+| Diagramme | Limites et valeurs |
+|-----------|--------------------|
+| TAS | Champs de Le Bas et al. (1986), Le Maitre et al. (2002) ; limite alcaline d'Irvine & Baragar (1971), coordonnées de Rickwood (1989) |
+| AFM | Irvine & Baragar (1971), coordonnées de Rickwood (1989) ; fer total en FeO |
+| K₂O-SiO₂ | Bandes de Rickwood (1989), qui résument les limites publiées |
+| Shand | A/CNK corrigé du Ca de l'apatite (10/3 × P₂O₅ en moles) |
+| MALI | Équations de Frost et al. (2001) |
+| Nb/Y-Zr/Y | Ligne ΔNb = 0 de Fitton et al. (1997), basaltes |
+| Zr/TiO₂-Nb/Y | Winchester & Floyd (1977), numérisé par BIRDS |
+| Th/Yb-Nb/Yb | Réseau MORB-OIB de Pearce (2008), numérisé par BIRDS |
+| Sr-Nd | CHUR : Jacobsen & Wasserburg (1980) ; Terre globale : DePaolo & Wasserburg (1976) |
+| Pb-Pb | NHRL : Hart (1984) |
+| Fertilité | Richards & Kerrich (2007), seuils roche totale |
+| Normalisation | McDonough & Sun (1995), Boynton (1984), Sun & McDonough (1989) |
+
+Les pôles mantelliques (DMM, EM1, EM2, HIMU) ne sont pas tracés, faute d'une
+publication précise à laquelle rattacher les valeurs en circulation.
 
 ## Personnalisation
 
@@ -216,36 +245,45 @@ Puis les colonnes reconnues sont nettoyées (`canonical_df()`) :
 
 - **Limites de détection** : `<0.5` → 0.25 (moitié), `>100` → 100
 - **Valeurs manquantes** : `n.d.`, `b.d.l.`, `n/a`, `-`, `?`, vide… → NaN
-- **Unités dans les cellules** : `49.2 wt%`, `12 ppm`, `55%` → valeur numérique
-- **Décimale virgule** : `49,2` → 49.2 · **séparateur de milliers** : `12,345.6` → 12345.6
+- **Unités dans les cellules** : `49.2 wt%`, `12 ppm`, `800 ppb` → valeur convertie
+- **Virgule** : `49,2` → 49.2, `12,345.6` → 12345.6 ; un cas ambigu comme `0,123` est
+  tranché d'après le reste de la colonne, puis du fichier
 - **Notation scientifique** : `3.06e-01` → 0.306
-- **Doublons** : deux colonnes mappant sur le même élément → la première est gardée
+- **Doublons** : deux colonnes pour le même élément → la plus remplie est gardée
 - **Ligne d'unités** sous l'en-tête / lignes vides → supprimées
 
-Un banc de test de robustesse (`tests/stress_test.py`) passe **44 scénarios de
-tableurs × 20 diagrammes = 880 exécutions** (en-têtes sales, données trouées,
-limites de détection, zéros/négatifs, échantillon unique, groupes multiples,
-isotopes, Excel multi-feuilles, préambule, tabulations, décimale européenne,
-unités dans les cellules, BOM/accents, tableau transposé, fichiers `.txt`/`.dat`,
-CRLF, ordre aléatoire, fichier géant 5000 lignes, unicode…). Chaque figure est
-**rendue puis exportée en PDF et PNG avec vérification des octets** — le test
-échoue si un seul export est invalide :
+## Tests
 
 ```bash
-python tests/stress_test.py
+pip install -r requirements-dev.txt
+python -m pytest                 # lecture des colonnes, unités, limites, application
+python tests/stress_test.py      # banc de robustesse, quelques minutes
 ```
 
-État actuel : **0 crash, 0 échec d'export, 0 warning** sur 880 exécutions.
+Le banc passe **44 tableurs × 31 diagrammes = 1364 exécutions** (en-têtes sales,
+données trouées, limites de détection, zéros/négatifs, échantillon unique, Excel
+multi-feuilles, préambule, décimale européenne, unités dans les cellules, tableau
+transposé, fichier de 5000 lignes…). Chaque figure est exportée en PDF et en PNG, et
+l'en-tête des fichiers est vérifié. Un diagramme sans données suffisantes est
+compté à part (`skip`), ni réussi ni en échec.
+
+## Citer
+
+La référence est dans `CITATION.cff` (bouton « Cite this repository » sur GitHub).
 
 ## Structure
 
 ```
 geochem/
   aliases.py        dictionnaire d'alias + reconnaissance
+  units.py          unités et conversions
+  iron.py           fer total
   recognizer.py     chargement tableur + classement des colonnes
   style.py          style publication
   customize.py      couche de personnalisation fine
   diagrams/         tous les diagrammes
+tests/              tests automatiques et banc de robustesse
 examples/           données et scripts de démonstration
+app.py              application Streamlit
 main.py             CLI
 ```

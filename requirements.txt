@@ -1,7 +1,6 @@
-pandas>=2.0
+pandas>=2.2
 openpyxl>=3.1
-matplotlib>=3.7
+python-calamine>=0.2
+matplotlib>=3.9
 scipy>=1.11
-pyrolite>=0.3
-rapidfuzz>=3.0
-streamlit>=1.37
+streamlit>=1.52
