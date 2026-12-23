@@ -11,8 +11,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field, asdict
 from typing import Any
 import matplotlib.pyplot as plt
+from matplotlib.colors import to_rgba
 from matplotlib.figure import Figure
 
+from .markers import SHAPES, marker_colors, marker_path
 from .style import shared_legend
 from matplotlib.axes import Axes
 
@@ -102,14 +104,16 @@ class PlotConfig:
 
     # marker/line styling applied to all data artists
     marker_size: float | None = None
-    marker_shape: str | None = None           # 'o','s','^','v','D','*','P','X','p','h'...
+    marker_shape: str | None = None           # a key of markers.SHAPES: 'o','s','^','star4'...
+    marker_fill: str | None = None            # one of markers.FILLS: 'full','open','ring'...
     marker_color: str | None = None           # single color (no grouping)
     marker_edgecolor: str | None = None
     marker_edgewidth: float | None = None
     marker_alpha: float | None = None
     line_width: float | None = None
 
-    # per-group overrides: {group_label: {"color","marker","size"}}
+    # per-group overrides: {group_label: {"color","marker","fill","size",
+    #                                             "alpha","edgecolor"}}
     group_styles: dict[str, dict] = field(default_factory=dict)
 
     # annotations to add: list of dicts {text,xy,xytext,...}
@@ -234,76 +238,105 @@ def _apply_spines(ax: Axes, cfg: SpinesConfig):
             ax.spines[side].set_color(cfg.color)
 
 
-def _marker_path(shape: str):
-    """Build a Path for a given marker shape, for PathCollection.set_paths()."""
-    from matplotlib.markers import MarkerStyle
-    m = MarkerStyle(shape)
-    return m.get_path().transformed(m.get_transform())
-
-
 def _is_data_label(label: str) -> bool:
     """True if an artist label looks like real data (not an internal/_nolegend_)."""
     return bool(label) and not label.startswith("_")
 
 
+# Points of small panels (scatter matrix, violins) are this much smaller than the others
+_SMALL = 0.4
+
+
+def _group(artist) -> str:
+    """The group an artist draws: small multiples carry it as gid "group:<name>"."""
+    gid = artist.get_gid() or ""
+    return gid.removeprefix("group:") if gid.startswith("group:") else str(artist.get_label())
+
+
 def _apply_markers(ax: Axes, cfg: PlotConfig):
     from matplotlib.collections import PathCollection
 
-    # ── Scatter points (PathCollection only — skips filled fields/fill_between) ──
+    def pick(artist, key, default):
+        """Per-group value, else the one for all."""
+        label = _group(artist)
+        own = cfg.group_styles.get(label, {}) if _is_data_label(label) else {}
+        return own.get(key, default)
+
+    # ── Scatter points ──────────────────────────────────────────────────────────
     for coll in ax.collections:
         if not isinstance(coll, PathCollection) or coll.get_gid() == "reference":
             continue
-        label = coll.get_label()
-        gstyle = cfg.group_styles.get(label, {}) if _is_data_label(label) else {}
-
-        # size: per-group overrides global
-        size = gstyle.get("size", cfg.marker_size)
+        size = pick(coll, "size", cfg.marker_size)
         if size is not None:
-            coll.set_sizes([size])
+            small = (coll.get_gid() or "").startswith("group:")
+            coll.set_sizes([size * (_SMALL if small else 1)])
 
-        # shape: per-group overrides global
-        shape = gstyle.get("marker", cfg.marker_shape)
-        if shape:
-            coll.set_paths([_marker_path(shape)])
-
-        # color: per-group overrides single global color
-        color = gstyle.get("color", cfg.marker_color)
-        if color is not None:
-            coll.set_facecolor(color)
-
-        if cfg.marker_edgecolor is not None:
-            coll.set_edgecolor(cfg.marker_edgecolor)
-        if cfg.marker_edgewidth is not None:
+        shape = pick(coll, "marker", cfg.marker_shape)
+        fill = pick(coll, "fill", cfg.marker_fill)
+        color = pick(coll, "color", cfg.marker_color)
+        edge = pick(coll, "edgecolor", cfg.marker_edgecolor)
+        if shape or fill:
+            coll.set_paths([marker_path(shape or "o", fill or "full")])
+        if shape or fill or color is not None or edge is not None:
+            if color is None:       # an open symbol no longer holds its color inside
+                color = getattr(coll, "_group_color", None)
+            own = color if color is not None else coll.get_facecolor()[0]
+            coll._group_color = own
+            inside, line, width = marker_colors(own, shape or "o", fill or "full",
+                                                edge, cfg.marker_edgewidth)
+            coll.set_facecolor(inside)
+            coll.set_edgecolor(line)
+            if width is not None:
+                coll.set_linewidth(width)
+        elif cfg.marker_edgewidth is not None:
             coll.set_linewidth(cfg.marker_edgewidth)
-        if cfg.marker_alpha is not None:
-            coll.set_alpha(cfg.marker_alpha)
+
+        alpha = pick(coll, "alpha", cfg.marker_alpha)
+        if alpha is not None:
+            coll.set_alpha(alpha)
+
+    # ── Boxes, violins, bars: the group color only ──────────────────────────────
+    for artist in (*ax.patches, *ax.collections):
+        if (isinstance(artist, PathCollection)
+                or not (artist.get_gid() or "").startswith("group:")):
+            continue
+        color = pick(artist, "color", None)
+        if color is not None:
+            artist.set_facecolor(color)
 
     # ── Line-based series (REE / spider patterns) ───────────────────────────────
     for line in ax.lines:
-        gid = line.get_gid() or ""
-        if gid == "reference":
+        if line.get_gid() == "reference":
             continue
-        # the curves of a group's samples carry its name as "group:<name>"
-        label = gid.removeprefix("group:") or line.get_label()
-        gstyle = cfg.group_styles.get(label, {}) if _is_data_label(label) else {}
-
         if cfg.line_width is not None:
             line.set_linewidth(cfg.line_width)
-
-        has_marker = line.get_marker() not in (None, "None", "")
-        size = gstyle.get("size", cfg.marker_size)
-        if size is not None and has_marker:
-            # scatter 'size' is area (pts²); line markersize is diameter (pts)
-            line.set_markersize(size ** 0.5 if size > 20 else size)
-
-        shape = gstyle.get("marker", cfg.marker_shape)
-        if shape and has_marker:
-            line.set_marker(shape)
-
-        color = gstyle.get("color", cfg.marker_color)
+        color = pick(line, "color", cfg.marker_color)
         if color is not None:
             line.set_color(color)
-            line.set_markerfacecolor(color)
+
+        if line.get_marker() in (None, "None", ""):
+            continue
+        size = pick(line, "size", cfg.marker_size)
+        if size is not None:
+            # scatter 'size' is area (pts²); line markersize is diameter (pts)
+            line.set_markersize(size ** 0.5 if size > 20 else size)
+        shape = pick(line, "marker", cfg.marker_shape)
+        fill = pick(line, "fill", cfg.marker_fill)
+        alpha = pick(line, "alpha", cfg.marker_alpha)
+        if not (shape or fill or color is not None or alpha is not None):
+            continue
+        inside, edge, width = marker_colors(line.get_color(), shape or "o", fill or "full",
+                                            None, cfg.marker_edgewidth)
+        if fill in ("ring", "dot", "half"):
+            line.set_marker(marker_path(shape or "o", fill))
+        elif shape:
+            line.set_marker(SHAPES.get(shape, shape) or marker_path(shape))
+        if alpha is not None and line.get_alpha() is None:
+            inside, edge = to_rgba(inside, alpha), to_rgba(edge, alpha)
+        line.set_markerfacecolor(inside)
+        line.set_markeredgecolor(edge)
+        if width is not None:
+            line.set_markeredgewidth(width)
 
 
 def customize(fig: Figure, config: PlotConfig | None = None,
@@ -406,7 +439,7 @@ def _merge_overrides(config: PlotConfig, ov: dict[str, Any]):
         "font_family": ("font", "family"),
         "font_size": ("font", "base_size"),
     }
-    direct = {"figsize", "facecolor", "dpi", "marker_size", "marker_shape",
+    direct = {"figsize", "facecolor", "dpi", "marker_size", "marker_shape", "marker_fill",
               "marker_color", "marker_edgecolor", "marker_edgewidth",
               "marker_alpha", "line_width", "group_styles"}
 

@@ -88,8 +88,8 @@ def boxplot(df, group_col=None, elements=None, log="auto", figsize=None) -> plt.
             bp = ax.boxplot(data, patch_artist=True, showfliers=True)
             # not the labels= argument: renamed in matplotlib 3.9, then removed
             ax.set_xticks(range(1, len(groups) + 1), [str(g) for g in groups])
-            for patch, c in zip(bp["boxes"], groups.values()):
-                patch.set_facecolor(c); patch.set_alpha(0.6)
+            for patch, (g, c) in zip(bp["boxes"], groups.items()):
+                patch.set(facecolor=c, alpha=0.6, gid=f"group:{g}")
             ax.tick_params(axis="x", labelrotation=45, labelsize=7)
         else:
             ax.boxplot(_clean(colvals), patch_artist=True)
@@ -152,12 +152,13 @@ def violin(df, group_col=None, elements=None, show_points=True,
             v = np.log10(v)
         return v
 
-    def _jitter(ax, pos, values, color):
+    def _jitter(ax, pos, values, color, group=""):
         if not show_points or len(values) == 0:
             return
         v = values if len(values) <= 500 else rng.choice(values, 500, replace=False)
         x = pos + rng.uniform(-0.12, 0.12, size=len(v))
-        ax.scatter(x, v, s=8, color=color, alpha=0.5, edgecolor="none", zorder=3)
+        ax.scatter(x, v, s=8, color=color, alpha=0.5, edgecolor="none", zorder=3,
+                   gid=f"group:{group}")
 
     def _format_log_axis(ax):
         """Show real values (10^tick) on a log-transformed axis with decade ticks."""
@@ -180,10 +181,9 @@ def violin(df, group_col=None, elements=None, show_points=True,
             if not data:
                 ax.set_visible(False); continue
             parts = ax.violinplot(data, showmedians=True)
-            for pc, c in zip(parts["bodies"], pal):
-                pc.set_facecolor(c); pc.set_alpha(0.45)
-            for k, (d, c) in enumerate(zip(data, pal), start=1):
-                _jitter(ax, k, d, c)
+            for k, (pc, d, c, g) in enumerate(zip(parts["bodies"], data, pal, present), start=1):
+                pc.set(facecolor=c, alpha=0.45, gid=f"group:{g}")
+                _jitter(ax, k, d, c, g)
             ax.set_xticks(range(1, len(present) + 1))
             ax.set_xticklabels([str(g) for g in present], rotation=45, fontsize=7)
         else:
@@ -246,7 +246,7 @@ def histogram(df, group_col=None, elements=None, bins=15, log="auto",
                 if use_log:
                     d = d[d > 0]
                 if len(d):
-                    ax.hist(d, bins=edges, alpha=0.5, label=str(g), color=c)
+                    ax.hist(d, bins=edges, alpha=0.5, label=str(g), color=c, gid=f"group:{g}")
             if i == 0:
                 ax.legend(fontsize=7, frameon=False)
         else:
@@ -358,9 +358,11 @@ def scatter_matrix(df, group_col=None, elements=None, max_n=5, figsize=None) -> 
                 if groups:
                     for g, c in groups.items():
                         sub = df[df[group_col] == g]
-                        ax.scatter(sub[cols[j]], sub[cols[i]], s=10, color=c, alpha=0.7)
+                        ax.scatter(sub[cols[j]], sub[cols[i]], s=10, color=c, alpha=0.7,
+                                   gid=f"group:{g}")
                 else:
-                    ax.scatter(df[cols[j]], df[cols[i]], s=10, color="#0072B2", alpha=0.7)
+                    ax.scatter(df[cols[j]], df[cols[i]], s=10, color="#0072B2", alpha=0.7,
+                               gid="group:")
             if i == n - 1:
                 ax.set_xlabel(cols[j], fontsize=8)
             else:
