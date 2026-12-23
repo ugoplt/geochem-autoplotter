@@ -17,3 +17,6 @@ examples/figures/
 
 # Playwright artifacts
 .playwright-mcp/
+
+# Demo build
+public/
