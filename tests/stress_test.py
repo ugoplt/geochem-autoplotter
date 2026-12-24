@@ -40,6 +40,7 @@ from geochem.diagrams import (
     boxplot, violin, histogram, correlation_heatmap,
     scatter_matrix, pca_biplot, dendrogram, density_scatter,
     measured_vs_recommended, depth_profile,
+    enrichment_factor, geoaccumulation, contamination, piper, schoeller, gibbs, ionic_balance,
 )
 
 ALL_DIAGRAMS = {
@@ -64,6 +65,8 @@ ALL_DIAGRAMS = {
     "density_scatter": (density_scatter, {}),
     "reference_materials": (measured_vs_recommended, {}),
     "depth_profile": (depth_profile, {"marks": "3-5 : F"}),
+    "enrichment": (enrichment_factor, {}), "geoaccumulation": (geoaccumulation, {}), "contamination": (contamination, {}),
+    "piper": (piper, {}), "schoeller": (schoeller, {}), "gibbs": (gibbs, {}), "ionic_balance": (ionic_balance, {}),
 }
 
 # Expected-failure: ValueError("...required") means "not enough data" — that's OK.
@@ -250,6 +253,14 @@ def gen_datasets():
     df["Rock_type"] = ["Core A"] * 12 + ["Core B"] * 12
     df["Illite (%)"] = np.linspace(5, 30, 24)
     ds.append(("46_cores", df, {"group": "Rock_type"}))
+
+    # Waters, two units, with zeros, blanks and values under the detection limit
+    ds.append(("47_waters", pd.DataFrame({
+        "Well": [f"W{i}" for i in range(20)], "Aquifer": ["Karst"] * 10 + ["Coast"] * 10,
+        "Ca2+ (mg/L)": np.linspace(20, 150, 20), "Mg2+ (mg/L)": np.linspace(2, 60, 20),
+        "Na+ (mg/L)": np.geomspace(3, 3000, 20), "K+ (mg/L)": [None, "<0.5"] * 10,
+        "HCO3- (meq/L)": np.linspace(2, 6, 20), "SO42- (mg/L)": [0, *np.linspace(1, 400, 19)],
+        "Cl- (mg/L)": np.geomspace(4, 5000, 20), "As (µg/L)": np.linspace(0.1, 30, 20)}), {"group": "Aquifer"}))
 
     return ds
 
