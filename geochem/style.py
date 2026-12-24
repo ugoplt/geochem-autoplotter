@@ -1,10 +1,17 @@
 """
 Publication-quality matplotlib style settings.
 """
+from pathlib import Path
+
 import matplotlib.pyplot as plt
 import matplotlib as mpl
 import numpy as np
 from matplotlib.ticker import LogFormatterSciNotation
+from matplotlib.font_manager import fontManager
+
+# Same widths as Calibri, under the SIL Open Font License (fonts/OFL.txt)
+for _file in sorted((Path(__file__).parent / "fonts").glob("*.ttf")):
+    fontManager.addfont(_file)
 
 PUBLICATION_RC = {
     # Figure
@@ -16,6 +23,8 @@ PUBLICATION_RC = {
     "font.family": "sans-serif",
     "font.sans-serif": ["Arial", "Helvetica", "DejaVu Sans"],
     "font.size": 10,
+    "mathtext.fontset": "dejavusans",
+    "mathtext.default": "it",
     "axes.titlesize": 11,
     "axes.labelsize": 10,
     "xtick.labelsize": 9,
@@ -56,6 +65,8 @@ PALETTE = [
 # matplotlib colormaps stand for a gradient, for groups that have an order (age, depth).
 PALETTES = {
     "Okabe-Ito": PALETTE,
+    # the usual colors of drawn logs: carbon, clays, water, oxides
+    "Log": ["#1C1D1A", "#38B44A", "#26ABE2", "#BF202F", "#F7941D", "#662D91", "#2E3192", "#A7A9AC"],
     # Paul Tol, https://sronpersonalpages.nl/~pault/
     "Tol bright": ["#4477AA", "#EE6677", "#228833", "#CCBB44", "#66CCEE", "#AA3377", "#BBBBBB"],
     "Tol vibrant": ["#EE7733", "#0077BB", "#33BBEE", "#EE3377", "#CC3311", "#009988", "#BBBBBB"],
