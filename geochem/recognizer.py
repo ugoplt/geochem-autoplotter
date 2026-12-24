@@ -35,6 +35,8 @@ class RecognizedDataset:
     df: pd.DataFrame
     columns: list[ColumnInfo] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)   # what load() changed or left out
+    sheet: str = ""                                  # sheet of the workbook that was read
+    sheets: list[str] = field(default_factory=list)  # every sheet with chemistry in it
 
     @property
     def majors(self) -> list[str]:
@@ -82,7 +84,8 @@ class RecognizedDataset:
 
         - drops unrecognized columns
         - when several headers map to the same element, keeps the column with
-          the MOST data (e.g. a sparse summary 'La' vs the full 'La139_ppm_mean')
+          the MOST data (e.g. a sparse summary 'La' vs the full 'La139_ppm_mean');
+          of a measured and an initial isotope ratio, the initial one
         - coerces numeric columns, handling detection-limit markers
           ("<0.5"→0.25, "b.d.l."/"n.d."/"-"→NaN) and decimal commas
         - converts every concentration: oxides in wt%, elements in ppm
@@ -96,23 +99,15 @@ class RecognizedDataset:
             if c.canonical:
                 canon_to_raws.setdefault(c.canonical, []).append(c.raw_name)
 
-        units = {c.raw_name: c.unit for c in self.columns}
         file_comma = _file_comma_style(
             self.df[c.raw_name] for c in self.columns
             if c.canonical and c.canonical not in text_meta)
 
         data = {}
         for canon, raws in canon_to_raws.items():
-            best_series, best_count = None, -1
-            for r in raws:
-                s = self.df[r]
-                if canon not in text_meta:
-                    s = _coerce_numeric(s, unit=units[r], target=_canonical_unit(canon),
-                                        file_comma=file_comma)
-                cnt = int(s.notna().sum())
-                if cnt > best_count:            # keep the most-populated candidate
-                    best_series, best_count = s, cnt
-            data[canon] = best_series.reset_index(drop=True)
+            found = {r: self.df[r] if canon in text_meta else self._numbers(r, file_comma)
+                     for r in raws}
+            data[canon] = found[_best_column(found)].reset_index(drop=True)
 
         labels = [c for c in keep if c in self.unknown]
         for c in labels:
@@ -127,6 +122,11 @@ class RecognizedDataset:
             out = out.dropna(axis=0, how="all", subset=numeric_cols).reset_index(drop=True)
         return out
 
+    def _numbers(self, raw_name: str, file_comma: str = "thousands") -> pd.Series:
+        column = next(c for c in self.columns if c.raw_name == raw_name)
+        return _coerce_numeric(self.df[raw_name], unit=column.unit, file_comma=file_comma,
+                               target=_canonical_unit(column.canonical))
+
     def summary(self) -> str:
         lines = ["=== Column recognition summary ==="]
         for group in ("major", "ree", "trace", "isotope", "metadata", "unknown"):
@@ -137,6 +137,21 @@ class RecognizedDataset:
                     tag = f"→ {c.canonical} ({c.unit})" if c.canonical else "→ NOT RECOGNIZED"
                     lines.append(f"  {c.raw_name:30s} {tag}")
         return "\n".join(lines)
+
+
+_INITIAL_RE = re.compile(r"(?:[)\]_\s(](?:initial|init|i|t)|(?<=sr|nd|pb)(?:initial|i|t))[)\]]?$")
+
+
+def _best_column(found: dict[str, pd.Series]) -> str:
+    """
+    Which of the columns of the same element to use: the fullest, the first when equal.
+    Initial isotope ratios go before the measured ones, unless they are mostly missing,
+    so that Sr and Nd are not taken at two different times.
+    """
+    counts = {raw: int(values.notna().sum()) for raw, values in found.items()}
+    initial = [raw for raw in counts if _INITIAL_RE.search(clean_text(raw))
+               and 2 * counts[raw] >= max(counts.values())]
+    return max(initial or counts, key=counts.get)
 
 
 # Tokens meaning "no value" → NaN
@@ -268,8 +283,11 @@ def _detect_group(canonical: str | None) -> str:
 
 
 def _score_columns(cols) -> int:
-    """How many headers in this iterable are recognized geochemical columns."""
-    return sum(1 for c in cols if recognize(str(c)) is not None)
+    """
+    How many headers in this iterable are recognized geochemical columns. "49Ti" is one
+    although its unit, which may be on the next row, is needed to read it.
+    """
+    return sum(1 for c in cols if recognize(str(c)) or recognize(f"{c} (ppm)"))
 
 
 def _filled(row) -> list[str]:
@@ -377,12 +395,59 @@ def _sheet_table(raw: pd.DataFrame) -> pd.DataFrame:
     return table
 
 
+def _unique_names(df: pd.DataFrame) -> pd.DataFrame:
+    """One name per column: "SiO2", " SiO2" → "SiO2", "SiO2.1", as pandas does."""
+    given = [str(c).strip() for c in df.columns]
+    names = []
+    for name in given:
+        base = re.sub(r"\.\d+$", "", name)
+        if base not in given and recognize(base):
+            name = base                          # the first of the two was empty
+        free, k = name, 0
+        while free in names:
+            k += 1
+            free = f"{name}.{k}"
+        names.append(free)
+    return df.set_axis(names, axis=1)
+
+
+TITLES = "Titre de section"
+
+
+def _titles_to_column(df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Papers write "Tonga rear arc" alone on a row above its samples: make it a column.
+    Lonely cells that are notes, or samples without analyses, stay as they are.
+    """
+    lonely = df.notna().sum(axis=1) == 1
+    if lonely.sum() < 2 or df.shape[1] < 4:
+        return df
+    titles = df[lonely].apply(lambda row: str(row.dropna().iloc[0]).strip(), axis=1)
+
+    def shape(name):
+        return re.sub(r"\d+", "0", str(name).strip())
+
+    # any text cell of the ordinary rows may be a sample name
+    texts = df[~lonely].select_dtypes(exclude="number").iloc[:, :3]
+    samples = {shape(v) for column in texts for v in texts[column].dropna()}
+    titles = titles[[len(t) <= 60 and re.search(r"[^\W\d]", t) is not None
+                     and parse_unit(t) is None and not _is_not_a_sample(t)
+                     and shape(t) not in samples for t in titles]]
+    if titles.nunique() < 2:
+        return df
+    column = titles.reindex(df.index).ffill()
+    rows = df[~lonely & (df.notna().sum(axis=1) > 0)].index
+    if column[rows].nunique() < 2:
+        return df
+    return df.assign(**{TITLES: column}).drop(index=titles.index).reset_index(drop=True)
+
+
 def _clean_frame(df: pd.DataFrame) -> pd.DataFrame:
     """Drop fully-empty columns and unnamed/blank-named columns."""
-    df = df.dropna(axis=1, how="all")
+    df = _unique_names(df.dropna(axis=1, how="all"))
 
     def unnamed(c):
-        return str(c).strip() == "" or str(c).startswith("Unnamed")
+        return c in ("", "nan", "None") or c.startswith("Unnamed")
 
     if df.shape[1] and unnamed(df.columns[0]) and _names_samples(df, df.columns[0]) \
             and not any(recognize(c) == "Sample" for c in df.columns):
@@ -418,16 +483,24 @@ def _pop_units_row(df: pd.DataFrame, mapping: dict) -> tuple[pd.DataFrame, dict[
     if df.empty:
         return df, {}
     cells = {raw: df[raw].iloc[0] for raw, canon in mapping.items()
-             if _canonical_unit(canon) in ("wt%", "ppm") and pd.notna(df[raw].iloc[0])}
+             if _canonical_unit(canon or recognize(f"{raw} (ppm)")) in ("wt%", "ppm")
+             and pd.notna(df[raw].iloc[0])}
     units = {raw: parse_unit(v) for raw, v in cells.items()}
     if not units or None in units.values():
         return df, {}
     return df.iloc[1:].reset_index(drop=True), units
 
 
+def _is_percent_of(first: pd.Series, second: pd.Series) -> bool:
+    """Ba 0.06 among the oxides, then Ba 614 among the traces: % and ppm."""
+    ratio = (_coerce_numeric(second) / _coerce_numeric(first)).replace(np.inf, np.nan).median()
+    return bool(5e3 < ratio < 2e4)
+
+
 def _recognize_table(df: pd.DataFrame) -> RecognizedDataset:
     """One table: orientation, rows that are not samples, units, meaning of the columns."""
-    df = _clean_frame(_maybe_transpose(df))
+    upright = _maybe_transpose(df)
+    df = _clean_frame(_titles_to_column(df) if upright is df else upright)
     mapping, notes = recognize_dataframe(df), []
 
     names = next((raw for raw, canon in mapping.items() if canon == "Sample"), None)
@@ -442,6 +515,23 @@ def _recognize_table(df: pd.DataFrame) -> RecognizedDataset:
             df = df[~extra].reset_index(drop=True)
 
     df, row_units = _pop_units_row(df, mapping)
+    # "49Ti" and "Titanium" need their unit to be understood
+    mapping |= {raw: recognize(f"{raw} ({unit})") or mapping[raw] for raw, unit in row_units.items()}
+    twice = []
+    for raw, canon in mapping.items():
+        again = f"{raw}.1"
+        if _canonical_unit(canon) == "ppm" and raw not in row_units and again in df \
+                and _is_percent_of(df[raw], df[again]):
+            mapping[raw], mapping[again] = None, canon
+            twice.append(raw)
+    if twice:
+        notes.append("Colonnes données deux fois, en % puis en ppm (celles en ppm sont utilisées) : "
+                     + ", ".join(twice))
+    masses = [raw for raw, canon in mapping.items() if canon is None and re.search(r"\d", raw)
+              and recognize(f"{raw} (ppm)") not in (None, *mapping.values())]
+    if len(masses) > 1:
+        notes.append("Colonnes sans unité, laissées de côté : " + ", ".join(masses)
+                     + f". Si ce sont des ppm, écris « {masses[0]} ppm » dans l'en-tête")
     if names is not None and mapping[names] is None and _names_samples(df, names) \
             and len(df) == df[names].notna().sum():
         mapping[names] = "Sample"
@@ -466,18 +556,16 @@ def _sample_keys(dataset: RecognizedDataset) -> pd.Series | None:
     return keys.astype(str).str.strip()
 
 
-def _join(base: RecognizedDataset, other: RecognizedDataset) -> str | None:
-    """Add to `base` the columns it lacks; the reason when nothing can be added."""
+def _join(base: RecognizedDataset, other: RecognizedDataset) -> bool:
+    """Add to `base` the columns it lacks, if both sheets describe the same samples."""
     left, right = _sample_keys(base), _sample_keys(other)
-    if left is None or right is None:
-        return "noms d'échantillons absents ou répétés"
-    if 2 * right.isin(left).sum() < min(len(left), len(right)):
-        return "autres échantillons"
+    if left is None or right is None or 2 * right.isin(left).sum() < min(len(left), len(right)):
+        return False
     known = {c.canonical for c in base.columns if c.canonical}
     added = [c for c in other.columns
              if c.raw_name not in base.df and c.canonical not in known]
     if not added:
-        return "mêmes colonnes"
+        return False
 
     joined = base.df.set_axis(left).join(other.df[[c.raw_name for c in added]].set_axis(right),
                                          how="outer")
@@ -487,14 +575,17 @@ def _join(base: RecognizedDataset, other: RecognizedDataset) -> str | None:
     base.df = joined.reset_index(drop=True)
     base.columns += added
     base.notes += [note for note in other.notes if note not in base.notes]
-    return None
+    return True
 
 
-def _load_excel(path: Path) -> RecognizedDataset:
-    """The richest sheet, completed by the sheets that describe the same samples."""
+def _load_excel(path: Path, sheet: str | None = None) -> RecognizedDataset:
+    """
+    The sheet asked for, else the richest one, completed by the sheets that describe
+    the same samples.
+    """
     # named, because the default engines depend on the pandas version
     engine = "calamine" if path.suffix.lower() == ".xls" else "openpyxl"
-    sheets = {}
+    tables = {}
     with pd.ExcelFile(path, engine=engine) as xls:
         for name in xls.sheet_names:
             try:
@@ -502,19 +593,23 @@ def _load_excel(path: Path) -> RecognizedDataset:
             except AttributeError:               # a sheet that is only a chart
                 continue
             if not raw.empty:
-                sheets[name] = _recognize_table(_sheet_table(raw))
-    if not sheets:
+                tables[name] = _recognize_table(_sheet_table(raw))
+    if not tables:
         raise ValueError("classeur vide")
-    main = max(sheets, key=lambda n: sum(c.canonical is not None for c in sheets[n].columns))
-    dataset, joined = sheets.pop(main), [main]
-    for name, other in sheets.items():
-        problem = _join(dataset, other)
-        if problem is None:
-            joined.append(name)
-        elif _chemistry(other):
-            dataset.notes.append(f"Feuille « {name} » non lue : {problem}")
-    if len(joined) > 1:
-        dataset.notes.insert(0, "Feuilles réunies par nom d'échantillon : " + ", ".join(joined))
+    sheets = [name for name, table in tables.items() if _chemistry(table)]
+    if sheet is not None and sheet not in sheets:
+        raise ValueError(f"pas de chimie dans une feuille « {sheet} ». Feuilles possibles : "
+                         + ", ".join(sheets))
+    main = sheet or max(tables, key=lambda n: sum(c.canonical is not None for c in tables[n].columns))
+    dataset = tables.pop(main)
+    dataset.sheet, dataset.sheets = main, sheets
+    joined = [name for name, table in tables.items() if _join(dataset, table)]
+    apart = [name for name in sheets if name not in (main, *joined)]
+    if joined:
+        dataset.notes.insert(0, "Feuilles réunies par nom d'échantillon : " + ", ".join([main, *joined]))
+    if apart:
+        dataset.notes.append(f"Feuille « {main} » lue. Laissées de côté (autres échantillons, noms "
+                             "répétés ou mêmes colonnes) : " + ", ".join(apart))
     return dataset
 
 
@@ -534,18 +629,37 @@ def _limit_notes(dataset: RecognizedDataset) -> list[str]:
     return notes
 
 
-def load(path: str | Path) -> RecognizedDataset:
+def _isotope_notes(dataset: RecognizedDataset) -> list[str]:
+    """Which ratio is used when a table gives the measured and the initial one."""
+    notes = []
+    for ratio in sorted({c.canonical for c in dataset.columns if c.group == "isotope"}):
+        found = {c.raw_name: dataset._numbers(c.raw_name)
+                 for c in dataset.columns if c.canonical == ratio}
+        found = {raw: values for raw, values in found.items() if values.notna().any()}
+        if len(found) > 1:
+            used = _best_column(found)
+            notes.append(f"{ratio} : colonne « {used} » utilisée, pas "
+                         + ", ".join(f"« {raw} »" for raw in found if raw != used))
+    return notes
+
+
+def load(path: str | Path, sheet: str | None = None) -> RecognizedDataset:
     """Load a CSV or Excel file and recognize all geochemical columns.
+
+    sheet : sheet of the workbook to read; by default the one with the most
+            recognized columns. `sheets` lists those that hold chemistry.
 
     Robust to: wrong/auto delimiters, decimal commas, titles above the table,
     blank or ragged rows, UTF-8 BOM and UTF-16, transposed tables, trailing empty
-    columns, rows of detection limits, methods or averages, and Excel files with
-    majors and traces on separate sheets. `notes` says what was changed or left out.
+    columns, rows of detection limits, methods or averages, rows that only name the
+    group of the next samples, and Excel files with majors and traces on separate sheets. `notes` says what was changed or left out.
     """
     path = Path(path)
     if path.suffix.lower() in (".xlsx", ".xls"):
-        dataset = _load_excel(path)
+        dataset = _load_excel(path, sheet)
+    elif sheet is not None:
+        raise ValueError("seul un classeur Excel a des feuilles")
     else:
         dataset = _recognize_table(_read_csv_smart(path))
-    dataset.notes += _limit_notes(dataset)
+    dataset.notes += _isotope_notes(dataset) + _limit_notes(dataset)
     return dataset

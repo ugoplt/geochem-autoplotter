@@ -134,19 +134,14 @@ ALIASES = {
     "Lu": ["lu", "lutetium", "lutécium", "lu_ppm", "lu(ppm)"],
 
     # ── ISOTOPES & RATIOS ─────────────────────────────────────────────────────
-    "87Sr/86Sr": [
-        "87sr/86sr", "sr87/sr86", "sr_ratio", "87sr86sr",
-        "sr isotope", "rapportsrisotopique",
-    ],
-    "143Nd/144Nd": [
-        "143nd/144nd", "nd143/nd144", "nd_ratio", "143nd144nd",
-        "nd isotope",
-    ],
-    "206Pb/204Pb": ["206pb/204pb", "pb206/pb204", "pb_ratio1"],
-    "207Pb/204Pb": ["207pb/204pb", "pb207/pb204", "pb_ratio2"],
-    "208Pb/204Pb": ["208pb/204pb", "pb208/pb204", "pb_ratio3"],
-    "eNd": ["end", "εnd", "epsilon_nd", "epsilonnd", "end(t)", "εnd(t)",
-            "epsilonnd(t)", "end(i)", "εnd(i)"],
+    # and every way to write the two masses, added below
+    "87Sr/86Sr": ["sr_ratio", "sr isotope", "rapportsrisotopique"],
+    "143Nd/144Nd": ["nd_ratio", "nd isotope"],
+    "206Pb/204Pb": ["pb_ratio1"],
+    "207Pb/204Pb": ["pb_ratio2"],
+    "208Pb/204Pb": ["pb_ratio3"],
+    "eNd": [name + time for name in ("end", "εnd", "epsilonnd", "epsilon_nd")
+            for time in ("", "(t)", "(i)", "(0)", "_t", "_i", "_0")],
     "eSr": ["esr", "εsr", "epsilon_sr", "epsilonsr"],
 
     # ── METADATA ──────────────────────────────────────────────────────────────
@@ -200,12 +195,26 @@ _AMBIGUOUS = {"fet", "fe_t", "fe(t)", "fetot", "fe_tot", "fetotal", "fe_total",
 ISOTOPE_RATIOS = ("87Sr/86Sr", "143Nd/144Nd",
                   "206Pb/204Pb", "207Pb/204Pb", "208Pb/204Pb")
 
+for _ratio in ISOTOPE_RATIOS:
+    _heavy, _light = re.findall(r"(\d+)([A-Z][a-z])", _ratio)
+    for _sep in ("/", "_", "-", ""):
+        ALIASES[_ratio] += ["".join(_heavy) + _sep + "".join(_light),
+                            "".join(_heavy[::-1]) + _sep + "".join(_light[::-1])]
+
+OXIDES = {c for c in ALIASES if re.fullmatch(r"[A-Z][a-z]?\d?O\d?", c)}
+
+# The only names where a typing error is forgiven. A formula is read, never guessed:
+# SO2 is not SiO2, εHf is not εNd, chlorite is not chlorine.
+_WORDS = {"Sample", "Latitude", "Longitude", "Altitude", "Rock_type", "Total", "LOI"}
+
 # Build reverse lookup: alias → canonical. Keys carry no space, like normalize().
 _REVERSE: dict[str, str] = {}
 for canonical, variants in ALIASES.items():
     for v in variants:
         # first definition wins (oxide word forms keep priority)
         _REVERSE.setdefault(clean_text(v).replace(" ", ""), canonical)
+
+_WORD_ALIASES = [alias for alias, canonical in _REVERSE.items() if canonical in _WORDS and len(alias) > 4]
 
 
 def normalize(raw: str) -> str:
@@ -222,6 +231,8 @@ _REJECT_SUBSTR = (
 )
 
 # LA-ICP-MS / iolite style:  El[mass]_unit[_mean]  e.g.  Mg24_ppm_mean, P31_ppm
+# and, once the unit is known, the mass alone: "49Ti", "La139"
+_MASS_RE = re.compile(r"(?:\d{2,3}|[79])([a-z]{1,2})|([a-z]{1,2})(?:\d{2,3}|[79])")
 _LAICPMS_RE = re.compile(r"^\s*([A-Za-z]{1,2})\d{0,3}_(?:ppm|ppb|wt%?|pct|mass)(?:_(?:mean|median))?\s*$", re.I)
 
 # "Age", "Age (Ma)": the age of the sample. Spot ages, errors and dates are not.
@@ -240,6 +251,15 @@ def _recognize_laicpms(raw: str) -> str | None:
     return sym if sym in ALIASES else None
 
 
+def _recognize_mass(key: str) -> str | None:
+    """'49ti' → 'Ti'. 206Pb or 235U are parts of the lead and the uranium, not the content."""
+    m = _MASS_RE.fullmatch(key)
+    symbol = next(filter(None, m.groups())).capitalize() if m else None
+    if symbol not in ALIASES or {"Pb": "208", "U": "238"}.get(symbol, "") not in key:
+        return None
+    return symbol
+
+
 def _recognize_isotope_ratio(name: str) -> str | None:
     """Exact spellings only: 206Pb/238U or a ±2s column must not slip through."""
     key = _RATIO_SUFFIX_RE.sub("", re.sub(r"[\s()\[\]_]", "", name))
@@ -251,7 +271,7 @@ def recognize(raw: str) -> str | None:
     """
     Return canonical element name for a column header, or None if unrecognized.
     Order: isotope ratio → reject uncertainty/derived columns → exact match →
-    LA-ICP-MS pattern → fuzzy.
+    LA-ICP-MS pattern → typing errors in plain words.
     """
     name, unit = split_unit(raw)
     if "/" in name:
@@ -261,20 +281,23 @@ def recognize(raw: str) -> str | None:
     if any(tok in name for tok in _REJECT_SUBSTR):
         return None
     key = re.sub(r"_(mean|median)$", "", re.sub(r"\s+", "", name))
+    key = re.sub(r"^\[([a-z]+)\]$", r"\1", key)                 # "[U]", a concentration
     if key in _AMBIGUOUS:
         return None
     if unit in ("ppm", "ppb", "ppt") and key in _ELEMENT_WORDS:
         return _ELEMENT_WORDS[key]
     if key in _REVERSE:
         return _REVERSE[key]
-    hit = _recognize_laicpms(raw)
+    hit = _recognize_laicpms(raw) or (_recognize_mass(key) if unit else None)
     if hit:
         return hit
-    # fuzzy fallback (cutoff 0.82 to avoid false positives)
-    matches = get_close_matches(key, _REVERSE.keys(), n=1, cutoff=0.82)
-    if matches:
-        return _REVERSE[matches[0]]
-    return None
+    # "SiO[2]", "SiO_2", and the mark of a footnote: "SiO2b", "K2O*"
+    formula = re.sub(r"(?<=[a-z])[\[_](\d)\]?", r"\1", key)
+    for oxide in (formula, re.sub(r"[a-d*#†‡]$", "", formula)):
+        if _REVERSE.get(oxide) in OXIDES | {"LOI"}:
+            return _REVERSE[oxide]
+    close = get_close_matches(key, _WORD_ALIASES, n=1, cutoff=0.82)
+    return _REVERSE[close[0]] if close else None
 
 
 def recognize_dataframe(df) -> dict[str, str | None]:
