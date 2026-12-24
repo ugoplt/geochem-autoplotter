@@ -25,9 +25,10 @@ from geochem.catalog import (
     OUTLINES, PALETTE_LABELS, SHAPE_LABELS, file_name, group_columns,
 )
 from geochem.diagrams import (
-    boxplot, density_scatter, histogram, measured_vs_recommended, pca_biplot, rb_sr_isochron,
+    boxplot, density_scatter, depth_profile, histogram, measured_vs_recommended, pca_biplot, rb_sr_isochron,
     ree_normalized, scatter_matrix, sm_nd_isochron, spider_normalized, sr_nd, violin,
 )
+from geochem.diagrams.profile import BAND, profile_columns
 from geochem.diagrams.standards import REE_STANDARDS, SPIDER_STANDARDS, STANDARDS
 from geochem.customize import customize, PlotConfig
 from geochem.diagrams.stats import _chemistry_cols, group_colors
@@ -50,6 +51,7 @@ EXAMPLES = {"Roches totales": ("Rock_type", "Majeurs"),
             "Arizona": ("Rock_type", "Majeurs"),
             "Ophiolite d'Oman": ("Rock_type", "Majeurs"),
             "Isochrones d'Arizona": ("Sample", "Isotopes"),
+            "Carottes de sédiments": ("Site", "Coupes et carottes"),
             "Zircons d'Alaska (USGS)": ("Période", "Fertilité")}
 
 # Published tables, credited in examples/published/README.md: (file, credit)
@@ -62,6 +64,8 @@ PUBLISHED = {
     "Isochrones d'Arizona": ("arizona_micas.csv", "254 analyses Rb-Sr de 5 roches : Lamont (2024), "
                              "CC BY 4.0, [doi:10.5281/zenodo.13763104]"
                              "(https://doi.org/10.5281/zenodo.13763104)"),
+    "Carottes de sédiments": ("stockholm_sediments.csv", "9 carottes côtières : Paul et al. (2024), CC BY 4.0, "
+                              "[doi:10.5281/zenodo.12759164](https://doi.org/10.5281/zenodo.12759164)"),
     "Ophiolite d'Oman": ("oman_ophiolite.csv", "66 roches : VanTongeren et al. (2021), CC0, "
                          "[doi:10.5061/dryad.c59zw3r6v](https://doi.org/10.5061/dryad.c59zw3r6v)"),
 }
@@ -293,13 +297,15 @@ with st.sidebar:
                             valid=lambda v: isinstance(v, str))
         title_size = kept_slider("Taille du titre", "title_size", 12, 8, 24)
         title_bold = kept_check("Titre en gras", "title_bold", True)
-        font_family = kept_choice("Police", "font", ["sans-serif", "serif", "Arial", "Helvetica",
+        font_family = kept_choice("Police", "font", ["sans-serif", "serif", "Carlito", "Arial", "Helvetica",
                                                      "DejaVu Sans", "Times New Roman"])
         base_font = kept_slider("Taille de police (axes/ticks)", "font_size", 10, 6, 18)
     with st.expander("Axes"):
         label_size = kept_slider("Taille des labels d'axes", "label_size", 11, 6, 20)
         tick_size = kept_slider("Taille des ticks", "tick_size", 9, 6, 18)
         show_grid = kept_check("Afficher la grille", "grid")
+        bands = kept_check("Titres en bandeaux, cadres épais (style poster)", "bands")
+        band_color = kept_color("Couleur des bandeaux", "band_color", BAND)
     with st.expander("Points (forme · intérieur · couleur · taille · opacité)",
                      expanded=bool(group_col)):
         show_symbols = st.toggle("Voir tous les symboles")
@@ -412,6 +418,16 @@ with st.sidebar:
             options |= {fn: {"elements": elements} for fn in (boxplot, violin, histogram)}
         if len(elements) > 1:
             options[scatter_matrix] = {"elements": elements[:6]}
+    if {"Depth", "Height"} & set(df):
+        with st.expander("Coupe ou carotte", expanded=True):
+            cores = sorted(df[group_col].dropna().astype(str).unique()) if group_col else []
+            core = st.selectbox("Carotte", [None, *cores], key="core",
+                                format_func=lambda c: c or "Toutes ensemble") if len(cores) > 1 else None
+            columns = st.multiselect("Colonnes (vide : choix automatique, 10 au plus)", profile_columns(df), key="columns")
+            marks = st.text_area("Événements, un par ligne", key="marks", placeholder="1,02 - 1,83 : F\n0 : E2",
+                                 help="Une profondeur ou un intervalle, puis son nom.")
+            options[depth_profile] = {"unit": dataset.level_unit, "only": core, "elements": columns,
+                                      "marks": marks, "band": band_color}
     with st.expander("Légende"):
         legend_loc = kept_choice("Position de la légende", "legend_loc",
                                  ["best", "upper right", "upper left",
@@ -452,7 +468,8 @@ def build_config() -> PlotConfig:
     cfg.y.label_fontsize = label_size
     cfg.x.tick_fontsize = tick_size
     cfg.y.tick_fontsize = tick_size
-    if show_grid:
+    cfg.band_color = band_color if bands else None
+    if show_grid and not bands:
         cfg.x.grid = True
         cfg.y.grid = True
         cfg.x.grid_alpha = 0.3

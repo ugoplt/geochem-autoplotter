@@ -91,6 +91,7 @@ const EXAMPLES = {
   oman: "Ophiolite d’Oman (VanTongeren et al., 2021)",
   arizona_micas: "Isochrones Rb-Sr d’Arizona (Lamont, 2024)",
   zircons: "Zircons d’Alaska (Kreiner & Vazquez, 2022)",
+  stockholm: "Carottes de sédiments (Paul et al., 2024)",
 };
 let opening = false;
 
@@ -959,6 +960,7 @@ function ownField() {
   if (current === "Spectre, autre normalisation") return normField("norm_ree");
   if (current === "Spider, autre normalisation") return normField("norm_spider");
   if (current === "Matériaux de référence") return accuracyField();
+  if (current === "Profil en profondeur") return profileField();
   if (current === "Sr-Nd") return ageField();
   if (current.startsWith("Isochrone")) return isochronField();
   if (current === "Densité de points (2D)") {
@@ -984,6 +986,33 @@ function normField(key) {
   };
   source();
   return el("div", {}, field("Normaliser à", node), from);
+}
+
+/** The columns of a log: which core, which elements or minerals, which events across. */
+function profileField() {
+  const columns = tags(info.columns_of_profile, settings.columns,
+    (v, on) => change({ columns: toggled(settings.columns, v, on) }, 300));
+  const marks = el("textarea", { rows: 3, value: settings.marks, placeholder: "1,02 - 1,83 : F\n0 : E2",
+    oninput: () => change({ marks: marks.value }, 500) });
+  return el("div", {},
+    info.groups.length > 1 ? field("Carotte ou coupe", select([["Toutes ensemble", ""], ...info.groups.map(g => [g.name, g.name])],
+      info.groups.some(g => g.name === settings.core) ? settings.core : "", v => change({ core: v }))) : null,
+    el("div", { className: "field" }, el("div", { className: "label" }, "Colonnes"), columns,
+      el("p", {}, "Aucune choisie : choix automatique. 10 au plus.")),
+    field("Événements", marks, { hint: "Un par ligne : une profondeur ou un intervalle, puis son nom." }),
+    paletteSelect("Couleurs des colonnes", "column_colors"));
+}
+
+const paletteSelect = (label, key) => selectField(label, key, options.palettes.map(([name, id]) => [name, id]));
+
+/** The look of every figure, in one choice. */
+function lookField() {
+  const color = field("Couleur des bandeaux", el("input", { type: "color", value: settings.band_color,
+    oninput: e => change({ band_color: e.target.value }, 80) }));
+  return el("div", {}, field("Style des figures", select([["Simple", "simple"], ["Poster : bandeaux et cadres épais", "band"]], settings.look, v => {
+    change(v === "band" ? { look: v, font: "Carlito", palette: "Log" } : { look: v, font: "sans-serif", palette: "Okabe-Ito" });
+    buildPanel();
+  })), settings.look === "band" || current === "Profil en profondeur" ? color : null);
 }
 
 /** Where the recommended values come from, and the measured ones beside them. */
@@ -1109,7 +1138,7 @@ function titleField() {
 // Kept out of the settings file: they belong to one table, not to a style
 const TABLE_ONLY = ["impossible", "totals", "total_min", "total_max", "outliers", "threshold", "per_group", "drop", "hide_materials",
                     "points", "named", "names_col", "density_x", "density_y", "age", "age_column",
-                    "iso_by_group", "iso_x", "iso_y"];
+                    "iso_by_group", "iso_x", "iso_y", "columns", "core", "marks"];
 
 function keepField() {
   const file = el("input", { type: "file", accept: ".json", hidden: true, onchange: async () => {
@@ -1166,6 +1195,7 @@ function buildPanel() {
     removedField(),
     ownField(),
     materialsField(),
+    lookField(),
     field("Colorer par", select([["Une seule couleur", null], ...info.group_options.map(c => [c === "Rock_type" ? "Lithologie" : c, c])],
       settings.group, v => { change({ group: v }); buildPanel(); })),
     pointsForAll(),
@@ -1189,7 +1219,7 @@ function buildPanel() {
       titleField(),
       rangeField("Taille du titre", "title_size", [8, 24, 1]),
       check("Titre en gras", "title_bold"),
-      selectField("Police", "font", [["Sans empattement", "sans-serif"], ["Avec empattement", "serif"]]),
+      selectField("Police", "font", [["Sans empattement", "sans-serif"], ["Avec empattement", "serif"], ["Carlito, proche de Calibri", "Carlito"]]),
       rangeField("Taille du texte", "font_size", [6, 18, 1]),
       rangeField("Taille des noms d’axes", "label_size", [6, 20, 1]),
       rangeField("Taille des graduations", "tick_size", [6, 18, 1]),
