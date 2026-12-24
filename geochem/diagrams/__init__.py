@@ -2,7 +2,7 @@ from .major import harker, tas, afm, k2o_sio2, anorthite_alkali, shand
 from .ree import ree_pattern, la_yb_yb, eu_anomaly
 from .spider import spider_pm, spider_morb
 from .trace import nb_y_zr_y, zr_ti, th_yb_nb_yb, la_yb_nb_yb, cr_ni, zr_nb
-from .isotopes import sr_nd, pb_pb, sr_nd_mantle_array
+from .isotopes import sr_nd, pb_pb, rb_sr_isochron, sm_nd_isochron, sr_nd_mantle_array
 from .fertility import sr_y, la_yb, fertility_crossplot, zircon_fertility
 from .zircon import zircon_redox
 from .stats import (

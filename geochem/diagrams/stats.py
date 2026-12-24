@@ -11,6 +11,7 @@ from matplotlib.patches import FancyArrowPatch
 from matplotlib.ticker import MaxNLocator, NullFormatter
 import pandas as pd
 
+from ..recognizer import COMPANIONS
 from ..style import log_scale, no_minor_ticks, shared_legend, spans_orders
 
 _TEXT_META = {"Sample", "Rock_type"}
@@ -24,7 +25,7 @@ def _short(name, longest=24) -> str:
 
 def _numeric_cols(df: pd.DataFrame) -> list[str]:
     return [c for c in df.columns
-            if c not in _TEXT_META and pd.api.types.is_numeric_dtype(df[c])]
+            if c not in _TEXT_META and c not in COMPANIONS and pd.api.types.is_numeric_dtype(df[c])]
 
 
 # Numeric columns that are not chemistry: no business in a PCA or a correlation
