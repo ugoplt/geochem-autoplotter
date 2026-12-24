@@ -11,15 +11,15 @@ import pandas as pd
 from pathlib import Path
 from dataclasses import dataclass, field
 
-from .aliases import recognize_dataframe, ALIASES, recognize
+from .aliases import ALIASES, ISOTOPE_RATIOS, recognize, recognize_dataframe
 from .units import clean_text, factor, parse_unit, split_unit
 
 # Which canonical names belong to which geochemical group
 MAJOR_OXIDES = {"SiO2","TiO2","Al2O3","Fe2O3","FeO","Fe2O3T","FeOT","MnO","MgO","CaO","Na2O","K2O","P2O5","Cr2O3","NiO","LOI","Total"}
 REE = {"La","Ce","Pr","Nd","Sm","Eu","Gd","Tb","Dy","Ho","Er","Tm","Yb","Lu"}
-TRACES = set(ALIASES.keys()) - MAJOR_OXIDES - REE - {"87Sr/86Sr","143Nd/144Nd","206Pb/204Pb","207Pb/204Pb","208Pb/204Pb","eNd","eSr","Sample","Latitude","Longitude","Altitude","Rock_type","Age"}
-ISOTOPES = {"87Sr/86Sr","143Nd/144Nd","206Pb/204Pb","207Pb/204Pb","208Pb/204Pb","eNd","eSr"}
+ISOTOPES = {*ISOTOPE_RATIOS, "eNd", "eSr"}
 METADATA = {"Sample","Latitude","Longitude","Altitude","Rock_type","Age"}
+TRACES = set(ALIASES.keys()) - MAJOR_OXIDES - REE - ISOTOPES - METADATA
 
 
 @dataclass
@@ -74,6 +74,16 @@ class RecognizedDataset:
                 return c.canonical or c.raw_name
         raise ValueError(f"No column named '{name}'. Available columns: "
                          + ", ".join(str(c.raw_name) for c in self.columns))
+
+    @property
+    def initial(self) -> set[str]:
+        """Isotope columns of canonical_df() that already are at the age of the rock."""
+        found = set()
+        for ratio in {c.canonical for c in self.columns} & {"87Sr/86Sr", "143Nd/144Nd", "eNd"}:
+            columns = {c.raw_name: self._numbers(c.raw_name) for c in self.columns if c.canonical == ratio}
+            if _INITIAL_RE.search(clean_text(_best_column(columns))):
+                found.add(ratio)
+        return found
 
     def canonical_df(self, keep: list[str] = ()) -> pd.DataFrame:
         """
