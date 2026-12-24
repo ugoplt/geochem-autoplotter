@@ -1063,6 +1063,8 @@ function ownField() {
   if (current === "Profil en profondeur") return profileField();
   if (current === "Sr-Nd") return ageField();
   if (["Facteur d'enrichissement", "Géoaccumulation (Igeo)", "Contamination (CF, PLI)"].includes(current)) return pollutionField();
+  if (current === "Seuils écologiques (TEC, PEC)") return thresholdField();
+  if (current === "Eau potable (UE, OMS)") return drinkingField();
   if (current === "Gibbs") return el("div", {}, el("p", { className: "note" },
     "Gibbs n’a pas donné d’équation pour les limites entre ses trois domaines : ils sont nommés à leur place, pas tracés."));
   if (current === "Balance ionique") return el("div", {}, el("p", { className: "note" },
@@ -1110,10 +1112,31 @@ function pollutionField() {
     selectField("Fond géochimique", "background", known), from,
     current === "Facteur d'enrichissement" ? selectField("Élément de référence", "reference",
       [["Automatique", null], ...info.references.map(e => [e, e])]) : null,
-    el("div", { className: "field" }, el("div", { className: "label" }, "Métaux"),
-      tags(info.metals, settings.metals, (v, on) => change({ metals: toggled(settings.metals, v, on) }, 300)),
-      el("p", {}, "Aucun choisi : tous.")),
+    metalField(info.metals),
     el("p", { className: "note" }, "Un enrichissement n’est pas toujours une pollution : Mo, U, V et Cd s’accumulent aussi dans les fonds sans oxygène."));
+}
+
+const metalField = metals => el("div", { className: "field" }, el("div", { className: "label" }, "Métaux"),
+  tags(metals, settings.metals, (v, on) => change({ metals: toggled(settings.metals, v, on) }, 300)),
+  el("p", {}, "Aucun choisi : tous."));
+
+/** Limits for the animals living in the sediment. */
+const thresholdField = () => el("div", {}, metalField(info.limited),
+  el("p", { className: "note" }, "Sous le TEC, un effet sur les animaux du fond est peu probable ; au-dessus du PEC, il est probable. ",
+    "Seuils établis pour des sédiments d’eau douce, à prendre avec prudence en mer ou pour un sol. Source : ", doi("10.1007/s002440010075")));
+
+/** Limits for drinking water. */
+function drinkingField() {
+  const from = el("p", { className: "note" });
+  const source = () => {
+    const [, , where] = options.guidelines.find(([id]) => id === settings.guideline);
+    from.replaceChildren(settings.guideline === "EU_2020" ? "Plomb et chrome : limites en vigueur, abaissées à 5 et 25 µg/L au plus tard en 2036. * : indicateur de qualité, pas une limite de santé. "
+      : "L’OMS ne fixe pas de valeur pour Na, Cl, SO₄ et Fe. ", el("a", { href: where, target: "_blank", rel: "noopener" }, "Lire le texte"));
+  };
+  sync.push(source);
+  source();
+  return el("div", {}, selectField("Limites", "guideline", options.guidelines.map(([id, label]) => [label, id])), from,
+    el("p", { className: "note" }, "Sous toutes ces limites, une eau n’est pas forcément potable : bactéries, pesticides et solvants ne sont pas vus ici."));
 }
 
 /** The columns of a log: which core, which elements or minerals, which events across. */

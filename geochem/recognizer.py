@@ -205,6 +205,8 @@ class RecognizedDataset:
         numeric_cols = [c for c in out.columns if c not in text_meta and c not in labels]
         if numeric_cols:
             out = out.dropna(axis=0, how="all", subset=numeric_cols)
+        if self.water:
+            out.attrs["water"] = True              # once in ppm, nothing else tells it from a rock
         return out.reset_index(drop=True) if reset else out
 
     def _companions(self, ratio, raws, used, file_comma) -> dict[str, pd.Series]:

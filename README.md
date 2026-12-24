@@ -298,6 +298,19 @@ Formules et limites relues dans [Kırat & Erdem (2024)](https://doi.org/10.5281/
 les réunissent. Les fonds sont lus dans pyrolite. ⚠️ Un enrichissement n'est pas toujours une pollution :
 Mo, U, V et Cd s'accumulent aussi dans les sédiments déposés sans oxygène.
 
+![Métaux de deux carottes de Stockholm face aux seuils TEC et PEC](docs/sediment_quality.png)
+
+`sediment_quality` place les teneurs face aux seuils de MacDonald et al. (2000),
+[10.1007/s002440010075](https://doi.org/10.1007/s002440010075), en ppm de sédiment sec. Sous le TEC, un effet
+sur les animaux du fond est peu probable ; au-dessus du PEC, il est probable. Le pourcentage sous chaque métal
+est la part d'échantillons au-dessus du PEC. ⚠️ Ces seuils valent pour l'eau douce ; celui du mercure (PEC) n'a
+pas pu être vérifié par ses auteurs, faute d'échantillons.
+
+| | As | Cd | Cr | Cu | Pb | Hg | Ni | Zn |
+|---|---|---|---|---|---|---|---|---|
+| TEC | 9,79 | 0,99 | 43,4 | 31,6 | 35,8 | 0,18 | 22,7 | 121 |
+| PEC | 33,0 | 4,98 | 111 | 149 | 128 | 1,06 | 48,6 | 459 |
+
 ![Diagramme de Piper des eaux souterraines du Yucatán](docs/piper.png)
 
 **Eaux.** Les ions se lisent en `mg/L`, `µg/L`, `ng/L`, `meq/L`, `mmol/L` ou `µmol/L`, sous toutes leurs
@@ -305,6 +318,14 @@ Mo, U, V et Cd s'accumulent aussi dans les sédiments déposés sans oxygène.
 comme des ppm. La géométrie du Piper est recalculée depuis sa définition. Gibbs (1970) n'a pas donné
 d'équation pour les limites de ses trois domaines : ils sont nommés, pas tracés. Le bilan ionique
 retrouve celui publié pour 1647 eaux du Yucatán, à 0,002 % près en médiane.
+
+`drinking_water` divise chaque teneur par sa limite pour l'eau potable, lue dans le texte officiel :
+[directive (UE) 2020/2184](https://eur-lex.europa.eu/eli/dir/2020/2184/oj) (`guideline="EU_2020"`) ou
+[recommandations de l'OMS, édition 2026](https://iris.who.int/handle/10665/385570) (`guideline="WHO_2026"`).
+Pour l'UE, plomb (10 µg/L) et chrome (50 µg/L) sont les limites en vigueur ; elles passent à 5 et 25 µg/L au plus
+tard le 12 janvier 2036. Na, Cl, SO₄, NH₄, Al, Fe et Mn y sont des indicateurs, marqués d'une étoile, pas des
+limites de santé. ⚠️ Une eau sous toutes ces limites n'est pas forcément potable : bactéries, pesticides et
+solvants ne sont pas vus ici. L'azote des nitrates (`NO3-N`) n'est pas lu comme du nitrate.
 
 ### Le long d'une coupe ou d'une carotte
 
@@ -597,7 +618,7 @@ python -m pytest                 # lecture des colonnes, unités, limites, appli
 python tests/stress_test.py      # banc de robustesse, quelques minutes
 ```
 
-Le banc passe **47 tableurs × 46 diagrammes = 2162 exécutions** (en-têtes sales,
+Le banc passe **47 tableurs × 48 diagrammes = 2256 exécutions** (en-têtes sales,
 données trouées, limites de détection, zéros/négatifs, échantillon unique, Excel
 multi-feuilles, préambule, décimale européenne, unités dans les cellules, tableau
 transposé, fichier de 5000 lignes…). Chaque figure est exportée en PDF et en PNG, et

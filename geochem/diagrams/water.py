@@ -29,6 +29,11 @@ DIAMOND = Path([(1 + _GAP / 2, _GAP * _H), (1.5 + _GAP / 2, (1 + _GAP) * _H), (1
                 (0.5 + _GAP / 2, (1 + _GAP) * _H), (1 + _GAP / 2, _GAP * _H)], closed=True)
 
 
+def is_water(df: pd.DataFrame) -> bool:
+    """True for analyses of water: the file gave them per liter, or there is bicarbonate."""
+    return bool(df.attrs.get("water")) or "HCO3" in df
+
+
 def _require(df, ions):
     gone = [ion for ion in ions if ion not in df or df[ion].isna().all()]
     if gone:

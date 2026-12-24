@@ -40,7 +40,7 @@ from geochem.diagrams import (
     boxplot, violin, histogram, correlation_heatmap,
     scatter_matrix, pca_biplot, dendrogram, density_scatter,
     measured_vs_recommended, depth_profile,
-    enrichment_factor, geoaccumulation, contamination, piper, schoeller, gibbs, ionic_balance,
+    enrichment_factor, geoaccumulation, contamination, sediment_quality, piper, schoeller, gibbs, ionic_balance, drinking_water,
 )
 
 ALL_DIAGRAMS = {
@@ -66,7 +66,8 @@ ALL_DIAGRAMS = {
     "reference_materials": (measured_vs_recommended, {}),
     "depth_profile": (depth_profile, {"marks": "3-5 : F"}),
     "enrichment": (enrichment_factor, {}), "geoaccumulation": (geoaccumulation, {}), "contamination": (contamination, {}),
-    "piper": (piper, {}), "schoeller": (schoeller, {}), "gibbs": (gibbs, {}), "ionic_balance": (ionic_balance, {}),
+    "sediment_quality": (sediment_quality, {}),
+    "piper": (piper, {}), "schoeller": (schoeller, {}), "gibbs": (gibbs, {}), "ionic_balance": (ionic_balance, {}), "drinking_water": (drinking_water, {}),
 }
 
 # Expected-failure: ValueError("...required") means "not enough data" — that's OK.

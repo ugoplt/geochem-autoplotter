@@ -331,8 +331,8 @@ def test_all_figures_in_one_zip(rocks):
     seen = []
     data = rocks.archive({**rocks.settings, "formats": ["png"], "dpi": 72}, lambda i, n: seen.append((i, n)))
     names = zipfile.ZipFile(io.BytesIO(data)).namelist()
-    assert len(names) == 37 == len(set(names)) and "Majeurs/TAS.png" in names
-    assert all(n.isascii() for n in names) and seen[-1] == (37, 37)
+    assert len(names) == 38 == len(set(names)) and "Majeurs/TAS.png" in names
+    assert all(n.isascii() for n in names) and seen[-1] == (38, 38)
 
 
 def test_the_symbols_can_be_seen():
@@ -768,7 +768,7 @@ def test_the_waters_open_on_piper(waters):
     info = waters.describe()
     assert info["first"] == "Piper" and info["settings"]["group"] == "Zone" and info["rows"] == 359
     why = {d["name"]: d["why"] for d in info["diagrams"]}
-    assert not any(why[name] for name in WATER) and all("sols" in why[name] for name in POLLUTION)
+    assert not any(why[name] for name in WATER) and all("sols" in why[name] for name in [*POLLUTION, "Seuils écologiques (TEC, PEC)"])
     for name in WATER:
         assert waters.draw(name, waters.settings)[:4] == b"\x89PNG"
 
@@ -808,3 +808,54 @@ def test_why_no_enrichment(table, settings, expected):
 def test_piper_with_an_empty_ion():
     studio = Studio.read("t.csv", b"Sample,Ca (mg/L),Mg (mg/L),Na (mg/L),HCO3 (mg/L),SO4 (mg/L),Cl (mg/L)\nA,40,5,9,120,,8\nB,50,6,3,130,,4\n")
     assert "SO4" in studio.why_not("Piper", studio.settings) and studio.why_not("Gibbs", studio.settings) is None
+
+
+SEUILS = "Seuils écologiques (TEC, PEC)"
+
+
+def test_the_ecological_limits_of_cores(cores):
+    for change in ({}, {"metals": ["Pb", "Zn"]}, {"look": "band"}):
+        settings = cores.usable({**cores.settings, **change})
+        assert cores.why_not(SEUILS, settings) is None
+        _, places = cores.show(SEUILS, settings)
+        assert {p[2] for p in places["points"]} == set(range(201))
+    assert cores.describe()["limited"] == ["Ni", "Cu", "Zn", "As", "Cd", "Pb"]
+
+
+@pytest.mark.parametrize("table, settings, expected", [
+    ("Sample,Pb (µg/L),Zn (µg/L)\nA,12,50\nB,30,80\n", {}, "sols"),
+    ("Sample,Tl (ppm),U (ppm)\nA,1,2\nB,3,4\n", {}, "As"),
+    ("Sample,Pb (ppm),Tl (ppm)\nA,12,1\nB,30,2\n", {"metals": ["Tl"]}, "As")])
+def test_why_no_ecological_limits(table, settings, expected):
+    studio = Studio.read("t.csv", table.encode())
+    settings = studio.usable({**studio.settings, **settings})
+    assert expected in studio.why_not(SEUILS, settings)
+    with pytest.raises(ValueError):
+        studio.draw(SEUILS, settings)
+
+
+POTABLE = "Eau potable (UE, OMS)"
+
+
+def test_waters_against_the_drinking_limits(waters):
+    for guideline in ("EU_2020", "WHO_2026"):
+        settings = waters.usable({**waters.settings, "guideline": guideline})
+        assert settings["guideline"] == guideline and waters.why_not(POTABLE, settings) is None
+        _, places = waters.show(POTABLE, settings)
+        assert {p[2] for p in places["points"]} <= set(range(359)) and len(places["points"]) > 300
+
+
+def test_a_water_with_traces_only():
+    studio = Studio.read("t.csv", "Sample,Pb (µg/L),As (µg/L)\nA,12,3\nB,4,18\n".encode())
+    assert studio.why_not(POTABLE, studio.settings) is None and "sols" in studio.why_not(POLLUTION[2], studio.settings)
+    assert studio.draw(POTABLE, studio.settings)[:4] == b"\x89PNG"
+
+
+@pytest.mark.parametrize("table, expected", [
+    ("Sample,Pb (ppm),As (ppm)\nA,12,3\nB,4,18\n", "eau"), ("Sample,Ca (mg/L),Mg (mg/L)\nA,12,3\nB,4,18\n", "NO3"),
+    ("Sample,Pb (µg/L)\nA,0\nB,0\n", "NO3")])
+def test_why_no_drinking_limits(table, expected):
+    studio = Studio.read("t.csv", table.encode())
+    assert expected in studio.why_not(POTABLE, studio.settings)
+    with pytest.raises(ValueError):
+        studio.draw(POTABLE, studio.settings)
