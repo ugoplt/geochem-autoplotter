@@ -69,7 +69,7 @@ EXAMPLES = {"grand_canyon": "grand_canyon.csv", "arizona": "arizona_granites.csv
             "arizona_micas": "arizona_micas.csv"}
 
 # Opened first when the data allow it
-PROFILE = "Profil en profondeur"
+PROFILE, LOG = "Profil en profondeur", "Log stratigraphique"
 FIRST = ["Apatite : type de gisement", "Apatite : F, Cl, OH", "TAS", "Zircon : oxydation et température", "Piper", PROFILE]
 INDICES = {"Facteur d'enrichissement": "EF", "Géoaccumulation (Igeo)": "Igeo", "Contamination (CF, PLI)": "CF"}
 SEDIMENTS = "Seuils écologiques (TEC, PEC)"
@@ -151,6 +151,8 @@ def _rules(df) -> dict:
         "density_x": _one_of(None, *numeric), "density_y": _one_of(None, *numeric),
         "look": _one_of("simple", "band"), "band_color": GROUP_RULES["color"],
         "core": _text, "marks": lambda v: _text(v) and len(v) <= 2000, "column_colors": _one_of(*PALETTE_LABELS),
+        **dict.fromkeys(("curves", "layers", "beds"), lambda v: _text(v) and len(v) <= 6000),
+        "log_points": _flag, "log_colors": _one_of(None, *PALETTE_LABELS),
         "background": _one_of(*BACKGROUNDS, DEEPEST), "reference": _one_of(None, *REFERENCES), "guideline": _one_of(*GUIDELINES),
         "dpi": _within(72, 600),
         "impossible": _flag, "totals": _flag, "total_min": _within(80, 120),
@@ -173,6 +175,7 @@ def default_settings(df, group=None) -> dict:
         "norm_ree": "PAAS_McLennan1989", "norm_spider": "CI_Palme2014",
         "iso_by_group": False, "iso_x": 1.0, "iso_y": 0.003, "density_x": None, "density_y": None,
         "look": "simple", "band_color": BAND, "columns": [], "core": "", "marks": "", "column_colors": "Log",
+        "curves": "", "layers": "", "beds": "", "log_points": True, "log_colors": None,
         "background": "UCC_Rudnick2003", "reference": None, "metals": [], "guideline": "EU_2020",
         "formats": ["pdf", "png"], "dpi": 300,
         "impossible": False, "totals": False, "total_min": 95, "total_max": 105,
@@ -512,7 +515,7 @@ class Studio:
             cols = [c for c in cols if c not in df.columns]
             return "Il manque " + ", ".join(cols) if cols else None
 
-        if name == PROFILE:
+        if name in (PROFILE, LOG):
             return self._why_no_profile(df, settings)
         if name in INDICES:
             return self._why_no_index(name, df, settings)
@@ -748,6 +751,10 @@ class Studio:
         if name == PROFILE:
             kw |= {"unit": self.dataset.level_unit, "only": self._core(s), "marks": s["marks"], "band": s["band_color"],
                    "elements": s["columns"], "colors": palette_colors(s["column_colors"], MAX_COLUMNS)}
+        if name == LOG:
+            kw |= {"unit": self.dataset.level_unit, "only": self._core(s), "points": s["log_points"],
+                   "colors": palette_colors(s["log_colors"], MAX_COLUMNS) if s["log_colors"] else None,
+                   **{k: s[k] for k in ("curves", "layers", "beds", "marks")}}
         if name in INDICES:
             kw |= {"background": s["background"], "elements": s["metals"]}
             if INDICES[name] == "EF":
@@ -806,7 +813,8 @@ class Studio:
                         for ax in fig.axes for c in ax.collections)
             out = io.BytesIO()
             fig.savefig(out, format="png", dpi=dpi, bbox_inches=box)
-        return out.getvalue(), {"panels": panels, "points": points, "named": named}
+        return out.getvalue(), {"panels": panels, "points": points, "named": named,
+                                "ignored": getattr(fig, "_ignored", [])}
 
     @staticmethod
     def _places(fig, box, df, rows, s):

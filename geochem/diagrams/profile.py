@@ -31,7 +31,12 @@ _MARK_RE = re.compile(rf"\s*({_NUMBER})\s*(?:(?:-|–|—|à|to)\s*({_NUMBER}))?
 
 
 def read_marks(text: str) -> list[tuple[float, float | None, str]]:
-    """'1,02 - 1,83 : F' and '0 : E2', one per line or between ";" → (level, end or None, name)."""
+    """
+    '2,5 - 3 : Zone 1' and '5 : Level 2', one per line or between ";" → (level, end or None, name).
+    Cells pasted from a spreadsheet (start, end, name) are read too.
+    """
+    text = re.sub(rf"(?m)^\s*({_NUMBER})\t\s*({_NUMBER})\t", r"\1 - \2 : ", text or "")
+
     def number(s):
         return float(s.replace(",", ".").replace("−", "-"))
 

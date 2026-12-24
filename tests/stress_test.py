@@ -40,7 +40,7 @@ from geochem.diagrams import (
     apatite_source, apatite_deposit, apatite_porphyry, apatite_halogens,
     boxplot, violin, histogram, correlation_heatmap,
     scatter_matrix, pca_biplot, dendrogram, density_scatter,
-    measured_vs_recommended, depth_profile,
+    measured_vs_recommended, depth_profile, strat_log,
     enrichment_factor, geoaccumulation, contamination, sediment_quality, piper, schoeller, gibbs, ionic_balance, drinking_water,
 )
 
@@ -68,6 +68,8 @@ ALL_DIAGRAMS = {
     "density_scatter": (density_scatter, {}),
     "reference_materials": (measured_vs_recommended, {}),
     "depth_profile": (depth_profile, {"marks": "3-5 : F"}),
+    "strat_log": (strat_log, {"marks": "3-5 : F\nPb | 4 : I\nPb | 5 - 3 : II", "beds": "0-4 : sand, shells\n4-9 : clay, roots",
+                              "layers": "Unit\n0-9 : U1", "curves": "Pb + Zn : 20\nSr/Y\nLa log"}),
     "enrichment": (enrichment_factor, {}), "geoaccumulation": (geoaccumulation, {}), "contamination": (contamination, {}),
     "sediment_quality": (sediment_quality, {}),
     "piper": (piper, {}), "schoeller": (schoeller, {}), "gibbs": (gibbs, {}), "ionic_balance": (ionic_balance, {}), "drinking_water": (drinking_water, {}),

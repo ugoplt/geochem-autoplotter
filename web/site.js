@@ -419,7 +419,7 @@ async function refresh() {
         else {
           const dpi = sharpness(name === shown.name ? view.scale : 1);
           showPicture(await ask("show", { name, settings: sent, dpi }), name, dpi);
-          if (picked.length) syncPanel();
+          if (picked.length || name === "Log stratigraphique") syncPanel();
         }
       }
     } catch (e) {
@@ -1062,6 +1062,7 @@ function ownField() {
   if (current === "Spider, autre normalisation") return normField("norm_spider");
   if (current === "Matériaux de référence") return accuracyField();
   if (current === "Profil en profondeur") return profileField();
+  if (current === "Log stratigraphique") return logField();
   if (current === "Sr-Nd") return ageField();
   if (["Facteur d'enrichissement", "Géoaccumulation (Igeo)", "Contamination (CF, PLI)"].includes(current)) return pollutionField();
   if (current === "Seuils écologiques (TEC, PEC)") return thresholdField();
@@ -1153,15 +1154,83 @@ const APATITE_NOTES = {
 function profileField() {
   const columns = tags(info.columns_of_profile, settings.columns,
     (v, on) => change({ columns: toggled(settings.columns, v, on) }, 300));
-  const marks = el("textarea", { rows: 3, value: settings.marks, placeholder: "1,02 - 1,83 : F\n0 : E2",
+  const marks = el("textarea", { rows: 3, value: settings.marks, placeholder: "2,5 - 3 : Zone 1\n5 : Niveau 2",
     oninput: () => change({ marks: marks.value }, 500) });
-  return el("div", {},
-    info.groups.length > 1 ? field("Carotte ou coupe", select([["Toutes ensemble", ""], ...info.groups.map(g => [g.name, g.name])],
-      info.groups.some(g => g.name === settings.core) ? settings.core : "", v => change({ core: v }))) : null,
+  return el("div", {}, coreField(),
     el("div", { className: "field" }, el("div", { className: "label" }, "Colonnes"), columns,
       el("p", {}, "Aucune choisie : choix automatique. 10 au plus.")),
     field("Événements", marks, { hint: "Un par ligne : une profondeur ou un intervalle, puis son nom." }),
     paletteSelect("Couleurs des colonnes", "column_colors"));
+}
+
+const coreField = () => info.groups.length > 1
+  ? field("Carotte ou coupe", select([["Toutes ensemble", ""], ...info.groups.map(g => [g.name, g.name])],
+    info.groups.some(g => g.name === settings.core) ? settings.core : "", v => change({ core: v }))) : null;
+
+const ROCKS = ["sable", "grès", "silt", "argile", "marne", "calcaire", "craie", "dolomie", "conglomérat", "lignite", "black shale", "évaporite", "cendre", "lave", "granite", "lacune"];
+const HELD = ["laminé", "obliques", "coquilles", "débris coquilliers", "racines", "terriers", "débris végétaux", "glauconie", "sidérite", "pyrite", "nodules"];
+
+/** The log: what is typed in each box is drawn at once, one thing per line. */
+function logField() {
+  const box = (label, key, rows, placeholder, hint) => {
+    const area = el("textarea", { rows, value: settings[key], placeholder, spellcheck: false, className: "typed",
+      oninput: () => change({ [key]: area.value }, 600),
+      onkeydown: e => {                           // cells typed by hand as they would be pasted
+        if (e.key !== "Tab" || e.shiftKey || !/^[\d.,\s-]+$/.test(lineOf(area).text)) return;
+        e.preventDefault();
+        put(area, "\t");
+      } });
+    return { area, node: field(label, area, { hint }) };
+  };
+  const put = (area, text) => {
+    area.setRangeText(text, area.selectionStart, area.selectionEnd, "end");
+    area.dispatchEvent(new Event("input"));
+  };
+  const lineOf = area => {
+    const from = area.value.lastIndexOf("\n", area.selectionStart - 1) + 1, end = area.value.indexOf("\n", from);
+    return { text: area.value.slice(from, end < 0 ? undefined : end), end: end < 0 ? area.value.length : end };
+  };
+  const chips = (words, area, before) => el("div", { className: "tags" }, ...words.map(word =>
+    el("button", { type: "button", onclick: () => {
+      area.focus();
+      const { text, end } = lineOf(area);
+      area.setSelectionRange(end, end);
+      put(area, before(text, word));
+    } }, word)));
+
+  const curves = box("Courbes", "curves", 4, "d13C bulk + d13C n-C27\nHg : 50\nHg/TOC si TOC > 0.5",
+    "Une colonne par ligne. Vide : choix automatique.");
+  const missing = el("p", { className: "note", hidden: true });
+  const told = () => {
+    const names = current === "Log stratigraphique" && settings.curves.trim() ? places?.ignored || [] : [];
+    missing.hidden = !names.length;
+    missing.textContent = "Pas trouvé dans le tableau : " + names.join(", ");
+  };
+  sync.push(told);
+  told();
+  const layers = box("Colonnes de gauche", "layers", 5, "Étage\n10 - 18 : Étage 1 #F4C27A\nFormation\n10 - 14 : Formation A",
+    "Un titre, puis ses intervalles. Une couleur peut finir la ligne.");
+  const beds = box("Lithologie", "beds", 5, "10 - 12 : sable, glauconie\n12 - 12.5 : lignite, niveau 1\n12.5 - 15 : argile, racines, 80 %",
+    "Un banc par ligne, ou trois colonnes collées depuis Excel : haut, bas, roche. Un nombre en % règle la largeur du banc. Un mot inconnu s’écrit à côté.");
+  const marks = box("Repères", "marks", 5, "11 - 12 : Zone 1\n16 : Niveau 2\nHg | 13 : Pic 1\nd13C bulk | 15 - 14 : Baisse",
+    "Un intervalle fait un bandeau, gris sans nom. « Courbe | niveau : nom » écrit sur la courbe, « Courbe | de - à : nom » trace une flèche dans ce sens.");
+  const word = (text, w) => !text.trim() ? w : /[:,]\s*$|\t$/.test(text) ? (/\s$/.test(text) ? "" : " ") + w
+    : /[:\t]\s*\S/.test(text) ? `, ${w}` : ` : ${w}`;
+  return el("div", { className: "log" }, coreField(), curves.node, missing,
+    chips(info.columns_of_profile.map(c => c.replace(/\s*[([][^()[\]]+[)\]]\s*$/, "")), curves.area,
+      (text, c) => (text.trim() ? "\n" : "") + c),
+    fold("Aller plus loin avec les courbes", el("ul", {},
+      ...[["A + B", "deux courbes sur le même axe"], ["A/B", "un rapport"], ["A : 50", "une ligne à 50"],
+        ["A : 0 à 1 nom", "une bande grise"], ["A log", "une échelle logarithmique"],
+        ["A si B > 0.5", "seulement les échantillons où B dépasse 0,5"]].map(([typed, does]) =>
+        el("li", {}, el("code", {}, typed), " : " + does)))),
+    layers.node, beds.node,
+    fold("Mots reconnus", el("p", {}, "Clique pour ajouter à la ligne. L’anglais marche aussi."),
+      el("div", { className: "label" }, "Roches"), chips(ROCKS, beds.area, word),
+      el("div", { className: "label" }, "Contenu"), chips(HELD, beds.area, word)),
+    marks.node, check("Montrer les points", "log_points"),
+    selectField("Couleurs des courbes", "log_colors", [["Noir", null], ...options.palettes.map(([name, id]) => [name, id])], {},
+      { hint: "Pour la première courbe de chaque colonne. Plusieurs carottes ensemble gardent la couleur de leur groupe." }));
 }
 
 const paletteSelect = (label, key) => selectField(label, key, options.palettes.map(([name, id]) => [name, id]));
@@ -1299,7 +1368,7 @@ function titleField() {
 // Kept out of the settings file: they belong to one table, not to a style
 const TABLE_ONLY = ["impossible", "totals", "total_min", "total_max", "outliers", "threshold", "per_group", "drop", "hide_materials",
                     "points", "named", "names_col", "density_x", "density_y", "age", "age_column",
-                    "iso_by_group", "iso_x", "iso_y", "columns", "core", "marks", "background", "reference", "metals"];
+                    "iso_by_group", "iso_x", "iso_y", "columns", "core", "marks", "curves", "layers", "beds", "background", "reference", "metals"];
 
 function keepField() {
   const file = el("input", { type: "file", accept: ".json", hidden: true, onchange: async () => {

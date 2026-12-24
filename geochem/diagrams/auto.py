@@ -17,7 +17,7 @@ from . import (
     apatite_source, apatite_deposit, apatite_porphyry, apatite_halogens,
     boxplot, violin, histogram, correlation_heatmap,
     scatter_matrix, pca_biplot, dendrogram, density_scatter,
-    measured_vs_recommended, depth_profile,
+    measured_vs_recommended, depth_profile, strat_log,
     enrichment_factor, geoaccumulation, contamination, sediment_quality, piper, schoeller, gibbs, ionic_balance, drinking_water,
 )
 
@@ -118,6 +118,7 @@ def auto_plot_all(dataset: RecognizedDataset,
 
     # ── Along a core or a section
     _try("depth_profile",         depth_profile, unit=dataset.level_unit)
+    _try("strat_log",             strat_log, unit=dataset.level_unit)
 
     # ── Environment: soils and sediments, waters
     _try("env_enrichment_factor", enrichment_factor)

@@ -8,7 +8,7 @@ Two ways to use:
 Works on any Figure returned by the diagram functions.
 """
 from __future__ import annotations
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 import matplotlib.pyplot as plt
 import numpy as np
@@ -549,6 +549,10 @@ def customize(fig: Figure, config: PlotConfig | None = None,
 
     # merge quick overrides into config
     _merge_overrides(config, overrides)
+
+    if getattr(fig, "_own_colors", False):       # its colors tell curves apart, not groups
+        config = replace(config, marker_color=None, group_styles={
+            g: {k: v for k, v in style.items() if k in ("size", "alpha")} for g, style in config.group_styles.items()})
 
     # figure-level
     if config.figsize is not None:

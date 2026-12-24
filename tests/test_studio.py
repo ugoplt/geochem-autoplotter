@@ -910,3 +910,33 @@ def test_apatites_of_the_microprobe_do_not_open_on_the_tas():
     studio = table("Sample,P2O5 (wt%),CaO (wt%),SiO2 (wt%),Na2O (wt%),K2O (wt%),F (wt%),Cl (wt%)\n"
                    "a,41,54,0.2,0.1,0.01,2.1,0.5\nb,41,54,0.3,0.1,0.02,2.9,0.5\n")
     assert studio.describe()["first"] == "Apatite : F, Cl, OH"
+
+
+# ── Log stratigraphique ───────────────────────────────────────────────────────
+
+LOG = "Log stratigraphique"
+SECTION = ("Sample,Unit,Profondeur (m),Hg (ppb),TOC (%),d13C bulk (‰),d13C n-C27 (‰)\n"
+           + "".join(f"S{i},{'haut' if i < 6 else 'bas'},{10 + i / 2},{20 + i},{0.5 + i % 3},{-26 - i % 4},{-30 + i % 5}\n" for i in range(12)))
+
+
+def test_the_log_takes_what_is_typed():
+    studio = table(SECTION)
+    typed = {"curves": "d13C bulk + d13C n-C27\nHg/TOC\nNb", "beds": "10 - 12 : sable\n12 - 16 : argile", "layers": "Étage\n10 - 16 : Yprésien",
+             "marks": "11 - 12 : F\nHg/TOC | 13 : I"}
+    figure = drawn(studio, LOG, **typed)
+    words = {t.get_text() for t in figure.findobj(plt.Text)}
+    assert {"Étage", "Yprésien", "Sand", "Clay", "F", "I", "Hg/TOC (ppb/%)", "Depth (m)"} <= words
+    _, places = studio.show(LOG, typed, 60)
+    assert places["ignored"] == ["Nb"] and len(places["points"]) == 36
+    x, y, row, panel, value, level = places["points"][0]
+    assert level == pytest.approx(10 + row / 2)
+
+
+def test_the_log_needs_a_level(rocks):
+    assert "Profondeur" in rocks.why_not(LOG, rocks.settings)
+    assert table(SECTION).why_not(LOG, table(SECTION).settings) is None
+
+
+def test_the_texts_of_the_log_stay_short():
+    studio = table(SECTION)
+    assert studio.describe({"curves": "x" * 9000, "beds": 3})["settings"]["curves"] == ""

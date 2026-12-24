@@ -12,6 +12,7 @@ from .stats import (
     scatter_matrix, pca_biplot, dendrogram, density_scatter,
 )
 from .profile import depth_profile
+from .strat import strat_log
 from .environment import enrichment_factor, geoaccumulation, contamination
 from .water import piper, schoeller, gibbs, ionic_balance
 from .thresholds import sediment_quality, drinking_water
