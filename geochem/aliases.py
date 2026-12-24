@@ -182,6 +182,12 @@ ALIASES = {
     "Height": [
         "height", "hauteur", "cote", "côte",  # up a section
     ],
+    # ── WATERS ────────────────────────────────────────────────────────────────
+    "HCO3": ["hco3"], "CO3": ["co3"], "SO4": ["so4"], "NO3": ["no3"], "NO2": ["no2"], "NH4": ["nh4"],
+    "TDS": ["tds", "total dissolved solids", "solides dissous", "matières dissoutes"],
+    "pH": ["ph", "ph_field", "field ph", "ph field", "ph_lab", "ph terrain"],
+    "EC": ["ec", "conductivity", "conductivité", "conductivite", "electrical conductivity", "specific conductance",
+           "conductivité électrique"],
     "Rock_type": [
         "rock_type", "rock type", "lithology", "lithologie", "type",
         "roche", "rock", "facies", "faciès", "lithotype",
@@ -210,6 +216,16 @@ _ELEMENT_WORDS = {
     "calcium": "Ca", "sodium": "Na", "potassium": "K",
     "phosphorus": "P", "phosphore": "P",
 }
+
+# The salts, in waters only: "Carbonate (%)" is a mineral
+_ION_WORDS = {
+    "bicarbonate": "HCO3", "hydrogenocarbonate": "HCO3", "hydrogénocarbonate": "HCO3", "carbonate": "CO3",
+    "sulfate": "SO4", "sulphate": "SO4", "nitrate": "NO3", "nitrite": "NO2", "ammonium": "NH4",
+    "chloride": "Cl", "chlorure": "Cl", "fluoride": "F", "fluorure": "F", "bromide": "Br", "bromure": "Br",
+}
+_FORMULA = r"(ca|mg|na|k|nh4|hco3|co3|so4|no3|no2|cl|f|br|sr|ba|li)"
+# "HCO3-", "Ca2+", "Ca++", "SO4 2-", "SO4--", and "Calcium (Ca2+)", whatever sign was typed
+_ION_RE = re.compile(rf"(?:[^\W\d]+\s*[(\[]\s*)?{_FORMULA}\s*(?:\d?[+-]|[+-]\d|\+\+|--)\s*[)\]]?$")
 
 # Published in %, ppm or ppb alike: without its unit, the column is not read rather than
 # read a thousand times too high. "Pt" and "I" are also a point and a numeral.
@@ -332,6 +348,15 @@ def recognize_level(raw: str) -> tuple[str, str] | None:
     return ("Height" if found["up"] else "Depth", found["unit"] or "") if found else None
 
 
+def _recognize_ion(name: str, unit: str | None) -> str | None:
+    name = re.sub("[−–]", "-", name)
+    if found := _ION_RE.match(name):
+        return _REVERSE[found[1]]
+    if unit not in (None, "wt%"):
+        return _ION_WORDS.get(name.removesuffix("s"))
+    return None
+
+
 def recognize(raw: str) -> str | None:
     """
     Return canonical element name for a column header, or None if unrecognized.
@@ -339,6 +364,8 @@ def recognize(raw: str) -> str | None:
     LA-ICP-MS pattern → typing errors in plain words.
     """
     name, unit = split_unit(raw)
+    if re.match(r"(ec|conductivit[yeé]+)\s*[(\[]?\s*[um]?s[/.\s]*[cm]*m(-1)?[)\]]?$", name):
+        return "EC"                                              # "EC (µS/cm)"
     if "/" in name:                                              # "Sample/Spot"
         first = _REVERSE.get(name.split("/")[0].strip())
         return "Sample" if first == "Sample" else _recognize_isotope_ratio(name)
@@ -346,13 +373,15 @@ def recognize(raw: str) -> str | None:
         return "Age"
     if level := recognize_level(raw):
         return level[0]
+    if ion := _recognize_ion(name, unit):
+        return ion
     if any(tok in name for tok in _REJECT_SUBSTR):
         return None
     key = re.sub(r"_(mean|median)$", "", re.sub(r"\s+", "", name))
     key = re.sub(r"^\[([a-z]+)\]$", r"\1", key)                 # "[U]", a concentration
     if key in _AMBIGUOUS:
         return None
-    if unit in ("ppm", "ppb", "ppt") and key in _ELEMENT_WORDS:
+    if unit not in (None, "wt%") and key in _ELEMENT_WORDS:
         return _ELEMENT_WORDS[key]
     if key == "se" and not ("Se" in str(raw) or unit and "se" in str(raw)):
         return None                                              # "SE", the standard error

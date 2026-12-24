@@ -12,14 +12,14 @@ from pathlib import Path
 from dataclasses import dataclass, field, replace
 
 from .aliases import ALIASES, ISOTOPE_RATIOS, recognize, recognize_dataframe, recognize_level
-from .units import TO_PPM, clean_text, factor, parse_unit, split_unit
+from .units import AMOUNTS, TO_PPM, UNITS, clean_text, factor, parse_unit, split_unit
 
 # Which canonical names belong to which geochemical group
 MAJOR_OXIDES = {"SiO2","TiO2","Al2O3","Fe2O3","FeO","Fe2O3T","FeOT","MnO","MgO","CaO","Na2O","K2O","P2O5","Cr2O3","NiO","LOI","Total"}
 REE = {"La","Ce","Pr","Nd","Sm","Eu","Gd","Tb","Dy","Ho","Er","Tm","Yb","Lu"}
 ISOTOPES = {*ISOTOPE_RATIOS, "eNd", "eSr"}
 LEVELS = ("Depth", "Height")
-METADATA = {"Sample","Latitude","Longitude","Altitude","Rock_type","Age", *LEVELS}
+METADATA = {"Sample","Latitude","Longitude","Altitude","Rock_type","Age", "pH", "EC", *LEVELS}
 TRACES = set(ALIASES.keys()) - MAJOR_OXIDES - REE - ISOTOPES - METADATA
 
 
@@ -85,8 +85,8 @@ class RecognizedDataset:
                 raise ValueError(f"pas de colonne « {raw} » dans ce tableau")
             if name is not None and name not in ALIASES:
                 raise ValueError(f"« {name} » n'est pas un nom connu")
-            if unit is not None and unit not in TO_PPM:
-                raise ValueError(f"« {unit} » n'est pas une unité connue ({', '.join(TO_PPM)})")
+            if unit is not None and unit not in UNITS:
+                raise ValueError(f"« {unit} » n'est pas une unité connue ({', '.join(UNITS)})")
             if _canonical_unit(name) not in TO_PPM and name not in LEVELS:
                 unit = _canonical_unit(name)
             columns[raw] = ColumnInfo(raw, name, _detect_group(name),
@@ -102,6 +102,11 @@ class RecognizedDataset:
         """Which column of the same name to use: the one chosen by read_as(), else _best_column()."""
         chosen = {c.raw_name for c in self.columns if c.chosen}
         return _best_column({raw: v for raw, v in found.items() if raw in chosen} or found)
+
+    @property
+    def water(self) -> bool:
+        """True for analyses of water: something is given per liter, or there is bicarbonate."""
+        return any(c.canonical and (c.unit.endswith("/L") or c.canonical == "HCO3") for c in self.columns)
 
     @property
     def level_unit(self) -> str:
@@ -238,8 +243,10 @@ class RecognizedDataset:
         column = next(c for c in self.columns if c.raw_name == raw_name)
         if column.canonical in LEVELS:
             return _middles(self.df[raw_name], file_comma)
-        return _coerce_numeric(self.df[raw_name], unit=column.unit, file_comma=file_comma,
-                               target=_canonical_unit(column.canonical))
+        target = _canonical_unit(column.canonical)
+        if column.unit in AMOUNTS:
+            return _coerce_numeric(self.df[raw_name], file_comma=file_comma) * factor(column.unit, target, column.canonical)
+        return _coerce_numeric(self.df[raw_name], unit=column.unit, file_comma=file_comma, target=target)
 
     def summary(self) -> str:
         lines = ["=== Column recognition summary ==="]
@@ -703,6 +710,11 @@ def _recognize_table(df: pd.DataFrame) -> RecognizedDataset:
     if names is not None and mapping[names] is None and _names_samples(df, names) \
             and len(df) == df[names].notna().sum():
         mapping[names] = "Sample"
+    for raw, canon in mapping.items():
+        unit = row_units.get(raw) or _detect_unit(canon, raw)
+        if canon and factor(unit, _canonical_unit(canon), canon) is None:
+            mapping[raw] = None
+            notes.append(f"« {raw} » laissée de côté : masse molaire inconnue de l'outil, écris-la en mg/L")
     columns = [ColumnInfo(raw_name=raw, canonical=canonical, group=_detect_group(canonical),
                           unit=row_units.get(raw) or (every_unit.get(raw) if canonical in LEVELS else None)
                           or _detect_unit(canonical, raw))
