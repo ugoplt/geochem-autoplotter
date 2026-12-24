@@ -56,8 +56,8 @@ Upload d'un tableur → reconnaissance des colonnes → aperçu des diagrammes
 disponibles, par catégorie (Majeurs, Terres rares, Multi-éléments, Traces, Isotopes,
 Fertilité, Statistiques). Contrôles de mise en forme dans la barre latérale (titre, police,
 axes, marqueurs, légende) appliqués en temps réel. Boutons de téléchargement
-PDF / PNG / SVG / EPS pour chaque figure, ou toutes les figures dans un ZIP. Cinq
-exemples sont intégrés, dont quatre jeux de données publiés
+PDF / PNG / SVG / EPS pour chaque figure, ou toutes les figures dans un ZIP. Six
+exemples sont intégrés, dont cinq jeux de données publiés
 ([roches](examples/published/README.md), [zircons](examples/usgs_yukon_tanana/README.md)).
 
 ## Utilisation rapide (ligne de commande)
@@ -108,7 +108,7 @@ fig = geochem.diagrams.tas(df, group_col="Pluton")
 | **REE** | `ree_pattern` (chondrite), `la_yb_yb`, `eu_anomaly` |
 | **Spider** | `spider_pm` (manteau primitif), `spider_morb` (N-MORB) |
 | **Traces** | `nb_y_zr_y`, `zr_ti`, `th_yb_nb_yb`, `la_yb_nb_yb`, `cr_ni`, `zr_nb` |
-| **Isotopes** | `sr_nd`, `pb_pb` |
+| **Isotopes** | `sr_nd`, `pb_pb`, `rb_sr_isochron`, `sm_nd_isochron` |
 | **Fertilité** | `sr_y`, `la_yb`, `fertility_crossplot` (roche totale), `zircon_fertility`, `zircon_redox` (zircon) |
 | **Stats** | `boxplot`, `violin`, `histogram`, `density_scatter`, `correlation_heatmap`, `scatter_matrix`, `pca_biplot`, `dendrogram` |
 
@@ -148,6 +148,22 @@ Le calcul est testé sur deux tableaux publiés, de 152 et 2807 Ma
 et comparé à [IsoplotR](https://github.com/pvermees/IsoplotR) 7.2 (Vermeesch 2018), qui utilise
 les mêmes constantes de désintégration. Aucun code n'en est repris.
 
+### Isochrones Rb-Sr et Sm-Nd
+
+`rb_sr_isochron(df)` et `sm_nd_isochron(df)` donnent l'âge, le rapport initial et le MSWD, avec
+des intervalles à 95 %. `group_col="Pluton", by_group=True` trace une isochrone par groupe.
+
+- Régression de York et al. (2004), qui tient compte des erreurs sur les deux axes.
+- Incertitudes lues dans la colonne à droite du rapport (`2SE`, `±2σ`, `1s`…), et leur corrélation
+  (`ρ`) juste après. Sinon elles sont supposées : 1 % et 0,003 % à 2σ, réglables par `x_error` et
+  `y_error`. L'âge et le MSWD en dépendent.
+- Si les points se dispersent plus que leurs incertitudes (« excess scatter », test du χ² à 5 %),
+  l'intervalle est élargi de √MSWD. L'erreur sur la constante de désintégration n'est pas comptée.
+- Une droite peut aussi être un mélange : le calcul ne fait pas la différence.
+
+Le calcul est testé sur le cas de référence de York et al. (2004), sur les cinq âges publiés de
+[Lamont (2024)](https://doi.org/10.5281/zenodo.13763104) et contre IsoplotR 7.2.
+
 ### Sources des limites
 
 | Diagramme | Limites et valeurs |
@@ -161,6 +177,7 @@ les mêmes constantes de désintégration. Aucun code n'en est repris.
 | Zr/TiO₂-Nb/Y | Winchester & Floyd (1977), numérisé par BIRDS |
 | Th/Yb-Nb/Yb | Réseau MORB-OIB de Pearce (2008), numérisé par BIRDS |
 | Sr-Nd | CHUR : Jacobsen & Wasserburg (1980) ; Terre globale : DePaolo & Wasserburg (1976) |
+| Isochrones | York et al. (2004), [doi:10.1119/1.1632486](https://doi.org/10.1119/1.1632486) ; mêmes constantes que les rapports initiaux |
 | Rapports initiaux | λ⁸⁷Rb = 1,3972 × 10⁻¹¹ (Villa et al. 2015), λ¹⁴⁷Sm = 6,524 × 10⁻¹² (Villa et al. 2020) ; CHUR : ¹⁴³Nd/¹⁴⁴Nd = 0,512638, ¹⁴⁷Sm/¹⁴⁴Nd = 0,1967 ; ⁸⁷Sr/⁸⁶Sr minimal : Papanastassiou & Wasserburg (1969) |
 | Pb-Pb | NHRL : Hart (1984) |
 | Fertilité | Richards & Kerrich (2007), seuils roche totale |
@@ -366,7 +383,7 @@ python -m pytest                 # lecture des colonnes, unités, limites, appli
 python tests/stress_test.py      # banc de robustesse, quelques minutes
 ```
 
-Le banc passe **45 tableurs × 33 diagrammes = 1485 exécutions** (en-têtes sales,
+Le banc passe **45 tableurs × 35 diagrammes = 1575 exécutions** (en-têtes sales,
 données trouées, limites de détection, zéros/négatifs, échantillon unique, Excel
 multi-feuilles, préambule, décimale européenne, unités dans les cellules, tableau
 transposé, fichier de 5000 lignes…). Chaque figure est exportée en PDF et en PNG, et
