@@ -13,7 +13,11 @@ from typing import Any
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.colors import to_rgba
+from matplotlib.collections import QuadMesh
 from matplotlib.figure import Figure
+from matplotlib.font_manager import fontManager
+from matplotlib.patches import Rectangle
+from matplotlib.text import Text
 
 from .markers import SHAPES, marker_colors, marker_path
 from .style import log_scale, shared_legend
@@ -112,6 +116,9 @@ class PlotConfig:
     marker_edgewidth: float | None = None
     marker_alpha: float | None = None
     line_width: float | None = None
+
+    # titles in a band of this color, thick frames and dashed grid, as on a poster
+    band_color: str | None = None
 
     # per-group overrides: {group_label: {"color","marker","fill","size",
     #                                             "alpha","edgecolor"}}
@@ -463,6 +470,60 @@ def _name_points(ax: Axes, cfg: PlotConfig):
                 taken.append(place(min(sides, key=lambda side: crowding(place(side)))))
 
 
+_FRAME = 1.6         # thickness, in points
+_BAND_PAD = 6        # above and under a title in its band, in points
+
+
+def _poster_frames(axes):
+    """Thick frames and a dashed grid behind the data."""
+    for ax in axes:
+        title = ax.title
+        ax.set_title(title.get_text(), pad=_BAND_PAD + 1, fontsize=title.get_fontsize(),
+                     fontweight=title.get_fontweight(), color=title.get_color())
+        if not ax.axison:
+            continue
+        for spine in ax.spines.values():
+            spine.set(visible=True, linewidth=_FRAME)
+        if ax.images or any(isinstance(c, QuadMesh) for c in ax.collections):
+            continue
+        ax.set_axisbelow(True)
+        ax.grid(True, which="major", color="0.65", lw=0.7, ls=(0, (9, 6)))
+        ax.grid(True, which="minor", color="0.9", lw=0.5, ls=(0, (6, 6)))
+        if legend := ax.get_legend():
+            legend.set_frame_on(True)
+            legend.get_frame().set(facecolor="white", edgecolor="black", linewidth=1, alpha=1, boxstyle="square")
+
+
+def _bands(fig: Figure, axes, color: str):
+    """The titles on colored bands as wide as their axes, smaller if they do not fit."""
+    renderer = fig.canvas.get_renderer()
+    pad = _BAND_PAD * fig.dpi / 72
+
+    def fit(text, width):
+        box = text.get_window_extent(renderer)
+        if box.width > 0.96 * width:
+            text.set_fontsize(text.get_fontsize() * 0.96 * width / box.width)
+        return text.get_window_extent(renderer)
+
+    for ax in axes:
+        if not ax.get_title():
+            continue
+        frame = ax.get_window_extent(renderer)
+        title = fit(ax.title, frame.width)
+        top = (title.y1 + pad - frame.y0) / frame.height
+        ax.add_patch(Rectangle((0, 1), 1, top - 1, transform=ax.transAxes, facecolor=color, edgecolor="black",
+                               lw=_FRAME, clip_on=False, zorder=2.5, gid="band"))
+        ax.title.set_zorder(3)
+    if fig._suptitle is not None and fig._suptitle.get_text():
+        boxes = [ax.get_window_extent(renderer) for ax in axes]
+        left, right = min(b.x0 for b in boxes), max(b.x1 for b in boxes)
+        title = fit(fig._suptitle, right - left)
+        width, height = fig.bbox.width, fig.bbox.height
+        fig.add_artist(Rectangle((left / width, (title.y0 - pad) / height), (right - left) / width,
+                                 (title.height + 2 * pad) / height, transform=fig.transFigure, facecolor=color,
+                                 edgecolor="black", lw=_FRAME, zorder=0.5, gid="band"))
+
+
 def customize(fig: Figure, config: PlotConfig | None = None,
               ax_index: int | None = None, **overrides) -> Figure:
     """
@@ -496,17 +557,23 @@ def customize(fig: Figure, config: PlotConfig | None = None,
         fig.set_dpi(config.dpi)
     if config.font.family is not None:
         plt.rcParams["font.family"] = config.font.family
-        for ax in fig.axes:
-            for item in ([ax.title, ax.xaxis.label, ax.yaxis.label] +
-                         ax.get_xticklabels() + ax.get_yticklabels()):
-                item.set_fontfamily(config.font.family)
+        if config.font.family in fontManager.get_font_names():       # not "serif", a family of them
+            name = config.font.family
+            plt.rcParams.update({"mathtext.fontset": "custom", "mathtext.rm": name, "mathtext.default": "rm",
+                                 "mathtext.it": name, "mathtext.bf": f"{name}:bold"})
+        for text in fig.findobj(Text):
+            text.set_fontfamily(config.font.family)
+    for text in fig.texts:
+        if text.get_gid() == "header" and config.x.label_fontsize is not None:
+            text.set_fontsize(config.x.label_fontsize)
 
     axes = fig.axes
     if ax_index is not None:
         axes = [fig.axes[ax_index]]
 
     for ax in axes:
-        _apply_title(ax, config.title)
+        if not hasattr(fig, "_settle"):
+            _apply_title(ax, config.title)
         _apply_axis(ax, "x", config.x)
         _apply_axis(ax, "y", config.y)
         _apply_spines(ax, config.spines)
@@ -521,7 +588,17 @@ def customize(fig: Figure, config: PlotConfig | None = None,
 
     if fig.legends:
         _apply_figure_legend(fig, config.legend)
-    fig.tight_layout()
+    if hasattr(fig, "_settle"):              # its cells have fixed places
+        fig._settle(fig)
+        if config.title.text:
+            fig.suptitle(config.title.text, y=1.02, va="bottom", fontsize=config.title.fontsize,
+                         fontweight=config.title.fontweight)
+    else:
+        if config.band_color:
+            _poster_frames(axes)
+        fig.tight_layout()
+        if config.band_color:
+            _bands(fig, axes, config.band_color)
     if config.point_names:
         for ax in axes:
             _name_points(ax, config)         # last: the places depend on the final layout
@@ -568,7 +645,7 @@ def _merge_overrides(config: PlotConfig, ov: dict[str, Any]):
     }
     direct = {"figsize", "facecolor", "dpi", "marker_size", "marker_shape", "marker_fill",
               "marker_color", "marker_edgecolor", "marker_edgewidth",
-              "marker_alpha", "line_width", "group_styles",
+              "marker_alpha", "line_width", "band_color", "group_styles",
               "point_styles", "point_names", "point_names_fontsize"}
 
     for key, val in ov.items():

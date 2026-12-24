@@ -29,6 +29,17 @@ Même dépôt que `arizona_granites.csv`, Table S6. Licence CC BY 4.0. Changemen
 standards, âges calculés et colonne du facteur de correction retirés (les âges publiés se retrouvent
 sans l'appliquer aux rapports), rapports arrondis à 7 chiffres, erreurs à 4 et corrélations à 3.
 
+## `stockholm_sediments.csv` : 201 niveaux de neuf carottes de sédiments côtiers
+
+> Paul, K. M., van Helmond, N. A. G. M., Slomp, C. P., Jilbert, T., 2024, Trace metals in coastal
+> marine sediments: anthropogenic sources, correlation patterns, and proxy potentials: Zenodo,
+> https://doi.org/10.5281/zenodo.12759164
+
+Licence CC BY 4.0. Baltique, côte ouest de la Suède, mer du Nord et mer Noire. Changements :
+unités écrites dans les en-têtes, région répétée sur chaque ligne, colonne de notes retirée.
+D'après ces notes, les premiers niveaux de certaines carottes sont une couche floconneuse que
+les auteurs écartent de leurs statistiques.
+
 ## `oman_ophiolite.csv` : 33 gabbros et 33 filons de l'ophiolite de Samail
 
 > VanTongeren, J., Kelemen, P., Garrido, C., Godard, M., Hanghoj, K., Braun, M., Pearce, J.,

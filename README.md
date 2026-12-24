@@ -67,10 +67,10 @@ L'application locale offre les diagrammes et les réglages du site, sauf le choi
 point sur la figure et la correction des colonnes.
 Upload d'un tableur → reconnaissance des colonnes → aperçu des diagrammes
 disponibles, par catégorie (Majeurs, Terres rares, Multi-éléments, Traces, Isotopes,
-Fertilité, Statistiques). Contrôles de mise en forme dans la barre latérale (titre, police,
+Fertilité, Coupes et carottes, Statistiques). Contrôles de mise en forme dans la barre latérale (titre, police,
 axes, marqueurs, légende) appliqués en temps réel. Boutons de téléchargement
-PDF / PNG / SVG / EPS pour chaque figure, ou toutes les figures dans un ZIP. Six
-exemples sont intégrés, dont cinq jeux de données publiés
+PDF / PNG / SVG / EPS pour chaque figure, ou toutes les figures dans un ZIP. Sept
+exemples sont intégrés, dont six jeux de données publiés
 ([roches](examples/published/README.md), [zircons](examples/usgs_yukon_tanana/README.md)).
 
 ## Utilisation rapide (ligne de commande)
@@ -126,6 +126,7 @@ fig = geochem.diagrams.tas(df, group_col="Pluton")
 | **Traces** | `nb_y_zr_y`, `zr_ti`, `th_yb_nb_yb`, `la_yb_nb_yb`, `cr_ni`, `zr_nb` |
 | **Isotopes** | `sr_nd`, `pb_pb`, `rb_sr_isochron`, `sm_nd_isochron` |
 | **Fertilité** | `sr_y`, `la_yb`, `fertility_crossplot` (roche totale), `zircon_fertility`, `zircon_redox` (zircon) |
+| **Coupes et carottes** | `depth_profile` |
 | **Stats** | `boxplot`, `violin`, `histogram`, `density_scatter`, `correlation_heatmap`, `scatter_matrix`, `pca_biplot`, `dendrogram` |
 | **Qualité des mesures** | `measured_vs_recommended` (matériaux de référence) |
 
@@ -273,6 +274,27 @@ sont les valeurs de GCDkit.
 Les pôles mantelliques (DMM, EM1, EM2, HIMU) ne sont pas tracés, faute d'une
 publication précise à laquelle rattacher les valeurs en circulation.
 
+### Le long d'une coupe ou d'une carotte
+
+![Plomb, cadmium, cuivre et zinc dans une carotte de Stockholm](docs/depth_profile.png)
+
+Une colonne par élément, sur la même échelle de profondeur (`Profondeur (cm)`, `Depth`) ou de
+hauteur (`Côte (m)`, `Height`). Un intervalle comme `0-2` est placé à son milieu. Les minéraux
+(`Illite (%)`) et les autres colonnes de nombres (`d13C (‰)`) se tracent aussi.
+
+Des groupes superposés sont les unités de la coupe, nommées sur le côté. Des groupes qui se
+recouvrent sont plusieurs carottes, une courbe chacune, ou une seule avec `only` :
+
+```python
+from geochem.diagrams import depth_profile
+depth_profile(df, group_col="Site", only="Skurusundet (St. 7)", unit="cm",
+              elements=["Pb", "Cd", "Cu", "Zn"], marks="12-20 : A\n30 : B")
+```
+
+Les bandeaux et les cadres épais existent pour toutes les figures :
+`customize(fig, band_color="#FBBA95", font_family="Carlito")`. Carlito, de mêmes largeurs que
+Calibri, est fournie avec l'outil (licence [SIL OFL](geochem/fonts/OFL.txt)).
+
 ### Matériaux de référence
 
 Les analyses de verres et de minéraux de référence sont reconnues à leur nom dans ton
@@ -404,7 +426,7 @@ Raccourcis disponibles : `title`, `title_fontsize`, `title_color`, `title_weight
 `legend_loc`, `legend_fontsize`, `legend_title`, `legend_ncol`, `show_legend`,
 `font_family`, `font_size`, `figsize`, `facecolor`, `dpi`, `marker_size`,
 `marker_shape`, `marker_fill`, `marker_color`, `marker_edgecolor`, `marker_edgewidth`,
-`marker_alpha`, `line_width`, `group_styles`, `point_styles`, `point_names`.
+`marker_alpha`, `line_width`, `band_color`, `group_styles`, `point_styles`, `point_names`.
 
 ### Style par groupe (forme · intérieur · couleur · taille · opacité)
 
@@ -427,7 +449,7 @@ Les clés sont les valeurs du `group_col`. Clés de style : `color`, `marker`, `
 `size`, `alpha`, `edgecolor`. Remplissages : `full`, `open`, `ring`, `dot`, `half`,
 `light` (pastel), `white` (fond blanc). `geochem.markers.symbol_chart()` dessine la
 planche ci-dessus, et `geochem.style.palette_colors("viridis", 5)` donne les couleurs
-d'une des 12 palettes, dont 5 lisibles par les daltoniens. La légende est
+d'une des 13 palettes, dont 5 lisibles par les daltoniens. La légende est
 automatiquement mise à jour pour refléter ces styles. Dans l'application,
 ces contrôles apparaissent automatiquement par catégorie dès qu'un
 regroupement est actif.
@@ -543,7 +565,7 @@ python -m pytest                 # lecture des colonnes, unités, limites, appli
 python tests/stress_test.py      # banc de robustesse, quelques minutes
 ```
 
-Le banc passe **45 tableurs × 38 diagrammes = 1710 exécutions** (en-têtes sales,
+Le banc passe **46 tableurs × 39 diagrammes = 1794 exécutions** (en-têtes sales,
 données trouées, limites de détection, zéros/négatifs, échantillon unique, Excel
 multi-feuilles, préambule, décimale européenne, unités dans les cellules, tableau
 transposé, fichier de 5000 lignes…). Chaque figure est exportée en PDF et en PNG, et

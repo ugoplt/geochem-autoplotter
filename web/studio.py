@@ -36,6 +36,7 @@ from geochem.diagrams.major import HARKER_Y_COLS, total_feo
 from geochem.diagrams.normalization import (
     NMORB_SUN1989, PRIMITIVE_MANTLE_SUN1989, REE_ORDER, SPIDER_ORDER_PM,
 )
+from geochem.diagrams.profile import BAND, MAX_COLUMNS, profile_columns
 from geochem.diagrams.reference import comparable_materials
 from geochem.diagrams.standards import REE_STANDARDS, SPIDER_STANDARDS, STANDARDS
 from geochem.diagrams.stats import (
@@ -46,23 +47,25 @@ from geochem.initial import BABI, EARTH_AGE, ND, SR, initial_ratios, missing_for
 from geochem.isochron import SYSTEMS, isochron_data, usable_points
 from geochem.markers import symbol_chart
 from geochem.recognizer import (
-    ISOTOPES, MAJOR_OXIDES, METADATA, REE, TITLES, TRACES, _coerce_numeric,
+    ISOTOPES, LEVELS, MAJOR_OXIDES, METADATA, REE, TITLES, TRACES, _coerce_numeric,
 )
 from geochem.reference_materials import MATERIALS, accuracy_table, materials_of
 from geochem.style import palette_colors
 from geochem.units import TO_PPM
 
 SHAPES, FILLS = list(SHAPE_LABELS.values()), list(FILL_LABELS.values())
-FONTS = ["sans-serif", "serif"]          # the only ones a browser has for matplotlib
+FONTS = ["sans-serif", "serif", "Carlito"]          # the only ones a browser has for matplotlib
 LEGEND_PLACES = ["best", "upper right", "upper left", "lower right", "lower left"]
 COLOR = re.compile("#[0-9a-fA-F]{6}")
 
 # Published tables, credited in examples/published/README.md
 EXAMPLES = {"grand_canyon": "grand_canyon.csv", "arizona": "arizona_granites.csv",
-            "oman": "oman_ophiolite.csv", "arizona_micas": "arizona_micas.csv"}
+            "oman": "oman_ophiolite.csv", "stockholm": "stockholm_sediments.csv",
+            "arizona_micas": "arizona_micas.csv"}
 
 # Opened first when the data allow it
-FIRST = ["TAS", "Zircon : oxydation et température"]
+PROFILE = "Profil en profondeur"
+FIRST = ["TAS", "Zircon : oxydation et température", PROFILE]
 
 NEEDS = {
     "TAS": ["SiO2", "Na2O", "K2O"],
@@ -134,6 +137,8 @@ def _rules(df) -> dict:
         "iso_by_group": _flag, "iso_x": _within(0.01, 20), "iso_y": _within(0.0001, 1),
         "norm_ree": _one_of(*REE_STANDARDS), "norm_spider": _one_of(*SPIDER_STANDARDS),
         "density_x": _one_of(None, *numeric), "density_y": _one_of(None, *numeric),
+        "look": _one_of("simple", "band"), "band_color": GROUP_RULES["color"],
+        "core": _text, "marks": lambda v: _text(v) and len(v) <= 2000, "column_colors": _one_of(*PALETTE_LABELS),
         "dpi": _within(72, 600),
         "impossible": _flag, "totals": _flag, "total_min": _within(80, 120),
         "total_max": _within(80, 120), "outliers": _one_of(None, "mad", "iqr"),
@@ -154,6 +159,7 @@ def default_settings(df, group=None) -> dict:
         "elements": [], "clr": False, "age": None, "age_column": False,
         "norm_ree": "PAAS_McLennan1989", "norm_spider": "CI_Palme2014",
         "iso_by_group": False, "iso_x": 1.0, "iso_y": 0.003, "density_x": None, "density_y": None,
+        "look": "simple", "band_color": BAND, "columns": [], "core": "", "marks": "", "column_colors": "Log",
         "formats": ["pdf", "png"], "dpi": 300,
         "impossible": False, "totals": False, "total_min": 95, "total_max": 105,
         "outliers": None, "threshold": 3.5, "per_group": False, "drop": False, "hide_materials": False,
@@ -165,7 +171,7 @@ def clean_settings(given, defaults: dict, df) -> dict:
     given = given if isinstance(given, dict) else {}
     kept = dict(defaults)
     kept |= {k: given[k] for k, usable in _rules(df).items() if k in given and usable(given[k])}
-    for key, known in (("elements", _chemistry_cols(df)), ("formats", EXPORT_FORMATS)):
+    for key, known in (("elements", _chemistry_cols(df)), ("columns", profile_columns(df)), ("formats", EXPORT_FORMATS)):
         if isinstance(given.get(key), list):
             kept[key] = [v for v in known if v in given[key]]
     if isinstance(titles := given.get("titles"), dict):
@@ -240,6 +246,11 @@ class Studio:
         if name == "arizona_micas":                  # five rocks, each with its own age
             studio = cls(rocks, group="Sample", build=lambda data: data.canonical_df(keep=["Mineral"], reset=False))
             studio.settings["iso_by_group"] = True
+            return studio
+        if name == "stockholm":                      # nine cores
+            studio = cls(rocks, group="Site")
+            studio.settings |= {"core": "Skurusundet (St. 7)", "columns": ["Pb", "Cd", "Cu", "Zn", "Sb", "Mo"],
+                                "look": "band", "font": "Carlito", "palette": "Log"}
             return studio
         return cls(rocks)
 
@@ -325,6 +336,7 @@ class Studio:
             "groups": self.groups(settings),
             "elements": [c for c in _chemistry_cols(df) if df[c].notna().any()],
             "numeric": _numeric_cols(df),
+            "columns_of_profile": profile_columns(df),
             "names_cols": name_columns(self.df),
             "samples": [n for n in names.unique() if n],
             # one per row of the opened table
@@ -483,6 +495,8 @@ class Studio:
             cols = [c for c in cols if c not in df.columns]
             return "Il manque " + ", ".join(cols) if cols else None
 
+        if name == PROFILE:
+            return self._why_no_profile(df, settings)
         family = DIAGRAMS[name][1]
         if name == "Harker (oxydes vs SiO₂)":
             others = any(c in df.columns for c in HARKER_Y_COLS) or total_feo(df) is not None
@@ -526,6 +540,21 @@ class Studio:
         if family == "Statistiques":
             return self._why_no_statistics(name, df, settings)
         return missing(*NEEDS[name])
+
+    def _core(self, s) -> str | None:
+        """The one core to draw, when the points are colored by core."""
+        return s["core"] if s["group"] and s["core"] in set(self.df[s["group"]].dropna().astype(str)) else None
+
+    def _why_no_profile(self, df, s):
+        level = next((c for c in LEVELS if c in df.columns and df[c].notna().any()), None)
+        if level is None:
+            return "Il manque la position des échantillons : une colonne Profondeur, Depth ou Côte"
+        if core := self._core(s):
+            df = df[df[s["group"]].astype(str) == core]
+        df = df[df[level].notna()]
+        if df[level].nunique() < 2:
+            return "Il faut au moins 2 profondeurs différentes"
+        return None if profile_columns(df) else "Il manque des éléments ou des minéraux mesurés"
 
     def _why_no_statistics(self, name, df, settings):
         kw = self._arguments(name, settings)
@@ -616,7 +645,7 @@ class Studio:
         cfg.font.family = s["font"]
         for axis in (cfg.x, cfg.y):
             axis.label_fontsize, axis.tick_fontsize = s["label_size"], s["tick_size"]
-            if s["grid"]:
+            if s["grid"] and s["look"] == "simple":
                 axis.grid, axis.grid_alpha = True, 0.3
         cfg.marker_size, cfg.marker_alpha = s["size"], s["alpha"]
         if s["group"]:
@@ -630,6 +659,7 @@ class Studio:
         cfg.marker_edgecolor, cfg.marker_edgewidth = OUTLINES[s["outline"]], s["outline_width"]
         cfg.point_names, cfg.point_names_fontsize = self._point_names(df, rows, s), s["names_size"]
         cfg.point_styles = self._point_styles(df, rows, s)
+        cfg.band_color = s["band_color"] if s["look"] == "band" else None
         cfg.legend.loc, cfg.legend.fontsize = s["legend_loc"], s["legend_size"]
         return cfg
 
@@ -641,6 +671,9 @@ class Studio:
             kw["elements"] = s["elements"][:6]
         if name == "ACP (biplot)":
             kw["transform"] = "clr" if s["clr"] else "none"
+        if name == PROFILE:
+            kw |= {"unit": self.dataset.level_unit, "only": self._core(s), "marks": s["marks"], "band": s["band_color"],
+                   "elements": s["columns"], "colors": palette_colors(s["column_colors"], MAX_COLUMNS)}
         if name == COMPARISON:
             kw["names_col"] = self._names_column(s)
         if name == REE_OTHER:
@@ -721,6 +754,8 @@ class Studio:
                 if not isinstance(dots, PathCollection) or dots.get_gid() in ("reference", "point"):
                     continue
                 label, places = str(dots.get_label()), all_offsets(dots)
+                if label == "_samples":              # a group alone, without a legend
+                    label = dots.get_gid().removeprefix("group:")
                 who = groups.get("" if label.startswith("_") else label, ())
                 if len(who) == len(places):         # else rows were left out: who is who is lost
                     add(ax, places, who)
@@ -785,6 +820,7 @@ def symbols() -> bytes:
 def _name_choices() -> list:
     """[[family, [[label, canonical name], …]], …] : what a column can be read as."""
     labels = {"Sample": "Nom de l'échantillon", "Rock_type": "Lithologie", "Age": "Âge (Ma)", "LOI": "Perte au feu",
+              "Depth": "Profondeur", "Height": "Côte (hauteur dans la coupe)",
               "FeOT": "FeO total", "Fe2O3T": "Fe2O3 total", "eNd": "εNd", "eSr": "εSr"}
     families = {"Échantillon": METADATA, "Majeurs": MAJOR_OXIDES, "Terres rares": REE, "Traces": TRACES,
                 "Rapports isotopiques": ISOTOPES}

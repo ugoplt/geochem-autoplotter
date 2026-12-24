@@ -175,10 +175,10 @@ def test_every_example_is_credited():
     page = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
     credits = (ROOT / "examples" / "published" / "README.md").read_text(encoding="utf-8")
     dois = re.findall(r"https://doi.org/(10\.\S+)", credits)
-    assert len(dois) == 4 and all(f"https://doi.org/{doi}" in page for doi in dois)
+    assert len(dois) == 5 and all(f"https://doi.org/{doi}" in page for doi in dois)
     assert set(re.findall(r'data-example="(\w+)"', page)) == {
-        "grand_canyon", "arizona", "oman", "arizona_micas", "zircons"}
-    for name in ("grand_canyon", "arizona", "oman", "arizona_micas", "zircons"):
+        "grand_canyon", "arizona", "oman", "arizona_micas", "zircons", "stockholm"}
+    for name in ("grand_canyon", "arizona", "oman", "arizona_micas", "zircons", "stockholm"):
         assert name in (ROOT / "web" / "site.js").read_text(encoding="utf-8")
 
 
@@ -691,3 +691,63 @@ def test_the_accuracy_table_gives_percentages_to_one_decimal():
     lab = table(MATERIALS_CSV)
     for *_, spread, _, difference in lab.accuracy(lab.settings)[1:]:
         assert all(len(v.partition(",")[2]) <= 1 for v in (spread, difference)), (spread, difference)
+
+
+# ── Coupes et carottes ────────────────────────────────────────────────────────
+
+PROFILE = "Profil en profondeur"
+
+
+@pytest.fixture(scope="module")
+def cores():
+    return Studio.example("stockholm")
+
+
+def test_the_example_of_cores_opens_on_one_of_them(cores):
+    info = cores.describe()
+    assert info["first"] == PROFILE and len(info["groups"]) == 9 and info["rows"] == 201
+    fig = drawn(cores, PROFILE)
+    assert {"Skurusundet (St. 7)", "Pb", "Depth (cm)"} <= {t.get_text().replace("\n", " ") for t in fig.texts}
+
+
+def test_every_core_can_be_drawn_together_and_clicked(cores):
+    _, places = cores.show(PROFILE, {**cores.settings, "core": ""})
+    assert {p[2] for p in places["points"]} == set(range(201))
+    _, places = cores.show(PROFILE, cores.settings)
+    rows = {p[2] for p in places["points"]}
+    assert len(rows) == 25 and {cores.describe()["group_of"][r] for r in rows} == {"Skurusundet (St. 7)"}
+
+
+def test_one_point_of_a_profile_has_its_own_color(cores):
+    row = cores.describe()["group_of"].index("Skurusundet (St. 7)")
+    fig = drawn(cores, PROFILE, points={str(row): {"color": "#ff00ff"}})
+    points = [c for ax in fig.axes for c in ax.collections if c.get_gid() == "point"]
+    assert points and all(to_rgb(c.get_facecolor()[0][:3]) == (1, 0, 1) for c in points)
+
+
+def test_a_core_unknown_or_without_groups_is_ignored(cores):
+    for change in ({"core": "Atlantis"}, {"group": None}):
+        assert cores.why_not(PROFILE, cores.usable({**cores.settings, **change})) is None
+        assert drawn(cores, PROFILE, **change)
+
+
+def test_what_a_profile_lacks_is_said(rocks):
+    assert "Profondeur" in rocks.why_not(PROFILE, rocks.settings)
+    flat = table("Depth,Pb\n1,2\n1,3\n1,4\n")
+    assert "2 profondeurs" in flat.why_not(PROFILE, flat.settings)
+
+
+def test_minerals_along_a_section():
+    clays = table("Côte (m);Membre;Illite (%);Smectite (%)\n0,1;A;5,5;80\n0,5;A;7,5;85\n1;B;9;82\n2;B;4;90\n")
+    info = clays.describe()
+    assert info["columns_of_profile"] == ["Illite (%)", "Smectite (%)"] and info["first"] == PROFILE
+    fig = drawn(clays, PROFILE, columns=["Smectite (%)"], group="Membre", marks="0,5-1 : F")
+    written = {t.get_text() for t in fig.texts}
+    assert {"Smectite", "A", "B"} <= written and "Illite" not in written
+
+
+@pytest.mark.parametrize("name", ["TAS", "Harker (oxydes vs SiO₂)", "AFM", "Spider, manteau primitif", "Matrice de corrélation"])
+def test_the_titles_go_in_a_band_on_demand(rocks, name):
+    bands = lambda fig: [a for a in fig.findobj(plt.Rectangle) if a.get_gid() == "band"]
+    assert not bands(drawn(rocks, name))
+    assert bands(drawn(rocks, name, look="band", band_color="#aabbcc"))

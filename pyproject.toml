@@ -26,5 +26,8 @@ Demo = "https://geochem-autoplotter.vercel.app"
 Source = "https://github.com/ugoplt/geochem-autoplotter"
 DOI = "https://doi.org/10.5281/zenodo.25570552"
 
+[tool.setuptools.package-data]
+geochem = ["fonts/*"]
+
 [tool.setuptools.packages.find]
 include = ["geochem*"]

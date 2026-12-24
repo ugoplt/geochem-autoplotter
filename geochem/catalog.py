@@ -15,7 +15,7 @@ from .diagrams import (
     sr_y, la_yb, fertility_crossplot, zircon_fertility, zircon_redox,
     boxplot, violin, histogram, correlation_heatmap,
     scatter_matrix, pca_biplot, dendrogram, density_scatter,
-    measured_vs_recommended,
+    measured_vs_recommended, depth_profile,
 )
 
 # name: (function, family, arguments)
@@ -49,6 +49,7 @@ DIAGRAMS = {
     "Sr/Y vs (La/Yb)N":                          (fertility_crossplot, "Fertilité", {}),
     "Zircon : fertilité (Lu et al. 2016)":       (zircon_fertility, "Fertilité", {}),
     "Zircon : oxydation et température":         (zircon_redox, "Fertilité", {}),
+    "Profil en profondeur":                      (depth_profile, "Coupes et carottes", {}),
     "Boîtes à moustaches":                       (boxplot, "Statistiques", {}),
     "Violons":                                   (violin, "Statistiques", {}),
     "Histogrammes":                              (histogram, "Statistiques", {}),
@@ -83,6 +84,7 @@ OUTLINES = {"Noir": "black", "Blanc": "white", "Gris": "#666666", "Couleur du gr
 PALETTE_LABELS = {
     "Okabe-Ito": "Okabe-Ito (daltoniens)", "Tol bright": "Tol vif (daltoniens)",
     "Tol vibrant": "Tol contrasté (daltoniens)", "Tol muted": "Tol doux (daltoniens)",
+    "Log": "Coupe géologique (noir, vert, bleu, rouge)",
     "cividis": "Dégradé cividis (daltoniens)", "viridis": "Dégradé viridis",
     "plasma": "Dégradé plasma", "coolwarm": "Dégradé bleu-rouge", "tab10": "Tableau 10",
     "Set1": "Set1", "Dark2": "Dark2", "Greys": "Niveaux de gris",
