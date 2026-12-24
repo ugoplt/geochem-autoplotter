@@ -28,6 +28,11 @@ def show(name, settings, dpi):
     png, places = current.show(name, json.loads(settings), dpi)
     return png, json.dumps(places)
 
+def read_as(changes, settings):
+    global current
+    current, settings = current.read_as(json.loads(changes), json.loads(settings))
+    return json.dumps(current.describe(settings))
+
 def sample(row):
     return json.dumps(current.sample(row))
 
@@ -89,6 +94,7 @@ const actions = {
     found.destroy();
     return answer;
   },
+  read_as: ({ changes, settings }) => JSON.parse(call("read_as")(changes, settings)),
   sample: ({ row }) => JSON.parse(call("sample")(row)),
   async archive({ settings }) {
     await scipy();
