@@ -9,6 +9,7 @@ from .normalization import (
     PRIMITIVE_MANTLE_SUN1989, NMORB_SUN1989, SPIDER_ORDER_PM
 )
 from .patterns import plot_patterns
+from .standards import SPIDER_STANDARDS, standard_of
 
 
 def _spider(df: pd.DataFrame, norm_values: dict, norm_label: str,
@@ -26,6 +27,14 @@ def _spider(df: pd.DataFrame, norm_values: dict, norm_label: str,
     ax.grid(axis="x", lw=0.3, color="gray", alpha=0.5)
     fig.tight_layout()
     return fig
+
+
+def spider_normalized(df: pd.DataFrame, group_col: str = None,
+                      standard: str = "CI_Palme2014", figsize=(11, 5)) -> plt.Figure:
+    """Multi-element spider diagram normalized to any of `standards.SPIDER_STANDARDS`."""
+    chosen = standard_of(standard, SPIDER_STANDARDS)
+    return _spider(df, chosen.values, f"{chosen.name}, {chosen.reference}", group_col,
+                   f"{chosen.name}-normalized Spider Diagram", figsize)
 
 
 def spider_pm(df: pd.DataFrame, group_col: str = None,

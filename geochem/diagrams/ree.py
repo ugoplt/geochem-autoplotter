@@ -11,6 +11,7 @@ from .normalization import (
     CHONDRITE_MCDONOUGH1995, CHONDRITE_BOYNTON1984, REE_ORDER
 )
 from .patterns import plot_patterns
+from .standards import REE_STANDARDS, standard_of
 
 
 def ree_pattern(df: pd.DataFrame, group_col: str = None,
@@ -22,7 +23,20 @@ def ree_pattern(df: pd.DataFrame, group_col: str = None,
     """
     norm = CHONDRITE_MCDONOUGH1995 if normalization == "mcdonough1995" else CHONDRITE_BOYNTON1984
     norm_label = "McDonough & Sun (1995)" if normalization == "mcdonough1995" else "Boynton (1984)"
+    return _ree(df, norm, f"Chondrite ({norm_label})", group_col,
+                "REE Pattern (Chondrite-normalized)", figsize)
 
+
+def ree_normalized(df: pd.DataFrame, group_col: str = None,
+                   standard: str = "PAAS_McLennan1989", figsize=(9, 5)) -> plt.Figure:
+    """REE pattern normalized to any of `standards.REE_STANDARDS`."""
+    chosen = standard_of(standard, REE_STANDARDS)
+    return _ree(df, chosen.values, f"{chosen.name}, {chosen.reference}", group_col,
+                f"REE Pattern ({chosen.name}-normalized)", figsize)
+
+
+def _ree(df: pd.DataFrame, norm: dict, norm_label: str, group_col: str,
+         title: str, figsize: tuple) -> plt.Figure:
     available = [e for e in REE_ORDER if e in df.columns and e in norm]
     if len(available) < 3:
         raise ValueError(f"Need at least 3 REE columns, found: {available}")
@@ -31,8 +45,8 @@ def ree_pattern(df: pd.DataFrame, group_col: str = None,
     plot_patterns(ax, df, norm, available, group_col,
                   sample_style={"marker": "o", "ms": 4, "lw": 0.8, "alpha": 0.7})
     ax.set_xticklabels(available)
-    ax.set_ylabel(f"Sample / Chondrite ({norm_label})")
-    ax.set_title("REE Pattern (Chondrite-normalized)")
+    ax.set_ylabel(f"Sample / {norm_label}")
+    ax.set_title(title)
     ax.grid(axis="x", lw=0.3, color="gray", alpha=0.5)
     fig.tight_layout()
     return fig
