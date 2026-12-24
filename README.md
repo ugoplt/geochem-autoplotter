@@ -10,6 +10,11 @@ ton tableau, choisis un diagramme dans la liste, règle la figure, télécharge-
 tourne dans le navigateur : le tableur reste sur ton ordinateur. Le premier chargement
 pèse 24 Mo, soit une dizaine de secondes avec une bonne connexion.
 
+Un clic sur un point ouvre sa fiche : nom, ligne dans le fichier, valeurs telles
+qu'écrites. Le point y change de couleur, de forme, d'intérieur ou de taille, ou sort des
+figures et des calculs (médianes, isochrones, ACP). Maj + clic en choisit plusieurs, et un
+échantillon se cherche aussi par son nom ou son numéro de ligne.
+
 ## Fonctionnalités
 
 - **Reconnaissance automatique des colonnes** — oxydes, éléments et rapports
@@ -51,7 +56,8 @@ puis lance `pip install -r requirements.txt`.
 streamlit run app.py
 ```
 
-L'application locale offre les mêmes diagrammes et les mêmes réglages que le site.
+L'application locale offre les diagrammes et les réglages du site, sauf le choix d'un
+point sur la figure.
 Upload d'un tableur → reconnaissance des colonnes → aperçu des diagrammes
 disponibles, par catégorie (Majeurs, Terres rares, Multi-éléments, Traces, Isotopes,
 Fertilité, Statistiques). Contrôles de mise en forme dans la barre latérale (titre, police,
@@ -254,7 +260,7 @@ Raccourcis disponibles : `title`, `title_fontsize`, `title_color`, `title_weight
 `legend_loc`, `legend_fontsize`, `legend_title`, `legend_ncol`, `show_legend`,
 `font_family`, `font_size`, `figsize`, `facecolor`, `dpi`, `marker_size`,
 `marker_shape`, `marker_fill`, `marker_color`, `marker_edgecolor`, `marker_edgewidth`,
-`marker_alpha`, `line_width`, `group_styles`, `point_names`.
+`marker_alpha`, `line_width`, `group_styles`, `point_styles`, `point_names`.
 
 ### Style par groupe (forme · intérieur · couleur · taille · opacité)
 
@@ -289,6 +295,16 @@ Pour écrire le nom des échantillons à côté des points, dans l'ordre du tabl
 names = {g: list(s) for g, s in df.groupby("Rock_type")["Sample"]}
 customize(fig, point_names=names)
 ```
+
+Pour changer un seul échantillon, donne son rang dans son groupe, à partir de 0 (groupe
+`""` pour une figure sans groupes). Ce qui n'est pas précisé vient du groupe :
+
+```python
+customize(fig, point_styles={"Basalt": {2: {"color": "#e00000", "marker": "*", "size": 150}}})
+```
+
+`geochem.load()` garde la ligne de chaque analyse dans le fichier, telle qu'un tableur la
+numérote : `dataset.lines`, dans l'ordre de `dataset.df`.
 
 Dans l'application, « Enregistrer mes réglages » garde le style dans un fichier
 `reglages.json`, à reprendre plus tard ou sur un autre tableau.

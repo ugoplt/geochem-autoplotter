@@ -8,6 +8,7 @@ import re
 import sys
 import tempfile
 import zipfile
+from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
 
@@ -19,14 +20,16 @@ import matplotlib
 matplotlib.use("Agg")
 
 import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
+from matplotlib.collections import PathCollection
 
 import geochem
 from geochem.catalog import (
     CROWDED, DIAGRAMS, EXPORT_FORMATS, FILL_LABELS, MAX_NAMES, OUTLINES, PALETTE_LABELS,
     SHAPE_LABELS, file_name, group_columns,
 )
-from geochem.customize import PlotConfig, customize
+from geochem.customize import PlotConfig, all_offsets, customize
 from geochem.diagrams.fertility import _is_zircon
 from geochem.diagrams.major import HARKER_Y_COLS, total_feo
 from geochem.diagrams.normalization import (
@@ -99,6 +102,8 @@ GROUP_RULES = {
     "shape": _one_of(*SHAPES), "fill": _one_of(*FILLS),
     "size": _within(5, 200), "alpha": _within(0.1, 1),
 }
+# One sample, by its row in the opened table: name written or not, out of every figure
+POINT_RULES = {**GROUP_RULES, "label": _flag, "removed": _flag}
 
 
 def _rules(df) -> dict:
@@ -130,7 +135,7 @@ def default_settings(df, group=None) -> dict:
     return {
         "group": group, "palette": "Okabe-Ito", "shape": "varied", "fill": "full",
         "color": "#0072B2", "size": 25 if crowded else 50, "alpha": 0.75 if crowded else 1.0,
-        "outline": "Noir", "outline_width": 0.8, "groups": {},
+        "outline": "Noir", "outline_width": 0.8, "groups": {}, "points": {},
         "names": False, "names_col": None, "named": [], "names_size": 7,
         "titles": {}, "title_size": 12, "title_bold": True, "font": "sans-serif",
         "font_size": 10, "label_size": 11, "tick_size": 9, "grid": False,
@@ -154,10 +159,17 @@ def clean_settings(given, defaults: dict, df) -> dict:
     if isinstance(titles := given.get("titles"), dict):
         kept["titles"] = {k: v for k, v in titles.items() if k in DIAGRAMS and _text(v) and v}
     if isinstance(groups := given.get("groups"), dict):
-        styles = {str(g): {k: s[k] for k, usable in GROUP_RULES.items() if k in s and usable(s[k])}
-                  for g, s in groups.items() if isinstance(s, dict)}
-        kept["groups"] = {g: s for g, s in styles.items() if s}
+        kept["groups"] = _styles(groups, GROUP_RULES)
+    if isinstance(points := given.get("points"), dict):
+        rows = set(map(str, range(len(df))))
+        kept["points"] = _styles({r: s for r, s in points.items() if r in rows}, POINT_RULES)
     return kept
+
+
+def _styles(given: dict, rules: dict) -> dict:
+    styles = {str(g): {k: s[k] for k, usable in rules.items() if k in s and usable(s[k])}
+              for g, s in given.items() if isinstance(s, dict)}
+    return {g: s for g, s in styles.items() if s}
 
 
 def name_columns(df) -> list:
@@ -165,11 +177,28 @@ def name_columns(df) -> list:
     return sorted(text, key=lambda c: c != "Sample")
 
 
+SUB = str.maketrans("0123456789+-", "₀₁₂₃₄₅₆₇₈₉₊₋")
+SUP = str.maketrans("0123456789+-*", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻*")
+
+
+def plain_label(text: str) -> str:
+    """'SiO$_2$ (wt%)' → 'SiO₂ (wt%)'"""
+    def script(found):
+        inside = found[2] if found[2] is not None else found[3]
+        return inside.translate(SUB if found[1] == "_" else SUP)
+
+    return re.sub(r"[$\\{}]", "", re.sub(r"([_^])(?:\{([^}]*)\}|(\w))", script, text)
+                  if "$" in text else text).replace("\n", " ").strip()
+
+
 # ── One open table ──────────────────────────────────────────────────────────────
 
 class Studio:
     def __init__(self, dataset, df, group=None):
-        self.dataset, self.df = dataset, df
+        """df : canonical_df(reset=False), its index says where each row is in the dataset"""
+        self.dataset, self.df, self.rows = dataset, df.reset_index(drop=True), list(df.index)
+        df = self.df
+        self.lines = [dataset.lines[i] if i < len(dataset.lines) else None for i in self.rows]
         self.initial = dataset.initial           # isotope columns already at the age of the rocks
         self.source = None                       # (name, bytes) of a file, to read another sheet
         found = group_columns(df)
@@ -182,13 +211,13 @@ class Studio:
         if name == "zircons":
             from examples import zircon_alaska
             grains = zircon_alaska.load_grains()
-            return cls(grains, zircon_alaska.load_zircons(grains), "Période")
+            return cls(grains, zircon_alaska.load_zircons(grains, reset=False), "Période")
         rocks = geochem.load(ROOT / "examples" / "published" / EXAMPLES[name])
         if name == "arizona_micas":                  # five rocks, each with its own age
-            studio = cls(rocks, rocks.canonical_df(keep=["Mineral"]), "Sample")
+            studio = cls(rocks, rocks.canonical_df(keep=["Mineral"], reset=False), "Sample")
             studio.settings["iso_by_group"] = True
             return studio
-        return cls(rocks, rocks.canonical_df(keep=rocks.unknown))
+        return cls(rocks, rocks.canonical_df(keep=rocks.unknown, reset=False))
 
     @classmethod
     def read(cls, name: str, data: bytes, sheet: str | None = None):
@@ -205,7 +234,7 @@ class Studio:
         if all(c.group in ("metadata", "unknown") for c in dataset.columns):
             raise ValueError("Aucune colonne reconnue : il faut une ligne d'en-têtes avec le nom "
                              "des oxydes ou des éléments (SiO2, La, Sr…).")
-        studio = cls(dataset, dataset.canonical_df(keep=dataset.unknown))
+        studio = cls(dataset, dataset.canonical_df(keep=dataset.unknown, reset=False))
         studio.source = name, data
         return studio
 
@@ -219,7 +248,9 @@ class Studio:
     def describe(self, settings=None) -> dict:
         """What the page shows around the figure, as plain JSON."""
         settings = self.usable(settings)
-        df, report = self.table(settings)
+        df, report, _ = self.table(settings)
+        names = self._names(settings)
+        group = self.df[settings["group"]] if settings["group"] else pd.Series("", index=self.df.index)
         diagrams = [{"name": name, "family": family, "why": self.why_not(name, settings)}
                     for name, (_, family, _) in DIAGRAMS.items()]
         possible = [d["name"] for d in diagrams if d["why"] is None]
@@ -237,7 +268,10 @@ class Studio:
             "elements": [c for c in _chemistry_cols(df) if df[c].notna().any()],
             "numeric": _numeric_cols(df),
             "names_cols": name_columns(self.df),
-            "samples": [n for n in self._names(self.df, settings).unique() if n],
+            "samples": [n for n in names.unique() if n],
+            # one per row of the opened table
+            "names": list(names), "lines": self.lines, "across": self.dataset.across,
+            "group_of": list(group.astype(str).where(group.notna(), "")),
             "max_names": MAX_NAMES,
             "cleaning": report,
             "initial": self._initial(df, settings),
@@ -245,6 +279,17 @@ class Studio:
                              for name in possible if name.startswith("Isochrone")},
             "settings": settings,
         }
+
+    def sample(self, row: int) -> list[list[str]]:
+        """What the file says of one sample: [header, value as written, unit]."""
+        cells = self.dataset.df.iloc[self.rows[row]]
+        units = {c.raw_name: c.unit for c in self.dataset.columns}
+
+        def text(value):
+            return f"{value:.12g}" if isinstance(value, (float, np.floating)) else str(value).strip()
+
+        return [[str(name), text(value), "" if units.get(name) == "ratio" else units.get(name) or ""]
+                for name, value in cells.items() if pd.notna(value) and text(value)]
 
     def usable(self, settings) -> dict:
         s = clean_settings(settings, self.settings, self.df)
@@ -299,33 +344,41 @@ class Studio:
 
     # ── Table after the quality filter ──
 
-    def table(self, settings) -> tuple[pd.DataFrame, dict | None]:
+    def table(self, settings) -> tuple[pd.DataFrame, dict | None, list[int]]:
+        """The table to draw, what the filter did, and the row of the opened table of each analysis."""
         s = settings
-        if not (s["impossible"] or s["totals"] or s["outliers"]):
-            return self.df, None
-        return self._cleaned(s["impossible"], s["totals"], s["total_min"], s["total_max"],
+        removed = tuple(sorted(int(r) for r, own in s["points"].items() if own.get("removed")))
+        if not (s["impossible"] or s["totals"] or s["outliers"] or removed):
+            return self.df, None, list(self.df.index)
+        return self._cleaned(removed, s["impossible"], s["totals"], s["total_min"], s["total_max"],
                              s["outliers"], s["threshold"],
                              s["group"] if s["per_group"] else None, s["drop"])
 
-    def _clean(self, impossible, totals, low, high, outliers, threshold, by, drop):
+    def _clean(self, removed, impossible, totals, low, high, outliers, threshold, by, drop):
+        rows = [i for i in self.df.index if i not in set(removed)]
+        df = self.df.iloc[rows].reset_index(drop=True)
+        if not (impossible or totals or outliers):
+            return df, None, rows
         df, report = geochem.quality.clean(
-            self.df, remove_impossible=impossible, check_totals=totals, total_range=(low, high),
+            df, remove_impossible=impossible, check_totals=totals, total_range=(low, high),
             outlier_method=outliers, outlier_threshold=threshold, outlier_by=by,
             action="drop" if drop else "nan")
-        names = self._names(self.df, self.settings)
+        names = self._names(self.settings)
         reasons = {"impossible value": "valeur impossible", "MAD outlier": "très écartée (MAD)",
                    "IQR outlier": "très écartée (IQR)"}
-        flags = [[names[f["row"]], "Total" if f["column"] == "Σmajors" else str(f["column"]), str(f["value"]),
+        flags = [[names[rows[f["row"]]], self.lines[rows[f["row"]]], "Total" if f["column"] == "Σmajors" else str(f["column"]), str(f["value"]),
                   reasons.get(f["reason"], f"total des oxydes hors de {low} à {high} %")]
                  for f in report.flags]
         return df, {"rows": int(report.n_rows_dropped), "cells": int(report.n_cells_nulled),
-                    "flags": flags}
+                    "flags": flags}, [rows[i] for i in report.kept]
 
     # ── What the data allow ──
 
     def why_not(self, name, settings) -> str | None:
         """Why this diagram cannot be drawn, in French, or None. Must agree with draw()."""
         df = self.table(settings)[0]
+        if df.empty:
+            return "Toutes les analyses sont retirées"
 
         def missing(*cols):
             cols = [c for c in cols if c not in df.columns]
@@ -418,24 +471,40 @@ class Studio:
                  "size": s["size"], "alpha": s["alpha"], **s["groups"].get(str(g), {})}
                 for i, (g, color) in enumerate(colors.items())]
 
-    def _names(self, df, s):
-        column = s["names_col"] or next(iter(name_columns(df)), None)
-        names = df[column] if column else df.index.to_series()
+    def _names(self, s) -> pd.Series:
+        """One name per row of the opened table; the line in the file when no column has names."""
+        column = s["names_col"] or next(iter(name_columns(self.df)), None)
+        names = self.df[column] if column else pd.Series(self.lines, index=self.df.index, dtype="Int64")
         return names.astype(str).where(names.notna(), "")       # "" for a nameless sample
 
-    def _point_names(self, df, s) -> dict:
-        if not s["names"] or (not s["named"] and len(df) > MAX_NAMES):
-            return {}
-        names, chosen = self._names(df, s), set(s["named"])
-
-        def written(rows):
-            return [n if n and (not chosen or n in chosen) else None for n in names[rows]]
-
+    def _by_group(self, df, s, values: list) -> dict[str, list]:
+        """One value per row of df, as customize() wants them."""
         if not s["group"]:
-            return {"": written(df.index)}
-        return {str(g): written(i) for g, i in df.groupby(s["group"]).groups.items()}
+            return {"": values}
+        return {str(g): [values[i] for i in where] for g, where in df.groupby(s["group"]).indices.items()}
 
-    def _config(self, name, df, s) -> PlotConfig:
+    def _point_names(self, df, rows, s) -> dict:
+        every = s["names"] and (s["named"] or len(df) <= MAX_NAMES)
+        chosen = set(s["named"])
+
+        def written(name, row):
+            asked = every and (not chosen or name in chosen)
+            return name if name and s["points"].get(str(row), {}).get("label", asked) else None
+
+        names = [written(name, row) for name, row in zip(self._names(s).iloc[rows], rows)]
+        return self._by_group(df, s, names) if any(names) else {}
+
+    def _point_styles(self, df, rows, s) -> dict:
+        def style(row):
+            own = s["points"].get(str(row), {})
+            return {"marker" if k == "shape" else k: own[k] for k in GROUP_RULES if k in own}
+
+        if not s["points"]:
+            return {}
+        return {g: {i: own for i, own in enumerate(styles) if own}
+                for g, styles in self._by_group(df, s, [style(row) for row in rows]).items()}
+
+    def _config(self, name, df, rows, s) -> PlotConfig:
         cfg = PlotConfig()
         if s["titles"].get(name):
             cfg.title.text = s["titles"][name]
@@ -456,7 +525,8 @@ class Studio:
             cfg.marker_fill = "full" if s["fill"] == "varied" else s["fill"]
             cfg.marker_color = s["color"]
         cfg.marker_edgecolor, cfg.marker_edgewidth = OUTLINES[s["outline"]], s["outline_width"]
-        cfg.point_names, cfg.point_names_fontsize = self._point_names(df, s), s["names_size"]
+        cfg.point_names, cfg.point_names_fontsize = self._point_names(df, rows, s), s["names_size"]
+        cfg.point_styles = self._point_styles(df, rows, s)
         cfg.legend.loc, cfg.legend.fontsize = s["legend_loc"], s["legend_size"]
         return cfg
 
@@ -477,20 +547,87 @@ class Studio:
             kw |= {"x": s["density_x"], "y": s["density_y"]}
         return kw
 
-    def draw(self, name, settings, fmt="png", dpi=150) -> bytes:
-        """One figure as a file. ValueError when the data do not allow it."""
+    @contextmanager
+    def _figure(self, name, settings):
         s = self.usable(settings)
-        df = self.table(s)[0]
+        df, _, rows = self.table(s)
         geochem.apply_publication_style()
         plt.rcParams["font.size"] = s["font_size"]
         fig = DIAGRAMS[name][0](df, group_col=s["group"], **self._arguments(name, s))
         try:
-            customize(fig, self._config(name, df, s))
-            out = io.BytesIO()
-            fig.savefig(out, format=fmt, dpi=dpi, bbox_inches="tight")
+            customize(fig, self._config(name, df, rows, s))
+            yield fig, df, rows, s
         finally:
             plt.close(fig)
+
+    def draw(self, name, settings, fmt="png", dpi=150) -> bytes:
+        """One figure as a file. ValueError when the data do not allow it."""
+        with self._figure(name, settings) as (fig, *_):
+            out = io.BytesIO()
+            fig.savefig(out, format=fmt, dpi=dpi, bbox_inches="tight")
         return out.getvalue()
+
+    def show(self, name, settings, dpi=110) -> tuple[bytes, dict]:
+        """
+        The picture of the page, and where each sample is in it:
+        points = [x, y, row of the opened table, panel, value on x, value on y], x and y as
+        shares of the picture; panels = [name of x, name of y, elements along x of a spider].
+        """
+        with self._figure(name, settings) as (fig, df, rows, s):
+            fig.draw_without_rendering()            # settles the layout, as savefig would
+            box = fig.get_tightbbox().padded(plt.rcParams["savefig.pad_inches"])
+            panels, points = self._places(fig, box, df, rows, s)
+            # names are only written in figures that are not small multiples
+            named = any(isinstance(c, PathCollection) and c.get_gid() is None
+                        for ax in fig.axes for c in ax.collections)
+            out = io.BytesIO()
+            fig.savefig(out, format="png", dpi=dpi, bbox_inches=box)
+        return out.getvalue(), {"panels": panels, "points": points, "named": named}
+
+    @staticmethod
+    def _places(fig, box, df, rows, s):
+        groups = ({str(g): i for g, i in df.groupby(s["group"]).indices.items()} if s["group"]
+                  else {"": np.arange(len(df))})
+        corners = [ax.get_position().p0 for ax in fig.axes]
+        panels, points = [], []
+
+        def written(ax, side):
+            """The name of an axis: its own, or the one at the edge of its row or column."""
+            at = int(side == "y")
+            here = corners[fig.axes.index(ax)][at]
+            near = [a for a, corner in zip(fig.axes, corners) if abs(corner[at] - here) < 1e-3]
+            return next((plain_label(t) for a in (ax, *near) if (t := getattr(a, f"get_{side}label")())), "")
+
+        def add(ax, places, who):
+            pixels = ax.transData.transform(places)
+            shares = (pixels / fig.dpi - (box.x0, box.y0)) / (box.width, box.height)
+            points.extend([round(float(x), 5), round(1 - float(y), 5), int(rows[i]), len(panels),
+                           float(f"{u:.7g}"), float(f"{v:.7g}")]
+                          for (x, y), pixel, i, (u, v) in zip(shares, pixels, who, places)
+                          if ax.bbox.contains(*pixel))
+
+        for ax in fig.axes:
+            ticks = None
+            for dots in ax.collections:
+                if not isinstance(dots, PathCollection) or dots.get_gid() in ("reference", "point"):
+                    continue
+                label, places = str(dots.get_label()), all_offsets(dots)
+                who = groups.get("" if label.startswith("_") else label, ())
+                if len(who) == len(places):         # else rows were left out: who is who is lost
+                    add(ax, places, who)
+            for line in ax.lines:                   # the curves of a group, one after the other
+                gid = line.get_gid() or ""
+                if not gid.startswith("group:"):
+                    continue
+                places = line.get_xydata()
+                ends = np.isnan(places[:, 0])
+                who = groups.get(gid.removeprefix("group:") if s["group"] else "", ())
+                if ends.sum() == len(who):
+                    add(ax, places[~ends], np.repeat(who, (~ends).sum() // max(len(who), 1)))
+                    ticks = [plain_label(t.get_text()) for t in ax.get_xticklabels()]
+            panels.append([written(ax, "x"), written(ax, "y"), *([ticks] if ticks else [])]
+                          if ax.axison else None)
+        return panels, points
 
     def archive(self, settings, progress=lambda done, total: None) -> bytes:
         """ZIP of every figure the data allow, in the chosen formats."""
@@ -507,6 +644,11 @@ class Studio:
                     except Exception as e:
                         failed.append(f"{name} ({fmt}) : {e}")
                 progress(i, len(names))
+            if removed := [int(r) for r, own in s["points"].items() if own.get("removed")]:
+                names, where = self._names(s), "colonne" if self.dataset.across else "ligne"
+                z.writestr("analyses_retirees.txt", "\n".join(
+                    f"{names[r]} ({where} {self.lines[r]})" if self.lines[r] else names[r]
+                    for r in sorted(removed)))
             if failed:
                 z.writestr("figures_manquantes.txt", "\n".join(failed))
         return out.getvalue()

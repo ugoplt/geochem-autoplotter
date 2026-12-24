@@ -1,4 +1,5 @@
 """Le site (web/) : ce que la page demande à Python, sans le navigateur."""
+import csv
 import io
 import json
 import re
@@ -9,16 +10,19 @@ from pathlib import Path
 from unittest.mock import patch
 
 import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
 import pytest
+from matplotlib.colors import to_rgb
 
 import geochem
 from geochem.catalog import DIAGRAMS, FILL_LABELS, SHAPE_LABELS
+from geochem.diagrams.normalization import CHONDRITE_MCDONOUGH1995
 from geochem.markers import FILLS, SHAPES
 from stress_test import _load, gen_datasets
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "web"))
-from studio import Studio, clean_settings, symbols            # noqa: E402
+from studio import EXAMPLES, Studio, clean_settings, symbols            # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -293,8 +297,8 @@ def test_odd_values_are_named_in_french():
     studio = table(text)
     cleaning = {**studio.settings, "impossible": True, "totals": True}
     flags = studio.describe(cleaning)["cleaning"]["flags"]
-    assert ["A", "Na2O", "-3.0", "valeur impossible"] in flags
-    assert ["B", "Total", "66.0", "total des oxydes hors de 95 à 105 %"] in flags
+    assert ["A", 2, "Na2O", "-3.0", "valeur impossible"] in flags
+    assert ["B", 3, "Total", "66.0", "total des oxydes hors de 95 à 105 %"] in flags
 
 
 def test_a_file_that_is_not_a_workbook_is_said_in_french():
@@ -365,3 +369,150 @@ def test_the_published_python_runs_on_its_own(tmp_path):
     run = subprocess.run([sys.executable, "-I", "-X", "utf8", "-c", code], cwd=tmp_path, capture_output=True,
                          text=True, encoding="utf-8")
     assert run.stdout.count("TAS") == 3 and str(tmp_path) in run.stdout, run.stderr
+
+
+# ── What is under the mouse ─────────────────────────────────────────────────────
+
+def pixels(png):
+    return plt.imread(io.BytesIO(png))[..., :3]
+
+
+@pytest.mark.parametrize("name", ["TAS", "AFM", "Pb-Pb", "Harker (oxydes vs SiO₂)", "Matrice de nuages",
+                                  "Isochrone Rb-Sr"])
+def test_each_sample_is_where_the_page_says(name):
+    """The color of its group is under each announced place."""
+    rocks = Studio.example("grand_canyon")
+    settings = {**rocks.settings, "outline_width": 0, "legend_loc": "upper right"}
+    png, places = rocks.show(name, settings, 110)
+    picture, groups = pixels(png), {g["name"]: g["color"] for g in rocks.groups(settings)}
+    height, width = picture.shape[:2]
+    group_of = rocks.describe(settings)["group_of"]
+    seen = [np.abs(picture[int(y * height), int(x * width)] - to_rgb(groups[group_of[row]])).max() < 0.02
+            for x, y, row, *_ in places["points"]]
+    assert len(seen) > 20 and np.mean(seen) > 0.75          # the others are under another point
+
+
+def test_the_page_can_say_who_is_a_point(rocks):
+    _, places = rocks.show("TAS", rocks.settings, 80)
+    assert places["panels"] == [["SiO₂ (wt%)", "Na₂O + K₂O (wt%)"]]
+    df = rocks.df
+    assert rocks.describe()["names"] == list(df["Sample"].astype(str))
+    for x, y, row, panel, vx, vy in places["points"]:
+        assert vx == pytest.approx(df["SiO2"].iloc[row]) and 0 < x < 1 and 0 < y < 1 and panel == 0
+    harker = rocks.show("Harker (oxydes vs SiO₂)", rocks.settings, 80)[1]["panels"]
+    used = {p[3] for p in rocks.show("Harker (oxydes vs SiO₂)", rocks.settings, 80)[1]["points"]}
+    assert {harker[i][0] for i in used} == {"SiO₂ (wt%)"}            # written under the last row only
+    assert rocks.show("AFM", rocks.settings, 80)[1]["panels"] == [None]      # no axes to read there
+    assert rocks.show("Violons", rocks.settings, 80)[1]["points"] == []
+
+
+def test_the_curves_of_a_spider_can_be_pointed_at(rocks):
+    places = rocks.show("Spectre, chondrite (McDonough & Sun)", rocks.settings, 80)[1]
+    elements = places["panels"][0][2]
+    assert elements[0] == "La"
+    row, x, value = next((p[2], p[4], p[5]) for p in places["points"] if p[2] == 3 and p[4] == 0)
+    assert value == pytest.approx(rocks.df["La"].iloc[3] / CHONDRITE_MCDONOUGH1995["La"], rel=1e-3)
+
+
+FOUR = "Sample,SiO2,MgO\nA,-5,1\nB,50,5\nC,60,3\nD,55,4\n"
+
+
+def shown_rows(studio, settings, name="Harker (oxydes vs SiO₂)"):
+    return {p[2] for p in studio.show(name, settings, 80)[1]["points"]}
+
+
+def test_the_places_give_the_rows_of_the_opened_table():
+    dirty = table(FOUR)
+    assert shown_rows(dirty, {}) == {0, 1, 2, 3}
+    assert shown_rows(dirty, {"impossible": True, "drop": True}) == {1, 2, 3}
+    assert shown_rows(dirty, {"impossible": True, "drop": True, "points": {"2": {"removed": True}}}) == {1, 3}
+
+
+# ── One sample chosen on the figure ─────────────────────────────────────────────
+
+def test_a_sample_is_found_back_in_its_file():
+    studio = table("Essai 1\n\nSample,Unité,SiO2,MgO,Zr\nA,Dyke,50,5,<2\nMean,,55,4,3\nB,Sill,60,,7\n")
+    about = studio.describe()
+    assert about["names"] == ["A", "B"] and about["lines"] == [4, 6] and not about["across"]
+    assert studio.sample(0) == [["Sample", "A", ""], ["Unité", "Dyke", ""], ["SiO2", "50", "wt%"],
+                                ["MgO", "5", "wt%"], ["Zr", "<2", "ppm"]]
+    assert ["MgO", "", "wt%"] not in studio.sample(1)                     # nothing to read there
+
+
+@pytest.mark.parametrize("name", [*EXAMPLES, "zircons"])
+def test_the_lines_of_the_examples_lead_to_the_sample(name):
+    studio = Studio.example(name)
+    about = studio.describe()
+    assert len(about["lines"]) == len(studio.df) and None not in about["lines"]
+    for row in (0, len(studio.df) // 2, len(studio.df) - 1):
+        assert about["names"][row] in [value for _, value, _ in studio.sample(row)]
+    folder = ROOT / "examples"
+    path = (folder / "usgs_yukon_tanana" / "geochronology_SHRIMP-RG_yukonTananaUpland_kreiner.csv"
+            if name == "zircons" else folder / "published" / EXAMPLES[name])
+    with open(path, encoding="latin-1" if name == "zircons" else "utf-8-sig", newline="") as f:
+        written = list(csv.reader(f))
+    assert all(who in map(str.strip, written[line - 1]) for who, line in zip(about["names"], about["lines"]))
+
+
+def test_one_point_changes_alone(rocks):
+    red = {**rocks.settings, "points": {"0": {"color": "#ff0000", "shape": "s", "size": 150}}}
+    places = rocks.show("TAS", red, 110)
+    x, y = next(p[:2] for p in places[1]["points"] if p[2] == 0)
+    picture = pixels(places[0])
+    assert picture[int(y * len(picture)), int(x * len(picture[0]))] == pytest.approx([1, 0, 0], abs=0.02)
+    assert shown_rows(rocks, red, "TAS") == shown_rows(rocks, {}, "TAS")
+
+
+def written(studio, settings):
+    with studio._figure("TAS", settings) as (fig, *_):
+        return {t.get_text() for t in fig.axes[0].texts} & set(studio.df["Sample"])
+
+
+def test_the_name_of_one_point(rocks):
+    names = list(rocks.df["Sample"])
+    assert written(rocks, {"points": {"1": {"label": True}}}) == {names[1]}
+    assert written(rocks, {"names": True, "points": {"1": {"label": False}}}) == {*names} - {names[1]}
+
+
+def test_a_removed_point_leaves_every_calculation(rocks):
+    s = rocks.usable({"points": {"0": {"removed": True}, "2": {"color": "#ff0000"}}})
+    assert list(rocks.table(s)[0]["Sample"]) == list(rocks.df["Sample"][1:])
+    assert shown_rows(rocks, s, "TAS") == set(range(1, len(rocks.df)))
+    # the others keep their own style, although their place in the table has moved
+    config = rocks._config("TAS", *rocks.table(s)[::2], s)
+    group = str(rocks.df[s["group"]].iloc[2])
+    place, = config.point_styles[group]
+    assert rocks.df[rocks.df[s["group"]] == group].drop(index=0, errors="ignore")["Sample"].iloc[place] \
+        == rocks.df["Sample"].iloc[2]
+
+
+def test_the_archive_says_what_was_removed(rocks):
+    content = rocks.archive({"formats": ["svg"], "points": {"0": {"removed": True}}})
+    with zipfile.ZipFile(io.BytesIO(content)) as z:
+        assert z.read("analyses_retirees.txt").decode() == f"{rocks.df['Sample'].iloc[0]} (ligne 2)"
+
+
+def test_only_usable_choices_are_kept_for_a_point(rocks):
+    given = {"0": {"color": "red", "size": 9000, "shape": "s"}, "99": {"size": 50}, "-1": {"size": 50},
+             "x": {"size": 50}, "1": "s", "2": {"removed": "yes", "label": False}}
+    assert rocks.usable({"points": given})["points"] == {"0": {"shape": "s"}, "2": {"label": False}}
+
+
+def test_everything_removed_is_a_reason_and_not_a_crash(rocks):
+    s = {"points": {str(i): {"removed": True} for i in range(len(rocks.df))}}
+    about = rocks.describe(s)
+    assert about["first"] is None and all(d["why"] for d in about["diagrams"])
+
+
+def test_the_figure_of_the_page_is_the_downloaded_one(rocks):
+    shown = pixels(rocks.show("TAS", rocks.settings, 80)[0])
+    saved = pixels(rocks.draw("TAS", rocks.settings, "png", 80))
+    assert np.abs(np.subtract(shown.shape, saved.shape)).max() <= 2
+
+
+def test_samples_without_names_are_called_by_their_line():
+    studio = table("SiO2;Na2O;K2O\n50;2;1\n\n60;3;2\n70;4;3\n")
+    assert studio.describe()["names"] == ["2", "4", "5"]
+    s = {"names": True, "points": {"0": {"removed": True}}}
+    with studio._figure("TAS", s) as (fig, *_):
+        assert {"4", "5"} <= {t.get_text() for t in fig.axes[0].texts}
