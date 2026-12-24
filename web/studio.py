@@ -51,7 +51,9 @@ from geochem.recognizer import (
 )
 from geochem.reference_materials import MATERIALS, accuracy_table, materials_of
 from geochem.style import palette_colors
-from geochem.units import TO_PPM
+from geochem.units import UNITS
+from geochem.diagrams.environment import BACKGROUNDS, DEEPEST, METALS, REFERENCES, indices, metals_of, references_of
+from geochem.diagrams.water import MAJOR, charge_balance
 
 SHAPES, FILLS = list(SHAPE_LABELS.values()), list(FILL_LABELS.values())
 FONTS = ["sans-serif", "serif", "Carlito"]          # the only ones a browser has for matplotlib
@@ -61,11 +63,13 @@ COLOR = re.compile("#[0-9a-fA-F]{6}")
 # Published tables, credited in examples/published/README.md
 EXAMPLES = {"grand_canyon": "grand_canyon.csv", "arizona": "arizona_granites.csv",
             "oman": "oman_ophiolite.csv", "stockholm": "stockholm_sediments.csv",
+            "yucatan": "yucatan_groundwater.csv",
             "arizona_micas": "arizona_micas.csv"}
 
 # Opened first when the data allow it
 PROFILE = "Profil en profondeur"
-FIRST = ["TAS", "Zircon : oxydation et température", PROFILE]
+FIRST = ["TAS", "Zircon : oxydation et température", "Piper", PROFILE]
+INDICES = {"Facteur d'enrichissement": "EF", "Géoaccumulation (Igeo)": "Igeo", "Contamination (CF, PLI)": "CF"}
 
 NEEDS = {
     "TAS": ["SiO2", "Na2O", "K2O"],
@@ -86,6 +90,7 @@ NEEDS = {
     "Sr/Y vs (La/Yb)N": ["Sr", "Y", "La", "Yb"],
     "Zircon : fertilité (Lu et al. 2016)": ["Hf", "Y", "Ce", "Nd", "Sm", "Eu", "Gd", "Dy", "Yb"],
     "Zircon : oxydation et température": ["Hf", "Ce", "U", "Ti"],
+    "Piper": MAJOR, "Schoeller": MAJOR, "Balance ionique": MAJOR, "Gibbs": ["Ca", "Na", "HCO3", "Cl"],
 }
 
 
@@ -139,6 +144,7 @@ def _rules(df) -> dict:
         "density_x": _one_of(None, *numeric), "density_y": _one_of(None, *numeric),
         "look": _one_of("simple", "band"), "band_color": GROUP_RULES["color"],
         "core": _text, "marks": lambda v: _text(v) and len(v) <= 2000, "column_colors": _one_of(*PALETTE_LABELS),
+        "background": _one_of(*BACKGROUNDS, DEEPEST), "reference": _one_of(None, *REFERENCES),
         "dpi": _within(72, 600),
         "impossible": _flag, "totals": _flag, "total_min": _within(80, 120),
         "total_max": _within(80, 120), "outliers": _one_of(None, "mad", "iqr"),
@@ -160,6 +166,7 @@ def default_settings(df, group=None) -> dict:
         "norm_ree": "PAAS_McLennan1989", "norm_spider": "CI_Palme2014",
         "iso_by_group": False, "iso_x": 1.0, "iso_y": 0.003, "density_x": None, "density_y": None,
         "look": "simple", "band_color": BAND, "columns": [], "core": "", "marks": "", "column_colors": "Log",
+        "background": "UCC_Rudnick2003", "reference": None, "metals": [],
         "formats": ["pdf", "png"], "dpi": 300,
         "impossible": False, "totals": False, "total_min": 95, "total_max": 105,
         "outliers": None, "threshold": 3.5, "per_group": False, "drop": False, "hide_materials": False,
@@ -171,7 +178,7 @@ def clean_settings(given, defaults: dict, df) -> dict:
     given = given if isinstance(given, dict) else {}
     kept = dict(defaults)
     kept |= {k: given[k] for k, usable in _rules(df).items() if k in given and usable(given[k])}
-    for key, known in (("elements", _chemistry_cols(df)), ("columns", profile_columns(df)), ("formats", EXPORT_FORMATS)):
+    for key, known in (("elements", _chemistry_cols(df)), ("columns", profile_columns(df)), ("metals", METALS), ("formats", EXPORT_FORMATS)):
         if isinstance(given.get(key), list):
             kept[key] = [v for v in known if v in given[key]]
     if isinstance(titles := given.get("titles"), dict):
@@ -252,7 +259,7 @@ class Studio:
             studio.settings |= {"core": "Skurusundet (St. 7)", "columns": ["Pb", "Cd", "Cu", "Zn", "Sb", "Mo"],
                                 "look": "band", "font": "Carlito", "palette": "Log"}
             return studio
-        return cls(rocks)
+        return cls(rocks, group="Zone") if name == "yucatan" else cls(rocks)
 
     @classmethod
     def read(cls, name: str, data: bytes, sheet: str | None = None):
@@ -337,6 +344,8 @@ class Studio:
             "elements": [c for c in _chemistry_cols(df) if df[c].notna().any()],
             "numeric": _numeric_cols(df),
             "columns_of_profile": profile_columns(df),
+            "metals": metals_of(df, settings["background"]), "references": references_of(df),
+            "levels": any(c in df.columns and df[c].notna().any() for c in LEVELS),
             "names_cols": name_columns(self.df),
             "samples": [n for n in names.unique() if n],
             # one per row of the opened table
@@ -497,6 +506,8 @@ class Studio:
 
         if name == PROFILE:
             return self._why_no_profile(df, settings)
+        if name in INDICES:
+            return self._why_no_index(name, df, settings)
         family = DIAGRAMS[name][1]
         if name == "Harker (oxydes vs SiO₂)":
             others = any(c in df.columns for c in HARKER_Y_COLS) or total_feo(df) is not None
@@ -537,6 +548,13 @@ class Studio:
             return None
         if family in ("Traces", "Fertilité"):
             return missing(*NEEDS[name]) or ("Réservé aux roches totales" if _is_zircon(df) else None)
+        if family == "Environnement : eaux":
+            gone = [c for c in NEEDS[name] if c not in df.columns or df[c].isna().all()]
+            if gone:
+                return "Il manque " + ", ".join(gone) + ", dissous dans l'eau"
+            if name == "Gibbs":
+                return None
+            return None if charge_balance(df).notna().any() else "Il faut une eau où tous les ions majeurs sont mesurés"
         if family == "Statistiques":
             return self._why_no_statistics(name, df, settings)
         return missing(*NEEDS[name])
@@ -555,6 +573,26 @@ class Studio:
         if df[level].nunique() < 2:
             return "Il faut au moins 2 profondeurs différentes"
         return None if profile_columns(df) else "Il manque des éléments ou des minéraux mesurés"
+
+    def _why_no_index(self, name, df, s):
+        """Why no pollution index."""
+        kw = self._arguments(name, s)
+        if "HCO3" in df.columns:
+            return "Réservé aux sols et aux sédiments"
+        if kw["background"] == DEEPEST and not any(c in df.columns and df[c].notna().any() for c in LEVELS):
+            return "Il manque la profondeur, pour prendre le fond de la carotte comme référence"
+        if INDICES[name] == "EF":
+            if not references_of(df):
+                return "Il manque Al, Fe, Ti ou Sc, pour corriger de la taille des grains"
+            if kw["reference"] and kw["reference"] not in references_of(df):
+                return f"Il manque {kw['reference']}"
+        try:
+            found = indices(df, INDICES[name], kw["background"], kw.get("reference") or next(iter(references_of(df)), None),
+                            s["group"], kw["elements"])
+        except ValueError as e:
+            return ("L'unité de l'élément de référence (wt%, ppm) manque dans son en-tête" if "unit" in str(e)
+                    else "Il faut au moins un métal mesuré (Pb, Zn, Cu, Cd…) qui a une valeur dans le fond choisi")
+        return None if np.isfinite(found.to_numpy(float)).any() else "Il faut un métal et l'élément de référence dans la même analyse"
 
     def _why_no_statistics(self, name, df, settings):
         kw = self._arguments(name, settings)
@@ -674,6 +712,10 @@ class Studio:
         if name == PROFILE:
             kw |= {"unit": self.dataset.level_unit, "only": self._core(s), "marks": s["marks"], "band": s["band_color"],
                    "elements": s["columns"], "colors": palette_colors(s["column_colors"], MAX_COLUMNS)}
+        if name in INDICES:
+            kw |= {"background": s["background"], "elements": s["metals"]}
+            if INDICES[name] == "EF":
+                kw["reference"] = s["reference"]
         if name == COMPARISON:
             kw["names_col"] = self._names_column(s)
         if name == REE_OTHER:
@@ -798,7 +840,7 @@ class Studio:
             if self.changes:
                 z.writestr("lecture_corrigee.txt", "\n".join(
                     f"« {raw} » : " + ("pas lue" if name is None else f"lue comme {name}"
-                                       + (f", en {unit}" if unit in TO_PPM else ""))
+                                       + (f", en {unit}" if unit in UNITS else ""))
                     for raw, (name, unit) in self.changes.items()))
             if failed:
                 z.writestr("figures_manquantes.txt", "\n".join(failed))
@@ -820,7 +862,7 @@ def symbols() -> bytes:
 def _name_choices() -> list:
     """[[family, [[label, canonical name], …]], …] : what a column can be read as."""
     labels = {"Sample": "Nom de l'échantillon", "Rock_type": "Lithologie", "Age": "Âge (Ma)", "LOI": "Perte au feu",
-              "Depth": "Profondeur", "Height": "Côte (hauteur dans la coupe)",
+              "pH": "pH", "HCO3": "Bicarbonate (HCO₃⁻)", "CO3": "Carbonate (CO₃²⁻)", "SO4": "Sulfate (SO₄²⁻)", "NO3": "Nitrate (NO₃⁻)", "NO2": "Nitrite (NO₂⁻)", "NH4": "Ammonium (NH₄⁺)", "EC": "Conductivité", "TDS": "Solides dissous (TDS)", "Depth": "Profondeur", "Height": "Côte (hauteur dans la coupe)",
               "FeOT": "FeO total", "Fe2O3T": "Fe2O3 total", "eNd": "εNd", "eSr": "εSr"}
     families = {"Échantillon": METADATA, "Majeurs": MAJOR_OXIDES, "Terres rares": REE, "Traces": TRACES,
                 "Rapports isotopiques": ISOTOPES}
@@ -839,7 +881,8 @@ def _standard_choices(usable) -> list:
 
 OPTIONS = {
     "standards": {"norm_ree": _standard_choices(REE_STANDARDS), "norm_spider": _standard_choices(SPIDER_STANDARDS)},
-    "names": _name_choices(), "units": list(TO_PPM),
+    "backgrounds": [[key, b.label, b.source] for key, b in BACKGROUNDS.items()],
+    "names": _name_choices(), "units": list(UNITS),
     "palettes": [[label, name, [matplotlib.colors.to_hex(c) for c in palette_colors(name, 6)]]
                  for name, label in PALETTE_LABELS.items()],
     "shapes": [[label, code] for label, code in SHAPE_LABELS.items()],

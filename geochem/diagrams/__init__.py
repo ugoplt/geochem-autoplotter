@@ -11,4 +11,6 @@ from .stats import (
     scatter_matrix, pca_biplot, dendrogram, density_scatter,
 )
 from .profile import depth_profile
+from .environment import enrichment_factor, geoaccumulation, contamination
+from .water import piper, schoeller, gibbs, ionic_balance
 from .auto import auto_plot_all

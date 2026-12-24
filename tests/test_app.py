@@ -84,7 +84,7 @@ def test_all_figures_in_one_zip():
     [z] = [b for b in app.get("download_button") if "ZIP" in b.proto.label]
     assert z.proto.url and not z.proto.deferred_file_id
     # les roches totales donnent tout sauf les figures du zircon
-    assert any("34 figures" in s.value for s in app.success)
+    assert any("37 figures" in s.value for s in app.success)
 
 
 def widget(app, kind, label):

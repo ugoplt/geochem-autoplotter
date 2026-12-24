@@ -24,6 +24,8 @@ def test_figures_are_written_in_english(name):
         df = df.assign(**{"206Pb/204Pb": 18.5, "207Pb/204Pb": 15.6, "208Pb/204Pb": 38.5})
     if name == "depth_profile":
         df = df.assign(Depth=range(len(df)))
+    if name in ("piper", "schoeller", "gibbs", "ionic_balance"):
+        df = geochem.load("examples/published/yucatan_groundwater.csv").canonical_df(keep=["Zone"]).rename(columns={"Zone": "Rock_type"})
     if name == "reference_materials":
         df = df.assign(Sample="NIST612")
     fig = fn(df, group_col="Rock_type", **kw)

@@ -227,13 +227,15 @@ def _apply_legend(ax: Axes, cfg: LegendConfig):
         if leg:
             leg.remove()
         return
-    handles, labels = ax.get_legend_handles_labels()
-    if not handles:
+    entries = {}
+    for handle, label in zip(*ax.get_legend_handles_labels()):
+        entries.setdefault(label, handle)               # a group can be drawn in several places
+    if not entries:
         return
     kw = _legend_style(cfg)
     if cfg.loc is not None: kw["loc"] = cfg.loc
     if cfg.bbox_to_anchor is not None: kw["bbox_to_anchor"] = cfg.bbox_to_anchor
-    ax.legend(**kw)
+    ax.legend(entries.values(), entries.keys(), **kw)
 
 
 def _apply_figure_legend(fig: Figure, cfg: LegendConfig):

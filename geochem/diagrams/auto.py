@@ -17,6 +17,7 @@ from . import (
     boxplot, violin, histogram, correlation_heatmap,
     scatter_matrix, pca_biplot, dendrogram, density_scatter,
     measured_vs_recommended, depth_profile,
+    enrichment_factor, geoaccumulation, contamination, piper, schoeller, gibbs, ionic_balance,
 )
 
 
@@ -110,6 +111,15 @@ def auto_plot_all(dataset: RecognizedDataset,
 
     # ── Along a core or a section
     _try("depth_profile",         depth_profile, unit=dataset.level_unit)
+
+    # ── Environment: soils and sediments, waters
+    _try("env_enrichment_factor", enrichment_factor)
+    _try("env_geoaccumulation",   geoaccumulation)
+    _try("env_contamination",     contamination)
+    _try("water_piper",           piper)
+    _try("water_schoeller",       schoeller)
+    _try("water_gibbs",           gibbs)
+    _try("water_ionic_balance",   ionic_balance)
 
     # ── Statistics
     _try("stat_boxplot",        boxplot)

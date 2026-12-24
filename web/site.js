@@ -92,6 +92,7 @@ const EXAMPLES = {
   arizona_micas: "Isochrones Rb-Sr d’Arizona (Lamont, 2024)",
   zircons: "Zircons d’Alaska (Kreiner & Vazquez, 2022)",
   stockholm: "Carottes de sédiments (Paul et al., 2024)",
+  yucatan: "Eaux souterraines du Yucatán (Narvaez-Montoya et al., 2025)",
 };
 let opening = false;
 
@@ -962,6 +963,11 @@ function ownField() {
   if (current === "Matériaux de référence") return accuracyField();
   if (current === "Profil en profondeur") return profileField();
   if (current === "Sr-Nd") return ageField();
+  if (["Facteur d'enrichissement", "Géoaccumulation (Igeo)", "Contamination (CF, PLI)"].includes(current)) return pollutionField();
+  if (current === "Gibbs") return el("div", {}, el("p", { className: "note" },
+    "Gibbs n’a pas donné d’équation pour les limites entre ses trois domaines : ils sont nommés à leur place, pas tracés."));
+  if (current === "Balance ionique") return el("div", {}, el("p", { className: "note" },
+    "Une eau est neutre : si cations et anions diffèrent de plus de 5 %, l’analyse est à revoir, ou un ion n’a pas été mesuré."));
   if (current.startsWith("Isochrone")) return isochronField();
   if (current === "Densité de points (2D)") {
     const axis = [["Automatique", null], ...info.numeric.map(c => [c, c])];
@@ -986,6 +992,29 @@ function normField(key) {
   };
   source();
   return el("div", {}, field("Normaliser à", node), from);
+}
+
+/** What the metals are compared to: a published crust or shale, or the bottom of each core. */
+function pollutionField() {
+  const from = el("p", { className: "note" });
+  const source = () => {
+    const [, , where] = options.backgrounds.find(([id]) => id === settings.background) ?? [];
+    from.replaceChildren(...(where ? ["Source : ", where.startsWith("10.") ? doi(where) : where]
+      : [settings.group ? `Le niveau le plus profond de chaque groupe (${settings.group}).` : "Le niveau le plus profond du tableau.",
+        " À choisir si la carotte descend plus bas que la pollution."]));
+  };
+  sync.push(source);
+  source();
+  const known = [...options.backgrounds.map(([id, label]) => [label, id]),
+    ...(info.levels || settings.background === "deepest" ? [["Fond de chaque carotte", "deepest"]] : [])];
+  return el("div", {},
+    selectField("Fond géochimique", "background", known), from,
+    current === "Facteur d'enrichissement" ? selectField("Élément de référence", "reference",
+      [["Automatique", null], ...info.references.map(e => [e, e])]) : null,
+    el("div", { className: "field" }, el("div", { className: "label" }, "Métaux"),
+      tags(info.metals, settings.metals, (v, on) => change({ metals: toggled(settings.metals, v, on) }, 300)),
+      el("p", {}, "Aucun choisi : tous.")),
+    el("p", { className: "note" }, "Un enrichissement n’est pas toujours une pollution : Mo, U, V et Cd s’accumulent aussi dans les fonds sans oxygène."));
 }
 
 /** The columns of a log: which core, which elements or minerals, which events across. */
@@ -1138,7 +1167,7 @@ function titleField() {
 // Kept out of the settings file: they belong to one table, not to a style
 const TABLE_ONLY = ["impossible", "totals", "total_min", "total_max", "outliers", "threshold", "per_group", "drop", "hide_materials",
                     "points", "named", "names_col", "density_x", "density_y", "age", "age_column",
-                    "iso_by_group", "iso_x", "iso_y", "columns", "core", "marks"];
+                    "iso_by_group", "iso_x", "iso_y", "columns", "core", "marks", "background", "reference", "metals"];
 
 function keepField() {
   const file = el("input", { type: "file", accept: ".json", hidden: true, onchange: async () => {

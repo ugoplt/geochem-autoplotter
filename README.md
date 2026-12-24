@@ -67,7 +67,7 @@ L'application locale offre les diagrammes et les réglages du site, sauf le choi
 point sur la figure et la correction des colonnes.
 Upload d'un tableur → reconnaissance des colonnes → aperçu des diagrammes
 disponibles, par catégorie (Majeurs, Terres rares, Multi-éléments, Traces, Isotopes,
-Fertilité, Coupes et carottes, Statistiques). Contrôles de mise en forme dans la barre latérale (titre, police,
+Fertilité, Coupes et carottes, Environnement, Statistiques). Contrôles de mise en forme dans la barre latérale (titre, police,
 axes, marqueurs, légende) appliqués en temps réel. Boutons de téléchargement
 PDF / PNG / SVG / EPS pour chaque figure, ou toutes les figures dans un ZIP. Sept
 exemples sont intégrés, dont six jeux de données publiés
@@ -127,6 +127,8 @@ fig = geochem.diagrams.tas(df, group_col="Pluton")
 | **Isotopes** | `sr_nd`, `pb_pb`, `rb_sr_isochron`, `sm_nd_isochron` |
 | **Fertilité** | `sr_y`, `la_yb`, `fertility_crossplot` (roche totale), `zircon_fertility`, `zircon_redox` (zircon) |
 | **Coupes et carottes** | `depth_profile` |
+| **Sols et sédiments** | `enrichment_factor` (EF), `geoaccumulation` (Igeo), `contamination` (CF et PLI) |
+| **Eaux** | `piper`, `schoeller`, `gibbs`, `ionic_balance` |
 | **Stats** | `boxplot`, `violin`, `histogram`, `density_scatter`, `correlation_heatmap`, `scatter_matrix`, `pca_biplot`, `dendrogram` |
 | **Qualité des mesures** | `measured_vs_recommended` (matériaux de référence) |
 
@@ -273,6 +275,33 @@ sont les valeurs de GCDkit.
 
 Les pôles mantelliques (DMM, EM1, EM2, HIMU) ne sont pas tracés, faute d'une
 publication précise à laquelle rattacher les valeurs en circulation.
+
+### Géochimie de l'environnement
+
+![Facteur d'enrichissement des métaux dans deux carottes de Stockholm](docs/enrichment_factor.png)
+
+**Sols et sédiments.** Les métaux sont comparés à un fond naturel : la croûte supérieure de Rudnick &
+Gao (2003) ou de McLennan (2001), le shale PAAS de Taylor & McLennan (1985), ou le niveau le plus
+profond de chaque carotte (`background="deepest"`).
+
+| Indice | Calcul | Limites des classes |
+|--------|--------|---------------------|
+| EF | (M/Al) mesuré / (M/Al) du fond ; Fe, Ti ou Sc à la place d'Al avec `reference` | 1, 3, 5, 10, 25, 50 |
+| Igeo, Müller (1979) | log₂ (M / 1,5 × fond) | 0, 1, 2, 3, 4, 5 |
+| CF, Hakanson (1980) | M / fond | 1, 3, 6 |
+| PLI, Tomlinson et al. (1980) | moyenne géométrique des CF tracés | 1 |
+
+Formules et limites relues dans [Kırat & Erdem (2024)](https://doi.org/10.5281/zenodo.13624736), qui
+les réunissent. Les fonds sont lus dans pyrolite. ⚠️ Un enrichissement n'est pas toujours une pollution :
+Mo, U, V et Cd s'accumulent aussi dans les sédiments déposés sans oxygène.
+
+![Diagramme de Piper des eaux souterraines du Yucatán](docs/piper.png)
+
+**Eaux.** Les ions se lisent en `mg/L`, `µg/L`, `ng/L`, `meq/L`, `mmol/L` ou `µmol/L`, sous toutes leurs
+écritures (`HCO3-`, `SO₄²⁻`, `Calcium (Ca2+)`, `Chlorures`). Dans le tableau, une eau est en mg/L, compté
+comme des ppm. La géométrie du Piper est recalculée depuis sa définition. Gibbs (1970) n'a pas donné
+d'équation pour les limites de ses trois domaines : ils sont nommés, pas tracés. Le bilan ionique
+retrouve celui publié pour 1647 eaux du Yucatán, à 0,002 % près en médiane.
 
 ### Le long d'une coupe ou d'une carotte
 
@@ -565,7 +594,7 @@ python -m pytest                 # lecture des colonnes, unités, limites, appli
 python tests/stress_test.py      # banc de robustesse, quelques minutes
 ```
 
-Le banc passe **46 tableurs × 39 diagrammes = 1794 exécutions** (en-têtes sales,
+Le banc passe **47 tableurs × 46 diagrammes = 2162 exécutions** (en-têtes sales,
 données trouées, limites de détection, zéros/négatifs, échantillon unique, Excel
 multi-feuilles, préambule, décimale européenne, unités dans les cellules, tableau
 transposé, fichier de 5000 lignes…). Chaque figure est exportée en PDF et en PNG, et

@@ -16,6 +16,7 @@ from .diagrams import (
     boxplot, violin, histogram, correlation_heatmap,
     scatter_matrix, pca_biplot, dendrogram, density_scatter,
     measured_vs_recommended, depth_profile,
+    enrichment_factor, geoaccumulation, contamination, piper, schoeller, gibbs, ionic_balance,
 )
 
 # name: (function, family, arguments)
@@ -50,6 +51,13 @@ DIAGRAMS = {
     "Zircon : fertilité (Lu et al. 2016)":       (zircon_fertility, "Fertilité", {}),
     "Zircon : oxydation et température":         (zircon_redox, "Fertilité", {}),
     "Profil en profondeur":                      (depth_profile, "Coupes et carottes", {}),
+    "Facteur d'enrichissement":                  (enrichment_factor, "Environnement : sols et sédiments", {}),
+    "Géoaccumulation (Igeo)":                    (geoaccumulation, "Environnement : sols et sédiments", {}),
+    "Contamination (CF, PLI)":                   (contamination, "Environnement : sols et sédiments", {}),
+    "Piper":                                     (piper, "Environnement : eaux", {}),
+    "Schoeller":                                 (schoeller, "Environnement : eaux", {}),
+    "Gibbs":                                     (gibbs, "Environnement : eaux", {}),
+    "Balance ionique":                           (ionic_balance, "Environnement : eaux", {}),
     "Boîtes à moustaches":                       (boxplot, "Statistiques", {}),
     "Violons":                                   (violin, "Statistiques", {}),
     "Histogrammes":                              (histogram, "Statistiques", {}),

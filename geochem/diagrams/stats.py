@@ -29,7 +29,7 @@ def _numeric_cols(df: pd.DataFrame) -> list[str]:
 
 
 # Numeric columns that are not chemistry: no business in a PCA or a correlation
-_NOT_CHEMISTRY = {"Latitude", "Longitude", "Altitude", "Depth", "Height", "Age", "Total", "87Rb/86Sr", "147Sm/144Nd"}
+_NOT_CHEMISTRY = {"Latitude", "Longitude", "Altitude", "Depth", "Height", "Age", "Total", "pH", "EC", "TDS", "87Rb/86Sr", "147Sm/144Nd"}
 
 
 def _chemistry_cols(df: pd.DataFrame) -> list[str]:

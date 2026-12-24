@@ -40,6 +40,15 @@ unités écrites dans les en-têtes, région répétée sur chaque ligne, colonn
 D'après ces notes, les premiers niveaux de certaines carottes sont une couche floconneuse que
 les auteurs écartent de leurs statistiques.
 
+## `yucatan_groundwater.csv` : 357 eaux souterraines de la péninsule du Yucatán
+
+> Narvaez-Montoya, C., Mondragón Bonilla, R., Goldscheider, N., Mahlknecht, J., 2025,
+> Hydrogeochemistry of the large Yucatan Peninsula karst aquifer system (V2): Zenodo,
+> https://doi.org/10.5281/zenodo.15604505
+
+Licence CC BY 4.0. Changements : seulement la saison des pluies 2014, la pluie et l'eau de mer que
+les auteurs prennent comme pôles, les ions en mg/L et quelques colonnes de contexte.
+
 ## `oman_ophiolite.csv` : 33 gabbros et 33 filons de l'ophiolite de Samail
 
 > VanTongeren, J., Kelemen, P., Garrido, C., Godard, M., Hanghoj, K., Braun, M., Pearce, J.,
