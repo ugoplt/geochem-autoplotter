@@ -32,7 +32,9 @@ recharger la page ne perd rien, et « Oublier » les efface.
   essayée sur 179 tableaux en libre accès (Zenodo, Dryad).
 - **Unités converties** — oxydes en wt%, éléments en ppm, que le tableur soit en
   ppb, ppt, %, mg/kg, µg/g ou g/t. L'unité est lue dans l'en-tête, sur la ligne
-  d'unités ou dans la cellule.
+  d'unités ou dans la cellule. S, I, Hg, Re et les platinoïdes, publiés aussi bien en %
+  qu'en ppm ou en ppb, ne sont lus que si leur unité est écrite ; sinon le rapport de
+  lecture le dit, et l'unité se donne sur le site ou avec `read_as()`.
 - **Fer total sans double compte** — `FeO`, `Fe2O3`, `FeOT` et `Fe2O3T` restent
   distincts ; le fer total mesuré passe avant la somme FeO + Fe2O3.
 - **Format LA-ICP-MS / iolite** — colonnes type `Mg24_ppm_mean`, `Ce140_ppm_mean`

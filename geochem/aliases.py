@@ -117,6 +117,23 @@ ALIASES = {
     "Ag": ["ag", "silver", "argent", "ag_ppm"],
     "Au": ["au", "gold", "or", "au_ppm", "au_ppb"],
 
+    "As": ["as", "arsenic"],
+    "Sb": ["sb", "antimony", "antimoine"],
+    "Ge": ["ge", "germanium"],
+    "Se": ["se", "selenium", "sélénium"],
+    "Te": ["te", "tellurium", "tellure"],
+    "Br": ["br", "bromine", "brome"],
+    "S":  ["s", "sulfur", "sulphur", "soufre"],
+    "I":  ["i", "iodine", "iode"],
+    "Hg": ["hg", "mercury", "mercure"],
+    "Re": ["re", "rhenium", "rhénium"],
+    "Os": ["os", "osmium"],
+    "Ir": ["ir", "iridium"],
+    "Ru": ["ru", "ruthenium", "ruthénium"],
+    "Rh": ["rh", "rhodium"],
+    "Pd": ["pd", "palladium"],
+    "Pt": ["pt", "platinum", "platine"],
+
     # ── RARE EARTH ELEMENTS (REE) ─────────────────────────────────────────────
     "La": ["la", "lanthanum", "lanthane", "la_ppm", "la(ppm)"],
     "Ce": ["ce", "cerium", "cérium", "ce_ppm", "ce(ppm)"],
@@ -188,6 +205,18 @@ _ELEMENT_WORDS = {
     "phosphorus": "P", "phosphore": "P",
 }
 
+# Published in %, ppm or ppb alike: without its unit, the column is not read rather than
+# read a thousand times too high. "Pt" and "I" are also a point and a numeral.
+NEEDS_UNIT = {"S", "I", "Hg", "Re", "Os", "Ir", "Ru", "Rh", "Pd", "Pt"}
+
+# The masses measured for the whole element. S10 is a sample; 187Re and 187Os, a clock.
+_MASSES = {
+    "S": {"32", "33", "34"}, "As": {"75"}, "Sb": {"121", "123"}, "Ge": {"72", "73", "74"},
+    "Se": {"77", "78", "80", "82"}, "Te": {"125", "126", "128", "130"}, "Br": {"79", "81"},
+    "I": {"127"}, "Hg": {"200", "201", "202"}, "Re": {"185"}, "Os": {"189"}, "Ir": {"191", "193"},
+    "Ru": {"99", "101", "102"}, "Rh": {"103"}, "Pd": {"105", "106", "108"}, "Pt": {"194", "195"},
+}
+
 # Total iron without saying whether it is expressed as FeO or Fe2O3: 11 % apart,
 # so the column is reported as unrecognized rather than guessed.
 _AMBIGUOUS = {"fet", "fe_t", "fe(t)", "fetot", "fe_tot", "fetotal", "fe_total",
@@ -235,7 +264,7 @@ _REJECT_SUBSTR = (
 # LA-ICP-MS / iolite style:  El[mass]_unit[_mean]  e.g.  Mg24_ppm_mean, P31_ppm
 # and, once the unit is known, the mass alone: "49Ti", "La139"
 _MASS_RE = re.compile(r"(?:\d{2,3}|[79])([a-z]{1,2})|([a-z]{1,2})(?:\d{2,3}|[79])")
-_LAICPMS_RE = re.compile(r"^\s*([A-Za-z]{1,2})\d{0,3}_(?:ppm|ppb|wt%?|pct|mass)(?:_(?:mean|median))?\s*$", re.I)
+_LAICPMS_RE = re.compile(r"^\s*([A-Za-z]{1,2})(\d{0,3})_(?:ppm|ppb|wt%?|pct|mass)(?:_(?:mean|median))?\s*$", re.I)
 
 # "Age", "Age (Ma)": the age of the sample. Spot ages, errors and dates are not.
 _AGE_RE = re.compile(r"[aâ]ge[\s_]*(\(?ma\)?)?$")
@@ -253,6 +282,8 @@ def _recognize_laicpms(raw: str) -> str | None:
     if not m:
         return None
     sym = m.group(1).capitalize()          # 'AL'→'Al', 'mg'→'Mg', 'p'→'P'
+    if sym in _MASSES and m.group(2) and m.group(2) not in _MASSES[sym]:
+        return None
     return sym if sym in ALIASES else None
 
 
@@ -261,6 +292,8 @@ def _recognize_mass(key: str) -> str | None:
     m = _MASS_RE.fullmatch(key)
     symbol = next(filter(None, m.groups())).capitalize() if m else None
     if symbol not in ALIASES or {"Pb": "208", "U": "238"}.get(symbol, "") not in key:
+        return None
+    if symbol in _MASSES and re.sub(r"\D", "", key) not in _MASSES[symbol]:
         return None
     return symbol
 
@@ -295,8 +328,10 @@ def recognize(raw: str) -> str | None:
         return None
     if unit in ("ppm", "ppb", "ppt") and key in _ELEMENT_WORDS:
         return _ELEMENT_WORDS[key]
+    if key == "se" and not ("Se" in str(raw) or unit and "se" in str(raw)):
+        return None                                              # "SE", the standard error
     if key in _REVERSE:
-        return _REVERSE[key]
+        return _REVERSE[key] if unit or _REVERSE[key] not in NEEDS_UNIT else None
     hit = _recognize_laicpms(raw) or (_recognize_mass(key) if unit else None)
     if hit:
         return hit
