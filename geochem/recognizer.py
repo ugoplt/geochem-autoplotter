@@ -37,6 +37,10 @@ class RecognizedDataset:
     notes: list[str] = field(default_factory=list)   # what load() changed or left out
     sheet: str = ""                                  # sheet of the workbook that was read
     sheets: list[str] = field(default_factory=list)  # every sheet with chemistry in it
+    # where each row of df is in the file: its line as a spreadsheet numbers it, None for a
+    # sample that only another sheet has; the number of its column when `across`
+    lines: list[int | None] = field(default_factory=list)
+    across: bool = False                             # the samples were in columns
 
     @property
     def majors(self) -> list[str]:
@@ -85,12 +89,13 @@ class RecognizedDataset:
                 found.add(ratio)
         return found
 
-    def canonical_df(self, keep: list[str] = ()) -> pd.DataFrame:
+    def canonical_df(self, keep: list[str] = (), reset: bool = True) -> pd.DataFrame:
         """
         Return analytic DataFrame with canonical column names.
 
         keep : unrecognized columns to carry along as text labels (facies, pluton…),
                to color the diagrams by them
+        reset : False keeps as index the position of each row in df and lines
 
         - drops unrecognized columns
         - when several headers map to the same element, keeps the column with
@@ -134,8 +139,8 @@ class RecognizedDataset:
         # drop rows with no analytic data at all (stray units row, blank rows)
         numeric_cols = [c for c in out.columns if c not in text_meta and c not in labels]
         if numeric_cols:
-            out = out.dropna(axis=0, how="all", subset=numeric_cols).reset_index(drop=True)
-        return out
+            out = out.dropna(axis=0, how="all", subset=numeric_cols)
+        return out.reset_index(drop=True) if reset else out
 
     def _companions(self, ratio, raws, used, file_comma) -> dict[str, pd.Series]:
         """The measured ratio when `used` is the initial one, its error at 2σ and its correlation."""
@@ -379,6 +384,7 @@ def _read_csv_smart(path: Path) -> pd.DataFrame:
     """
     Robust CSV reader: auto-detects encoding, delimiter, and header row
     (skipping preamble/comment lines), and tolerates blank/ragged rows.
+    The index is the line of each row, as a spreadsheet numbers it.
     """
     import csv as _csv
 
@@ -397,6 +403,7 @@ def _read_csv_smart(path: Path) -> pd.DataFrame:
     # the delimiter whose header is best recognized; at equality, spaces come last
     # because they also cut the names ("Mean Creek 3")
     best = None  # (header, not spaces, delimiter)
+    tables = {}
     for delim in (",", ";", "\t", "|", r"\s+"):
         if delim == r"\s+":
             rows = [re.split(delim, line.strip()) for line in text.splitlines()]
@@ -405,21 +412,30 @@ def _read_csv_smart(path: Path) -> pd.DataFrame:
                 rows = list(_csv.reader(io.StringIO(text), delimiter=delim))
             except _csv.Error:
                 continue
+        tables[delim] = rows
         candidate = (_find_header(rows), delim != r"\s+", delim)
         if candidate[0][0] > 0 and (best is None or candidate > best):
             best = candidate
 
     if best is None:
         # nothing recognized in any layout — fall back to a plain read
-        return pd.read_csv(io.StringIO(text), engine="python",
-                           sep=None, skip_blank_lines=True, on_bad_lines="skip")
+        df = pd.read_csv(io.StringIO(text), engine="python",
+                         sep=None, skip_blank_lines=True, on_bad_lines="skip")
+        return df.set_axis(range(-len(df), 0), axis=0)
 
     (_, _, minus_i), _, sep = best
-    return pd.read_csv(
+    width = len(tables[sep][-minus_i])
+    df = pd.read_csv(
         io.StringIO(text), sep=sep, skiprows=-minus_i,
         index_col=False,                 # a trailing delimiter must not shift the columns
-        engine="python", skip_blank_lines=True, on_bad_lines="skip",
+        engine="python", skip_blank_lines=True,
+        on_bad_lines=lambda row: row[:width],              # else recent pandas skips the sample
     )
+    lines = [i for i, row in enumerate(tables[sep], 1)
+             if i > 1 - minus_i and (len(row) > 1 or _filled(row))]        # as pandas skips them
+    df.index = lines if len(lines) == len(df) else range(-len(df), 0)      # negative: not known
+    df.attrs["wide"] = [i for i in lines if _filled(tables[sep][i - 1][width:])]
+    return df
 
 
 def _maybe_transpose(df: pd.DataFrame) -> pd.DataFrame:
@@ -436,7 +452,7 @@ def _maybe_transpose(df: pd.DataFrame) -> pd.DataFrame:
         t = df.set_index(df.columns[0]).T
         if not any(recognize(c) == "Sample" for c in t.columns):
             t.insert(0, "Sample", t.index.astype(str))
-        return t.reset_index(drop=True)
+        return t.set_axis(range(2, len(t) + 2), axis=0)      # the first column has the names
     return df
 
 
@@ -452,7 +468,7 @@ def _sheet_table(raw: pd.DataFrame) -> pd.DataFrame:
         name = f"Unnamed: {k}" if pd.isna(cell) else str(cell)
         seen[name] = seen.get(name, -1) + 1
         names.append(f"{name}.{seen[name]}" if seen[name] else name)
-    table = raw.iloc[i + 1:].dropna(how="all").reset_index(drop=True).infer_objects()
+    table = raw.set_axis(range(1, len(raw) + 1), axis=0).iloc[i + 1:].dropna(how="all").infer_objects()
     table.columns = names
     return table
 
@@ -502,7 +518,7 @@ def _titles_to_column(df: pd.DataFrame) -> pd.DataFrame:
     rows = df[~lonely & (df.notna().sum(axis=1) > 0)].index
     if column[rows].nunique() < 2:
         return df
-    return df.copy().assign(**{TITLES: column}).drop(index=titles.index).reset_index(drop=True)
+    return df.copy().assign(**{TITLES: column}).drop(index=titles.index)
 
 
 def _clean_frame(df: pd.DataFrame) -> pd.DataFrame:
@@ -551,7 +567,7 @@ def _pop_units_row(df: pd.DataFrame, mapping: dict) -> tuple[pd.DataFrame, dict[
     units = {raw: parse_unit(v) for raw, v in cells.items()}
     if not units or None in units.values():
         return df, {}
-    return df.iloc[1:].reset_index(drop=True), units
+    return df.iloc[1:], units
 
 
 def _is_percent_of(first: pd.Series, second: pd.Series) -> bool:
@@ -562,7 +578,7 @@ def _is_percent_of(first: pd.Series, second: pd.Series) -> bool:
 
 def _recognize_table(df: pd.DataFrame) -> RecognizedDataset:
     """One table: orientation, rows that are not samples, units, meaning of the columns."""
-    upright = _maybe_transpose(df)
+    table, upright = df, _maybe_transpose(df)
     df = _clean_frame(_titles_to_column(df) if upright is df else upright)
     mapping, notes = recognize_dataframe(df), []
 
@@ -575,7 +591,7 @@ def _recognize_table(df: pd.DataFrame) -> RecognizedDataset:
         if extra.any():
             notes.append("Lignes retirées, ce ne sont pas des échantillons : "
                          + ", ".join(df.loc[extra, names].astype(str)))
-            df = df[~extra].reset_index(drop=True)
+            df = df[~extra]
 
     df, row_units = _pop_units_row(df, mapping)
     # "49Ti" and "Titanium" need their unit to be understood
@@ -601,7 +617,8 @@ def _recognize_table(df: pd.DataFrame) -> RecognizedDataset:
     columns = [ColumnInfo(raw_name=raw, canonical=canonical, group=_detect_group(canonical),
                           unit=row_units.get(raw) or _detect_unit(canonical, raw))
                for raw, canonical in mapping.items()]
-    return RecognizedDataset(df=df, columns=columns, notes=notes)
+    return RecognizedDataset(df=df.reset_index(drop=True), columns=columns, notes=notes,
+                             lines=[int(i) if i > 0 else None for i in df.index], across=upright is not table)
 
 
 def _chemistry(dataset: RecognizedDataset) -> list[str]:
@@ -635,6 +652,7 @@ def _join(base: RecognizedDataset, other: RecognizedDataset) -> bool:
     joined = joined.loc[[*left, *right[~right.isin(left)]]]
     sample = next(c.raw_name for c in base.columns if c.canonical == "Sample")
     joined[sample] = joined.index
+    base.lines += [None] * (len(joined) - len(base.lines))
     base.df = joined.reset_index(drop=True)
     base.columns += added
     base.notes += [note for note in other.notes if note not in base.notes]
@@ -723,6 +741,10 @@ def load(path: str | Path, sheet: str | None = None) -> RecognizedDataset:
     elif sheet is not None:
         raise ValueError("seul un classeur Excel a des feuilles")
     else:
-        dataset = _recognize_table(_read_csv_smart(path))
+        table = _read_csv_smart(path)
+        dataset = _recognize_table(table)
+        if wide := table.attrs.pop("wide", None):
+            dataset.notes.append("Cellules laissées de côté, à droite du dernier en-tête, lignes : "
+                                 + ", ".join(map(str, wide[:10])) + ("…" if len(wide) > 10 else ""))
     dataset.notes += _isotope_notes(dataset) + _limit_notes(dataset)
     return dataset
