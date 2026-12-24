@@ -16,7 +16,7 @@ from . import (
     sr_y, la_yb, fertility_crossplot, zircon_fertility, zircon_redox,
     boxplot, violin, histogram, correlation_heatmap,
     scatter_matrix, pca_biplot, dendrogram, density_scatter,
-    measured_vs_recommended,
+    measured_vs_recommended, depth_profile,
 )
 
 
@@ -107,6 +107,9 @@ def auto_plot_all(dataset: RecognizedDataset,
     _try("fertility_crossplot",   fertility_crossplot)
     _try("fertility_zircon",      zircon_fertility)
     _try("zircon_redox",          zircon_redox)
+
+    # ── Along a core or a section
+    _try("depth_profile",         depth_profile, unit=dataset.level_unit)
 
     # ── Statistics
     _try("stat_boxplot",        boxplot)

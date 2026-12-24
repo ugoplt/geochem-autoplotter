@@ -10,4 +10,5 @@ from .stats import (
     boxplot, violin, histogram, correlation_heatmap,
     scatter_matrix, pca_biplot, dendrogram, density_scatter,
 )
+from .profile import depth_profile
 from .auto import auto_plot_all

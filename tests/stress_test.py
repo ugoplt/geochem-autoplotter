@@ -39,7 +39,7 @@ from geochem.diagrams import (
     sr_y, la_yb, fertility_crossplot, zircon_fertility, zircon_redox,
     boxplot, violin, histogram, correlation_heatmap,
     scatter_matrix, pca_biplot, dendrogram, density_scatter,
-    measured_vs_recommended,
+    measured_vs_recommended, depth_profile,
 )
 
 ALL_DIAGRAMS = {
@@ -63,6 +63,7 @@ ALL_DIAGRAMS = {
     "pca": (pca_biplot, {}), "dendrogram": (dendrogram, {}),
     "density_scatter": (density_scatter, {}),
     "reference_materials": (measured_vs_recommended, {}),
+    "depth_profile": (depth_profile, {"marks": "3-5 : F"}),
 }
 
 # Expected-failure: ValueError("...required") means "not enough data" — that's OK.
@@ -242,6 +243,13 @@ def gen_datasets():
     df["Dy"] = df["Gd"] * 4
     df["U"], df["Ti"] = 300.0, 8.0
     ds.append(("45_zircon", df, {"group": "Rock_type"}))
+
+    # Two cores with their depths, some of them missing, and minerals
+    df = _base_frame(n=24)
+    df["Depth (cm)"] = [f"{i}-{i + 1}" if i % 7 else None for i in range(12)] * 2
+    df["Rock_type"] = ["Core A"] * 12 + ["Core B"] * 12
+    df["Illite (%)"] = np.linspace(5, 30, 24)
+    ds.append(("46_cores", df, {"group": "Rock_type"}))
 
     return ds
 

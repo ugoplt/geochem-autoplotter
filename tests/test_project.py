@@ -22,6 +22,8 @@ def test_figures_are_written_in_english(name):
         df = geochem.load("examples/sample_data.csv").canonical_df()
     if name == "pb_pb":               # pas de Pb dans l'exemple
         df = df.assign(**{"206Pb/204Pb": 18.5, "207Pb/204Pb": 15.6, "208Pb/204Pb": 38.5})
+    if name == "depth_profile":
+        df = df.assign(Depth=range(len(df)))
     if name == "reference_materials":
         df = df.assign(Sample="NIST612")
     fig = fn(df, group_col="Rock_type", **kw)
