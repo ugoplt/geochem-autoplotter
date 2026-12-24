@@ -36,6 +36,7 @@ from geochem.diagrams.major import HARKER_Y_COLS, total_feo
 from geochem.diagrams.normalization import (
     NMORB_SUN1989, PRIMITIVE_MANTLE_SUN1989, REE_ORDER, SPIDER_ORDER_PM,
 )
+from geochem.diagrams.standards import REE_STANDARDS, SPIDER_STANDARDS, STANDARDS
 from geochem.diagrams.stats import (
     _auto_xy, _chemistry_cols, _numeric_cols, _pick_elements, group_colors,
 )
@@ -101,6 +102,8 @@ def _text(v):
     return isinstance(v, str)
 
 
+REE_OTHER, SPIDER_OTHER = "Spectre, autre normalisation", "Spider, autre normalisation"
+
 GROUP_RULES = {
     "color": lambda v: isinstance(v, str) and bool(COLOR.fullmatch(v)),
     "shape": _one_of(*SHAPES), "fill": _one_of(*FILLS),
@@ -126,6 +129,7 @@ def _rules(df) -> dict:
         "grid": _flag, "legend_loc": _one_of(*LEGEND_PLACES), "legend_size": _within(6, 16),
         "clr": _flag, "age": lambda v: v is None or _within(0, EARTH_AGE)(v), "age_column": _flag,
         "iso_by_group": _flag, "iso_x": _within(0.01, 20), "iso_y": _within(0.0001, 1),
+        "norm_ree": _one_of(*REE_STANDARDS), "norm_spider": _one_of(*SPIDER_STANDARDS),
         "density_x": _one_of(None, *numeric), "density_y": _one_of(None, *numeric),
         "dpi": _within(72, 600),
         "impossible": _flag, "totals": _flag, "total_min": _within(80, 120),
@@ -145,6 +149,7 @@ def default_settings(df, group=None) -> dict:
         "font_size": 10, "label_size": 11, "tick_size": 9, "grid": False,
         "legend_loc": "best", "legend_size": 9,
         "elements": [], "clr": False, "age": None, "age_column": False,
+        "norm_ree": "PAAS_McLennan1989", "norm_spider": "CI_Palme2014",
         "iso_by_group": False, "iso_x": 1.0, "iso_y": 0.003, "density_x": None, "density_y": None,
         "formats": ["pdf", "png"], "dpi": 300,
         "impossible": False, "totals": False, "total_min": 95, "total_max": 105,
@@ -440,12 +445,16 @@ class Studio:
             gone += ["fer total"] if total_feo(df) is None else []
             return "Il manque " + ", ".join(gone) if gone else None
         if name.startswith("Spectre"):
-            enough = sum(c in df.columns for c in REE_ORDER) >= 3
+            norm = STANDARDS[settings["norm_ree"]].values if name == REE_OTHER else REE_ORDER
+            enough = sum(c in df.columns and c in norm for c in REE_ORDER) >= 3
             return None if enough else "Il faut au moins 3 terres rares"
         if name.startswith("Spider"):
             norm = NMORB_SUN1989 if "MORB" in name else PRIMITIVE_MANTLE_SUN1989
+            if name == SPIDER_OTHER:
+                norm = STANDARDS[settings["norm_spider"]].values
             found = sum(c in df.columns and c in norm for c in SPIDER_ORDER_PM)
-            return None if found >= 3 else "Il faut au moins 3 éléments traces"
+            return None if found >= 3 else "Il faut au moins 3 éléments traces" + (
+                " présents dans la normalisation" if name == SPIDER_OTHER else "")
         if name == "Sr-Nd":
             gone = [] if "87Sr/86Sr" in df.columns else ["87Sr/86Sr"]
             gone += [] if {"143Nd/144Nd", "eNd"} & set(df.columns) else ["143Nd/144Nd ou εNd"]
@@ -585,6 +594,10 @@ class Studio:
             kw["elements"] = s["elements"][:6]
         if name == "ACP (biplot)":
             kw["transform"] = "clr" if s["clr"] else "none"
+        if name == REE_OTHER:
+            kw["standard"] = s["norm_ree"]
+        if name == SPIDER_OTHER:
+            kw["standard"] = s["norm_spider"]
         if name == "Sr-Nd":
             kw |= {"age": self._age(s), "initial": self.initial}
         if name.startswith("Isochrone"):
@@ -728,7 +741,17 @@ def _name_choices() -> list:
                       if name in names]] for family, names in families.items()]
 
 
+def _standard_choices(usable) -> list:
+    """[family, [[key, label, where it comes from], …]], …"""
+    families = {}
+    for key in usable:
+        s = STANDARDS[key]
+        families.setdefault(s.family, []).append([key, f"{s.label}, {s.reference}", s.source])
+    return [[family, sets] for family, sets in families.items()]
+
+
 OPTIONS = {
+    "standards": {"norm_ree": _standard_choices(REE_STANDARDS), "norm_spider": _standard_choices(SPIDER_STANDARDS)},
     "names": _name_choices(), "units": list(TO_PPM),
     "palettes": [[label, name, [matplotlib.colors.to_hex(c) for c in palette_colors(name, 6)]]
                  for name, label in PALETTE_LABELS.items()],

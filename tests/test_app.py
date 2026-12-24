@@ -7,7 +7,7 @@ pytest.importorskip("streamlit")
 from streamlit.testing.v1 import AppTest
 
 # figures que permet examples/sample_data.csv (pas de rapports Pb-Pb)
-FIGURES = {"Majeurs": 6, "Terres rares": 4, "Multi-éléments": 2, "Traces": 6, "Isotopes": 3,
+FIGURES = {"Majeurs": 6, "Terres rares": 5, "Multi-éléments": 3, "Traces": 6, "Isotopes": 3,
            "Fertilité": 3, "Statistiques": 8}
 
 
@@ -82,7 +82,7 @@ def test_all_figures_in_one_zip():
     [z] = [b for b in app.get("download_button") if "ZIP" in b.proto.label]
     assert z.proto.url and not z.proto.deferred_file_id
     # les roches totales donnent tout sauf les figures du zircon
-    assert any("32 figures" in s.value for s in app.success)
+    assert any("34 figures" in s.value for s in app.success)
 
 
 def widget(app, kind, label):
@@ -189,6 +189,15 @@ def test_initial_ratios_in_the_app():
     app.number_input(key="age_ma").set_value(1750.0).run()
     app.radio[0].set_value("Isotopes").run()
     assert not app.exception and "Sr-Nd" in [h.value for h in app.subheader]
+
+
+def test_another_normalization_in_the_app():
+    app = AppTest.from_file("../app.py", default_timeout=120).run()
+    box = app.selectbox(key="norm_ree_normalized")
+    assert "NASC, Gromet et al. (1984)" in box.options
+    box.set_value("NASC_Gromet1984").run()
+    app.radio[0].set_value("Terres rares").run()
+    assert not app.exception and "Spectre, autre normalisation" in [h.value for h in app.subheader]
 
 
 def test_isochrons_in_the_app():

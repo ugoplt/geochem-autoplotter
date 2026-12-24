@@ -121,8 +121,8 @@ fig = geochem.diagrams.tas(df, group_col="Pluton")
 | Catégorie | Fonctions |
 |-----------|-----------|
 | **Majeurs** | `harker`, `tas`, `afm`, `k2o_sio2`, `shand`, `anorthite_alkali` (MALI) |
-| **REE** | `ree_pattern` (chondrite), `la_yb_yb`, `eu_anomaly` |
-| **Spider** | `spider_pm` (manteau primitif), `spider_morb` (N-MORB) |
+| **REE** | `ree_pattern` (chondrite), `ree_normalized` (au choix), `la_yb_yb`, `eu_anomaly` |
+| **Spider** | `spider_pm` (manteau primitif), `spider_morb` (N-MORB), `spider_normalized` (au choix) |
 | **Traces** | `nb_y_zr_y`, `zr_ti`, `th_yb_nb_yb`, `la_yb_nb_yb`, `cr_ni`, `zr_nb` |
 | **Isotopes** | `sr_nd`, `pb_pb`, `rb_sr_isochron`, `sm_nd_isochron` |
 | **Fertilité** | `sr_y`, `la_yb`, `fertility_crossplot` (roche totale), `zircon_fertility`, `zircon_redox` (zircon) |
@@ -199,7 +199,75 @@ Le calcul est testé sur le cas de référence de York et al. (2004), sur les ci
 | Fertilité | Richards & Kerrich (2007), seuils roche totale |
 | Oxydation et température du zircon | Loucks et al. (2020), étalonné de FMQ-4,9 à FMQ+2,9 ; Ferry & Watson (2007) |
 | Fertilité du zircon | Lu et al. (2016) : Eu/Eu* > 0,3 ; 10⁴(Eu/Eu*)/Y > 1 ; (Ce/Nd)/Y > 0,01 ; Dy/Yb < 0,3 |
-| Normalisation | McDonough & Sun (1995), Boynton (1984), Sun & McDonough (1989) |
+| Normalisation | McDonough & Sun (1995), Boynton (1984), Sun & McDonough (1989), et 40 compositions au choix (ci-dessous) |
+
+### Normaliser à une autre composition
+
+« Spectre, autre normalisation » et « Spider, autre normalisation » divisent les
+analyses par la composition de ton choix : chondrites, manteau, basaltes océaniques,
+croûte, schistes. En Python :
+
+```python
+from geochem.diagrams import ree_normalized, spider_normalized
+ree_normalized(df, group_col="Rock_type", standard="PAAS_McLennan1989")
+spider_normalized(df, group_col="Rock_type", standard="UCC_Rudnick2003")
+```
+
+<details>
+<summary>Les 40 compositions et leurs sources</summary>
+
+| Nom en Python | Composition | Diagrammes | Source |
+|---|---|---|---|
+| `CI_McDonough1995` | Chondrite CI, McDonough & Sun (1995) | spectre et spider | [10.1016/0009-2541(94)00140-4](https://doi.org/10.1016/0009-2541%2894%2900140-4) |
+| `CI_Sun1989` | Chondrite CI, Sun & McDonough (1989) | spectre et spider | [10.1144/GSL.SP.1989.042.01.19](https://doi.org/10.1144/GSL.SP.1989.042.01.19) |
+| `CI_Palme2014` | Chondrite CI, Palme & O'Neill (2014) | spectre et spider | [10.1016/B978-0-08-095975-7.00201-1](https://doi.org/10.1016/B978-0-08-095975-7.00201-1) |
+| `CI_ONeill2016` | Chondrite CI, O'Neill (2016) | spectre | [10.1093/petrology/egw047](https://doi.org/10.1093/petrology/egw047) |
+| `CI_Anders1989` | Chondrite CI, Anders & Grevesse (1989) | spectre | [10.1016/0016-7037(89)90286-X](https://doi.org/10.1016/0016-7037%2889%2990286-X) |
+| `Chondrite_Boynton1984` | Chondrite, Boynton (1984) | spectre | Rare Earth Element Geochemistry, Elsevier, 63-114 |
+| `Chondrite_Nakamura1974` | Chondrite, Nakamura (1974) | spectre | [10.1016/0016-7037(74)90149-5](https://doi.org/10.1016/0016-7037%2874%2990149-5) |
+| `Chondrite_Thompson1982` | Chondrite, Thompson (1982) | spider | [10.1144/sjg18010049](https://doi.org/10.1144/sjg18010049) |
+| `PM_Sun1989` | Manteau primitif, Sun & McDonough (1989) | spectre et spider | [10.1144/GSL.SP.1989.042.01.19](https://doi.org/10.1144/GSL.SP.1989.042.01.19) |
+| `PM_McDonough1995` | Manteau primitif, McDonough & Sun (1995) | spectre et spider | [10.1016/0009-2541(94)00140-4](https://doi.org/10.1016/0009-2541%2894%2900140-4) |
+| `PM_Palme2014` | Manteau primitif, Palme & O'Neill (2014) | spectre et spider | [10.1016/B978-0-08-095975-7.00201-1](https://doi.org/10.1016/B978-0-08-095975-7.00201-1) |
+| `DMM_Workman2005` | Manteau appauvri (DMM), Workman & Hart (2005) | spectre et spider | [10.1016/j.epsl.2004.12.005](https://doi.org/10.1016/j.epsl.2004.12.005) |
+| `DM_Salters2004` | Manteau appauvri, Salters & Stracke (2004) | spectre et spider | [10.1029/2003GC000597](https://doi.org/10.1029/2003GC000597) |
+| `NMORB_Sun1989` | N-MORB, Sun & McDonough (1989) | spectre et spider | [10.1144/GSL.SP.1989.042.01.19](https://doi.org/10.1144/GSL.SP.1989.042.01.19) |
+| `EMORB_Sun1989` | E-MORB, Sun & McDonough (1989) | spectre et spider | [10.1144/GSL.SP.1989.042.01.19](https://doi.org/10.1144/GSL.SP.1989.042.01.19) |
+| `OIB_Sun1989` | OIB, Sun & McDonough (1989) | spectre et spider | [10.1144/GSL.SP.1989.042.01.19](https://doi.org/10.1144/GSL.SP.1989.042.01.19) |
+| `MORB_Gale2013` | MORB moyen, Gale et al. (2013) | spectre et spider | [10.1029/2012GC004334](https://doi.org/10.1029/2012GC004334) |
+| `NMORB_Gale2013` | N-MORB, Gale et al. (2013) | spectre et spider | [10.1029/2012GC004334](https://doi.org/10.1029/2012GC004334) |
+| `DMORB_Gale2013` | D-MORB, Gale et al. (2013) | spectre et spider | [10.1029/2012GC004334](https://doi.org/10.1029/2012GC004334) |
+| `MORB_Pearce1983` | MORB, Pearce (1983) | spider | Continental Basalts and Mantle Xenoliths, Shiva, 230-249 |
+| `ORG_Pearce1984` | Granite de dorsale (ORG), Pearce et al. (1984) | spider | [10.1093/petrology/25.4.956](https://doi.org/10.1093/petrology/25.4.956) |
+| `UCC_Rudnick2003` | Croûte supérieure, Rudnick & Gao (2003) | spectre et spider | [10.1016/B0-08-043751-6/03016-4](https://doi.org/10.1016/B0-08-043751-6/03016-4) |
+| `MCC_Rudnick2003` | Croûte moyenne, Rudnick & Gao (2003) | spectre et spider | [10.1016/B0-08-043751-6/03016-4](https://doi.org/10.1016/B0-08-043751-6/03016-4) |
+| `LCC_Rudnick2003` | Croûte inférieure, Rudnick & Gao (2003) | spectre et spider | [10.1016/B0-08-043751-6/03016-4](https://doi.org/10.1016/B0-08-043751-6/03016-4) |
+| `BCC_Rudnick2003` | Croûte totale, Rudnick & Gao (2003) | spectre et spider | [10.1016/B0-08-043751-6/03016-4](https://doi.org/10.1016/B0-08-043751-6/03016-4) |
+| `UCC_McLennan2001` | Croûte supérieure, McLennan (2001) | spectre et spider | [10.1029/2000GC000109](https://doi.org/10.1029/2000GC000109) |
+| `LCC_McLennan2001` | Croûte inférieure, McLennan (2001) | spectre et spider | [10.1029/2000GC000109](https://doi.org/10.1029/2000GC000109) |
+| `BCC_McLennan2001` | Croûte totale, McLennan (2001) | spectre et spider | [10.1029/2000GC000109](https://doi.org/10.1029/2000GC000109) |
+| `UCC_Taylor1995` | Croûte supérieure, Taylor & McLennan (1995) | spectre et spider | [10.1029/95RG00262](https://doi.org/10.1029/95RG00262) |
+| `LCC_Taylor1995` | Croûte inférieure, Taylor & McLennan (1995) | spider | [10.1029/95RG00262](https://doi.org/10.1029/95RG00262) |
+| `BCC_Taylor1995` | Croûte totale, Taylor & McLennan (1995) | spider | [10.1029/95RG00262](https://doi.org/10.1029/95RG00262) |
+| `BCC_Weaver1984` | Croûte totale, Weaver & Tarney (1984) | spider | [10.1038/310575a0](https://doi.org/10.1038/310575a0) |
+| `TTG_Moyen2012` | TTG archéenne, Moyen & Martin (2012) | spectre et spider | Lithos 148, 312-336 |
+| `PAAS_McLennan1989` | PAAS, McLennan (1989) | spectre | Reviews in Mineralogy 21, 169-200 |
+| `PAAS_Taylor1985` | PAAS, Taylor & McLennan (1985) | spectre et spider | The Continental Crust: Its Composition and Evolution, Blackwell |
+| `PAAS_Pourmand2012` | PAAS, Pourmand et al. (2012) | spectre | [10.1016/j.chemgeo.2011.08.011](https://doi.org/10.1016/j.chemgeo.2011.08.011) |
+| `NASC_Gromet1984` | NASC, Gromet et al. (1984) | spectre et spider | [10.1016/0016-7037(84)90298-9](https://doi.org/10.1016/0016-7037%2884%2990298-9) |
+| `EUS_Bau2018` | Schiste européen (EUS), Bau et al. (2018) | spectre | [10.1016/j.apgeochem.2018.01.008](https://doi.org/10.1016/j.apgeochem.2018.01.008) |
+| `MUQ_Kamber2005` | Alluvions du Queensland (MUQ), Kamber et al. (2005) | spectre et spider | [10.1016/j.gca.2004.08.020](https://doi.org/10.1016/j.gca.2004.08.020) |
+| `GLOSS2_Plank2014` | Sédiment subduit (GLOSS-II), Plank (2014) | spectre et spider | Treatise on Geochemistry, 2e éd., vol. 4, chap. 17 |
+
+</details>
+
+Les valeurs viennent de trois compilations publiques (pyrolite, GCDkit 6.3, georunes),
+pas d'une relecture de chaque article. Quand deux d'entre elles donnent la même
+composition, elles concordent aux arrondis près, sauf pour Nb du manteau de McDonough &
+Sun (0,658 ici, 0,685 dans georunes). Une vingtaine ne figurent que dans une seule :
+vérifie l'article avant de publier. Les compositions avec une erreur visible ou un article
+ambigu sont écartées. Dans Nakamura (1974), Pr, Tb, Ho et Tm n'ont pas été mesurés : ce
+sont les valeurs de GCDkit.
 
 Les pôles mantelliques (DMM, EM1, EM2, HIMU) ne sont pas tracés, faute d'une
 publication précise à laquelle rattacher les valeurs en circulation.
@@ -409,7 +477,7 @@ python -m pytest                 # lecture des colonnes, unités, limites, appli
 python tests/stress_test.py      # banc de robustesse, quelques minutes
 ```
 
-Le banc passe **45 tableurs × 35 diagrammes = 1575 exécutions** (en-têtes sales,
+Le banc passe **45 tableurs × 37 diagrammes = 1665 exécutions** (en-têtes sales,
 données trouées, limites de détection, zéros/négatifs, échantillon unique, Excel
 multi-feuilles, préambule, décimale européenne, unités dans les cellules, tableau
 transposé, fichier de 5000 lignes…). Chaque figure est exportée en PDF et en PNG, et
