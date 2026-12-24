@@ -105,6 +105,38 @@ def test_examples_are_strict_json(name):
     json.dumps(Studio.example(name).describe(), allow_nan=False)
 
 
+def test_initial_ratios_on_the_site():
+    canyon = Studio.example("grand_canyon")
+    assert canyon.describe()["initial"] == {"value": None, "column": "Il manque Age", "given": [], "report": None}
+    d = canyon.describe({"age": 1750})
+    assert d["settings"]["age"] == 1750
+    assert d["initial"]["report"] == {"done": 25, "total": 25, "low": 6}
+    assert "1750 Ma" in drawn(canyon, "Sr-Nd", age=1750).axes[0].get_title()
+    assert canyon.describe({"age": -3})["settings"]["age"] is None
+    json.dumps(d, allow_nan=False)
+
+
+def test_initial_ratios_with_the_ages_of_the_table():
+    dated = table("Sample,Age (Ma),87Sr/86Sr,143Nd/144Nd,Rb,Sr,Sm,Nd\nA,100,0.71,0.5125,50,300,5,20\nB,,0.72,0.5126,60,300,5,20\n")
+    d = dated.describe({"age_column": True, "age": 300})
+    assert d["initial"]["column"] is None and d["initial"]["report"] == {"done": 1, "total": 2, "low": 0}
+    assert "300" not in drawn(dated, "Sr-Nd", age_column=True, age=300).axes[0].get_title()
+    without = table("Sample,87Sr/86Sr,143Nd/144Nd,Sr\nA,0.71,0.5125,300\nB,0.72,0.5126,300\n")
+    d = without.describe({"age": 300, "age_column": True})
+    assert d["initial"]["value"] == "Il manque Rb, Sm, Nd"
+    assert d["settings"]["age"] is None and d["settings"]["age_column"] is False
+    assert without.why_not("Sr-Nd", without.usable({"age": 300})) is None      # the measured figure stays
+    already = table("Sample,(87Sr/86Sr)i,εNd(t)\nA,0.704,2\nB,0.705,3\n").describe()
+    assert already["initial"]["given"] == ["87Sr/86Sr", "eNd"]
+
+
+def test_an_age_that_reaches_no_sample_is_explained():
+    rocks = table("Sample,Age,87Sr/86Sr,143Nd/144Nd,Rb,Sr,Sm,Nd\nA,100,0.71,0.5125,,300,5,20\nB,,0.72,0.5126,60,300,5,20\n")
+    settings = rocks.usable({"age_column": True})
+    assert "initiaux" in rocks.why_not("Sr-Nd", settings)
+    assert rocks.why_not("Sr-Nd", rocks.usable({})) is None
+
+
 def test_a_group_column_colors_the_points_at_once():
     assert table("Sample,Group,SiO2,MgO\nA,X,50,5\nB,Y,60,3\n").settings["group"] == "Group"
     assert table("Sample,Année,SiO2,MgO\nA,X,50,5\nB,Y,60,3\n").settings["group"] is None

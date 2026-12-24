@@ -23,7 +23,8 @@ def auto_plot_all(dataset: RecognizedDataset,
                   output_dir: str | Path = "figures",
                   group_col: str = None,
                   formats: tuple = ("pdf", "png"),
-                  publication_style: bool = True) -> list[Path]:
+                  publication_style: bool = True,
+                  age: float | str | None = None) -> list[Path]:
     """
     Auto-detect available geochemical data and generate all relevant diagrams.
 
@@ -35,6 +36,8 @@ def auto_plot_all(dataset: RecognizedDataset,
                    canonical ("Rock_type"). ValueError if there is no such column.
     formats      : output file formats
     publication_style : apply publication-ready matplotlib settings
+    age          : draw initial Sr and Nd ratios, at this age in Ma or at the age of
+                   each sample ("Age"). By default the ratios as given.
 
     Returns list of saved file paths.
     """
@@ -92,7 +95,7 @@ def auto_plot_all(dataset: RecognizedDataset,
     _try("zr_nb",           zr_nb)
 
     # ── Isotopes
-    _try("sr_nd_isotopes",  sr_nd)
+    _try("sr_nd_isotopes",  sr_nd, age=age, initial=dataset.initial)
     _try("pb_pb_isotopes",  pb_pb)
 
     # ── Fertility

@@ -6,6 +6,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 import pandas as pd
 
+from ..initial import CHUR_143ND_144ND, initial_ratios
 from ..style import mark_reference
 
 
@@ -15,7 +16,6 @@ def _req(df, *cols):
         raise ValueError(f"Required columns missing: {missing}")
 
 
-CHUR_143ND_144ND = 0.512638      # Jacobsen & Wasserburg (1980)
 BULK_EARTH_87SR_86SR = 0.7045    # DePaolo & Wasserburg (1976)
 
 # Northern Hemisphere Reference Line (Hart 1984): slope and intercept vs 206Pb/204Pb
@@ -23,8 +23,18 @@ NHRL = {"207Pb/204Pb": (0.1084, 13.491), "208Pb/204Pb": (1.209, 15.627)}
 
 
 def sr_nd(df: pd.DataFrame, group_col: str = None,
-          show_reference: bool = True, figsize=(8, 6)) -> plt.Figure:
-    """Sr-Nd isotope diagram (⁸⁷Sr/⁸⁶Sr vs ¹⁴³Nd/¹⁴⁴Nd or εNd)."""
+          show_reference: bool = True, figsize=(8, 6), age=None, initial=()) -> plt.Figure:
+    """
+    Sr-Nd isotope diagram (⁸⁷Sr/⁸⁶Sr vs ¹⁴³Nd/¹⁴⁴Nd or εNd).
+
+    age     : draws the initial ratios, at this age in Ma or at the age of each sample
+              ("Age", or any column). None: the ratios as given.
+    initial : columns that already are initial (RecognizedDataset.initial)
+    """
+    if age is not None:
+        df = initial_ratios(df, age, initial)
+        if not df[["87Sr/86Sr", "eNd"]].notna().all(axis=1).any():
+            raise ValueError("No sample has all the values and the age that initial ratios need")
     has_sr  = "87Sr/86Sr" in df.columns
     has_nd  = "143Nd/144Nd" in df.columns
     has_end = "eNd" in df.columns
@@ -37,17 +47,18 @@ def sr_nd(df: pd.DataFrame, group_col: str = None,
     fig, ax = plt.subplots(figsize=figsize)
 
     y_col  = "eNd" if has_end else "143Nd/144Nd"
-    ylabel = "εNd" if has_end else "$^{143}$Nd/$^{144}$Nd"
+    ylabel = "εNd(t)" if age is not None else "εNd" if has_end else "$^{143}$Nd/$^{144}$Nd"
 
     if show_reference:
         ax.axhline(0 if has_end else CHUR_143ND_144ND, color="0.5", lw=0.8, ls="--")
-        ax.axvline(BULK_EARTH_87SR_86SR, color="0.5", lw=0.8, ls="--")
         ax.annotate("CHUR", (0.99, 0 if has_end else CHUR_143ND_144ND),
                     xycoords=ax.get_yaxis_transform(), textcoords="offset points",
                     xytext=(0, 3), ha="right", fontsize=8, color="0.4")
-        ax.annotate("Bulk Earth", (BULK_EARTH_87SR_86SR, 0.99),
-                    xycoords=ax.get_xaxis_transform(), textcoords="offset points",
-                    xytext=(3, 0), va="top", fontsize=8, color="0.4")
+        if age is None:                          # a present-day value
+            ax.axvline(BULK_EARTH_87SR_86SR, color="0.5", lw=0.8, ls="--")
+            ax.annotate("Bulk Earth", (BULK_EARTH_87SR_86SR, 0.99),
+                        xycoords=ax.get_xaxis_transform(), textcoords="offset points",
+                        xytext=(3, 0), va="top", fontsize=8, color="0.4")
 
     mark_reference(ax)
     if group_col and group_col in df.columns:
@@ -57,9 +68,10 @@ def sr_nd(df: pd.DataFrame, group_col: str = None,
     else:
         ax.scatter(df["87Sr/86Sr"], df[y_col], s=40, zorder=5, color="#0072B2")
 
-    ax.set_xlabel("$^{87}$Sr/$^{86}$Sr")
+    ax.set_xlabel("$^{87}$Sr/$^{86}$Sr" if age is None else "($^{87}$Sr/$^{86}$Sr)$_i$")
     ax.set_ylabel(ylabel)
-    ax.set_title("Sr–Nd Isotopic Diagram")
+    ax.set_title("Sr–Nd Isotopic Diagram" if age is None else "Sr–Nd Isotopic Diagram, initial ratios"
+                 + ("" if isinstance(age, str) else f" at {age:g} Ma"))
     fig.tight_layout()
     return fig
 

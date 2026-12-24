@@ -18,6 +18,8 @@ def main():
                         help="Column to color by, as named in the spreadsheet (e.g. 'Lithologie')")
     parser.add_argument("--sheet", default=None,
                         help="Sheet of the workbook to read (default: the richest one)")
+    parser.add_argument("--age", default=None, metavar="MA",
+                        help="Draw initial Sr-Nd ratios: one age in Ma, or 'Age' for the ages of the table")
     parser.add_argument("--out", default="figures",
                         help="Output directory (default: figures/)")
     parser.add_argument("--fmt", nargs="+", default=["pdf", "png"],
@@ -31,6 +33,7 @@ def main():
     try:
         dataset = geochem.load(args.file, args.sheet)
         dataset.resolve_group(args.group)
+        age = args.age if args.age in (None, "Age") else float(args.age.replace(",", "."))
     except (OSError, ValueError) as e:
         parser.error(str(e))
     print(dataset.summary())
@@ -46,6 +49,7 @@ def main():
         group_col=args.group,
         formats=tuple(args.fmt),
         publication_style=not args.no_pub_style,
+        age=age,
     )
 
 

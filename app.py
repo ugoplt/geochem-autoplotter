@@ -25,10 +25,11 @@ from geochem.catalog import (
     OUTLINES, PALETTE_LABELS, SHAPE_LABELS, file_name, group_columns,
 )
 from geochem.diagrams import (
-    boxplot, density_scatter, histogram, pca_biplot, scatter_matrix, violin,
+    boxplot, density_scatter, histogram, pca_biplot, scatter_matrix, sr_nd, violin,
 )
 from geochem.customize import customize, PlotConfig
 from geochem.diagrams.stats import _chemistry_cols, group_colors
+from geochem.initial import EARTH_AGE, missing_for_age
 from geochem.markers import symbol_chart
 from geochem.recognizer import TITLES
 from geochem.style import PALETTES, palette_colors
@@ -362,6 +363,18 @@ with st.sidebar:
                                     "corrélations.")
         # {diagram: arguments}
         options = {pca_biplot: {"transform": "clr" if pca_data == CLR else "none"}}
+        ways = {"Tels quels": None}
+        if not missing_for_age(df, 0, dataset.initial):
+            ways["À un âge donné"] = 0
+        if not missing_for_age(df, "Age", dataset.initial):
+            ways["À l'âge de chaque analyse"] = "Age"
+        if len(ways) > 1:
+            age = ways[st.selectbox("Rapports Sr et Nd", ways, key="age_way",
+                                    help="Rapports initiaux et εNd(t). Les analyses sans âge, "
+                                         "Rb ou Sm ne sont pas tracées.")]
+            if age == 0:
+                age = st.number_input("Âge (Ma)", 0.0, float(EARTH_AGE), 0.0, key="age_ma") or None
+            options[sr_nd] = {"age": age, "initial": dataset.initial}
         if elements:
             options |= {fn: {"elements": elements} for fn in (boxplot, violin, histogram)}
         if len(elements) > 1:

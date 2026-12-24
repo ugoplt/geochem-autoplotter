@@ -140,6 +140,7 @@ ALIASES = {
     "206Pb/204Pb": ["pb_ratio1"],
     "207Pb/204Pb": ["pb_ratio2"],
     "208Pb/204Pb": ["pb_ratio3"],
+    "87Rb/86Sr": [], "147Sm/144Nd": [],
     "eNd": [name + time for name in ("end", "εnd", "epsilonnd", "epsilon_nd")
             for time in ("", "(t)", "(i)", "(0)", "_t", "_i", "_0")],
     "eSr": ["esr", "εsr", "epsilon_sr", "epsilonsr"],
@@ -193,7 +194,8 @@ _AMBIGUOUS = {"fet", "fe_t", "fe(t)", "fetot", "fe_tot", "fetotal", "fe_total",
               "totaliron", "irontotal", "fertotal"}
 
 ISOTOPE_RATIOS = ("87Sr/86Sr", "143Nd/144Nd",
-                  "206Pb/204Pb", "207Pb/204Pb", "208Pb/204Pb")
+                  "206Pb/204Pb", "207Pb/204Pb", "208Pb/204Pb",
+                  "87Rb/86Sr", "147Sm/144Nd")
 
 for _ratio in ISOTOPE_RATIOS:
     _heavy, _light = re.findall(r"(\d+)([A-Z][a-z])", _ratio)

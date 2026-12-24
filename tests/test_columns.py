@@ -42,7 +42,7 @@ def test_header_is_recognized(header, expected):
 
 
 @pytest.mark.parametrize("header", [
-    "206Pb/238U", "207Pb/235U", "147Sm/144Nd", "87Rb/86Sr", "La/Yb", "Sr/Y",
+    "206Pb/238U", "207Pb/235U", "176Lu/177Hf", "La/Yb", "Sr/Y",
     "87Sr/86Sr 2SE", "143Nd/144Nd_2s", "Sr_2SE",
     # « fer total » ne dit pas s'il est exprimé en FeO ou en Fe2O3 (11 % d'écart)
     "FeT", "Total iron", "Fer total",

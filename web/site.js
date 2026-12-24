@@ -520,11 +520,39 @@ function ownField() {
   }
   if (current === "ACP (biplot)") return check("Log-ratios centrés (clr)", "clr", undefined,
     "Des concentrations somment à 100 % : quand l’une monte, les autres baissent. Les log-ratios évitent ces fausses corrélations.");
+  if (current === "Sr-Nd") return ageField();
   if (current === "Densité de points (2D)") {
     const axis = [["Automatique", null], ...info.numeric.map(c => [c, c])];
     return el("div", {}, selectField("Axe X", "density_x", axis), selectField("Axe Y", "density_y", axis));
   }
   return null;
+}
+
+/** Ratios brought back to the age of the rocks. */
+function ageField() {
+  const { value, column, given } = info.initial;
+  if (given.includes("87Sr/86Sr") && given.includes("eNd"))
+    return el("p", { className: "note" }, "Rapports initiaux de ton tableau, tracés tels quels.");
+  const age = el("input", { type: "number", min: 0, max: 4567, step: "any", placeholder: "Non corrigé",
+    value: settings.age ?? "", disabled: value !== null || settings.age_column, oninput: () =>
+      change({ age: age.value !== "" && age.validity.valid ? +age.value : null }, 400) });
+  const report = el("p", { className: "note" });
+  sync.push(() => {
+    const r = info.initial.report;
+    const lone = given.length === 1 || (given.length && !given.includes("87Sr/86Sr"));
+    const wrong = !age.validity.valid;
+    report.hidden = !r && !lone && !wrong;
+    report.textContent = wrong ? "L’âge va de 0 à 4567 Ma. En attendant, les rapports ne sont pas corrigés." : !r ? "Attention : dans ton tableau, un des deux rapports est initial et l’autre mesuré."
+      : `${plural(r.done, "analyse")} sur ${r.total} ramenée${r.done > 1 ? "s à leur" : " à son"} âge.`
+        + (r.done < r.total ? " Les autres ne sont pas tracées : il leur manque l’âge ou une teneur." : "")
+        + (r.low ? ` ${plural(r.low, "analyse")} sous 0,69897, le plus bas ⁸⁷Sr/⁸⁶Sr possible : `
+          + "âge trop vieux, ou Rb et Sr déplacés depuis." : "");
+  });
+  return el("div", {},
+    field("Rapports initiaux : âge en Ma", age, { hint: value ?? "Vide : rapports mesurés, tels que dans le tableau." }),
+    column === null ? check("Prendre la colonne Age du tableau", "age_column",
+                            () => { age.disabled = value !== null || settings.age_column; }) : null,
+    report);
 }
 
 function cleaningFold() {
@@ -570,7 +598,7 @@ function titleField() {
 
 // Kept out of the settings file: they belong to one table, not to a style
 const TABLE_ONLY = ["impossible", "totals", "total_min", "total_max", "outliers", "threshold", "per_group", "drop",
-                    "named", "names_col", "density_x", "density_y"];
+                    "named", "names_col", "density_x", "density_y", "age", "age_column"];
 
 function keepField() {
   const file = el("input", { type: "file", accept: ".json", hidden: true, onchange: async () => {

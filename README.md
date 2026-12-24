@@ -73,6 +73,9 @@ python main.py data.csv --group Lithologie --out figures/ --fmt pdf png
 # Une feuille précise du classeur
 python main.py classeur.xlsx --sheet "Table S2"
 
+# Rapports Sr-Nd initiaux : un âge en Ma, ou « Age » pour la colonne du tableau
+python main.py granites.xlsx --age 320
+
 # Juste voir la reconnaissance des colonnes
 python main.py data.csv --summary
 ```
@@ -129,6 +132,22 @@ variables) et **dendrogramme** (classification hiérarchique de Ward).
 log-ratios centrés (Aitchison & Greenacre 2002) : le résultat ne dépend plus des unités
 ni de la dilution, et la somme à 100 % ne crée plus de fausses corrélations.
 
+### Rapports isotopiques initiaux
+
+`sr_nd(df, age=320)` ramène ⁸⁷Sr/⁸⁶Sr et ¹⁴³Nd/¹⁴⁴Nd à l'âge de la roche et trace εNd(t) ;
+`age="Age"` prend l'âge de chaque échantillon. `geochem.initial.initial_ratios` rend le tableau
+corrigé. ⁸⁷Rb/⁸⁶Sr et ¹⁴⁷Sm/¹⁴⁴Nd viennent du tableau, sinon des teneurs en Rb, Sr, Sm et Nd.
+
+- Un rapport déjà initial (`(87Sr/86Sr)i`, `εNd(t)`) n'est pas corrigé une seconde fois :
+  passer `initial=dataset.initial`.
+- Une analyse sans âge, Rb ou Sm n'est pas tracée : mesurée, elle se lirait comme initiale.
+- Le site signale les ⁸⁷Sr/⁸⁶Sr initiaux sous 0,69897, impossibles pour une roche terrestre.
+
+Le calcul est testé sur deux tableaux publiés, de 152 et 2807 Ma
+([Wu 2023](https://doi.org/10.5281/zenodo.8163113), [Zhou 2025](https://doi.org/10.5281/zenodo.15029797)),
+et comparé à [IsoplotR](https://github.com/pvermees/IsoplotR) 7.2 (Vermeesch 2018), qui utilise
+les mêmes constantes de désintégration. Aucun code n'en est repris.
+
 ### Sources des limites
 
 | Diagramme | Limites et valeurs |
@@ -142,6 +161,7 @@ ni de la dilution, et la somme à 100 % ne crée plus de fausses corrélations.
 | Zr/TiO₂-Nb/Y | Winchester & Floyd (1977), numérisé par BIRDS |
 | Th/Yb-Nb/Yb | Réseau MORB-OIB de Pearce (2008), numérisé par BIRDS |
 | Sr-Nd | CHUR : Jacobsen & Wasserburg (1980) ; Terre globale : DePaolo & Wasserburg (1976) |
+| Rapports initiaux | λ⁸⁷Rb = 1,3972 × 10⁻¹¹ (Villa et al. 2015), λ¹⁴⁷Sm = 6,524 × 10⁻¹² (Villa et al. 2020) ; CHUR : ¹⁴³Nd/¹⁴⁴Nd = 0,512638, ¹⁴⁷Sm/¹⁴⁴Nd = 0,1967 ; ⁸⁷Sr/⁸⁶Sr minimal : Papanastassiou & Wasserburg (1969) |
 | Pb-Pb | NHRL : Hart (1984) |
 | Fertilité | Richards & Kerrich (2007), seuils roche totale |
 | Oxydation et température du zircon | Loucks et al. (2020), étalonné de FMQ-4,9 à FMQ+2,9 ; Ferry & Watson (2007) |

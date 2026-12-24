@@ -31,8 +31,8 @@ PLAUSIBLE_RANGES: dict[str, tuple[float, float]] = {
     "FeO": (0, 50), "Fe2O3T": (0, 50), "FeOT": (0, 50), "MnO": (0, 5), "MgO": (0, 55), "CaO": (0, 60),
     "Na2O": (0, 20), "K2O": (0, 20), "P2O5": (0, 8), "Cr2O3": (0, 10),
     "NiO": (0, 5), "LOI": (-5, 35), "Total": (0, 110),
-    # isotope ratios
-    "87Sr/86Sr": (0.690, 0.760), "143Nd/144Nd": (0.5100, 0.5150),
+    # isotope ratios. An old granite rich in Rb goes far above 0.76
+    "87Sr/86Sr": (0.690, 5), "143Nd/144Nd": (0.5100, 0.5150),
     "206Pb/204Pb": (10, 30), "207Pb/204Pb": (10, 20), "208Pb/204Pb": (30, 50),
     "eNd": (-50, 20), "eSr": (-50, 200),
 }
