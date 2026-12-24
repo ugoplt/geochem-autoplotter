@@ -9,10 +9,10 @@ import unicodedata
 import numpy as np
 import pandas as pd
 from pathlib import Path
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from .aliases import ALIASES, ISOTOPE_RATIOS, recognize, recognize_dataframe
-from .units import clean_text, factor, parse_unit, split_unit
+from .units import TO_PPM, clean_text, factor, parse_unit, split_unit
 
 # Which canonical names belong to which geochemical group
 MAJOR_OXIDES = {"SiO2","TiO2","Al2O3","Fe2O3","FeO","Fe2O3T","FeOT","MnO","MgO","CaO","Na2O","K2O","P2O5","Cr2O3","NiO","LOI","Total"}
@@ -28,6 +28,7 @@ class ColumnInfo:
     canonical: str | None
     group: str  # "major", "ree", "trace", "isotope", "metadata", "unknown"
     unit: str   # as written in the file: "wt%", "ppm", "ppb", "ppt", "ratio", ""
+    chosen: bool = field(default=False, repr=False)  # by read_as(): goes before the others
 
 
 @dataclass
@@ -41,6 +42,7 @@ class RecognizedDataset:
     # sample that only another sheet has; the number of its column when `across`
     lines: list[int | None] = field(default_factory=list)
     across: bool = False                             # the samples were in columns
+    row_units: dict[str, str] = field(default_factory=dict)   # units written under the headers
 
     @property
     def majors(self) -> list[str]:
@@ -66,6 +68,53 @@ class RecognizedDataset:
     def unknown(self) -> list[str]:
         return [c.raw_name for c in self.columns if c.group == "unknown"]
 
+    def read_as(self, changes: dict[str, str | None | tuple[str, str]]) -> RecognizedDataset:
+        """
+        The same table with some columns read otherwise, by header:
+
+            ds.read_as({"Zirconio": "Zr", "Ba": ("Ba", "wt%"), "Total": None})
+
+        A canonical name, with its unit when the header does not say it, or None to leave
+        the column out. A column named here is used rather than any other of the same name.
+        """
+        columns = {c.raw_name: c for c in self.columns}
+        for raw, wanted in changes.items():
+            name, unit = wanted if isinstance(wanted, tuple) else (wanted, None)
+            if raw not in columns:
+                raise ValueError(f"pas de colonne « {raw} » dans ce tableau")
+            if name is not None and name not in ALIASES:
+                raise ValueError(f"« {name} » n'est pas un nom connu")
+            if unit is not None and unit not in TO_PPM:
+                raise ValueError(f"« {unit} » n'est pas une unité connue ({', '.join(TO_PPM)})")
+            if _canonical_unit(name) not in TO_PPM:
+                unit = _canonical_unit(name)
+            columns[raw] = ColumnInfo(raw, name, _detect_group(name),
+                                      unit if unit is not None
+                                      else self.row_units.get(raw) or _detect_unit(name, raw),
+                                      chosen=name is not None)
+        fixed = replace(self, columns=list(columns.values()))
+        stale = _isotope_notes(self) + _limit_notes(self)
+        fixed.notes = [n for n in self.notes if n not in stale] + _isotope_notes(fixed) + _limit_notes(fixed)
+        return fixed
+
+    def _best(self, found: dict[str, pd.Series]) -> str:
+        """Which column of the same name to use: the one chosen by read_as(), else _best_column()."""
+        chosen = {c.raw_name for c in self.columns if c.chosen}
+        return _best_column({raw: v for raw, v in found.items() if raw in chosen} or found)
+
+    @property
+    def used(self) -> set[str]:
+        """Headers of the columns that canonical_df() takes: one per name, and the measured ratios."""
+        same: dict[str, dict[str, pd.Series]] = {}
+        for c in self.columns:
+            if c.canonical:
+                text = c.canonical in ("Sample", "Rock_type")
+                same.setdefault(c.canonical, {})[c.raw_name] = (
+                    self.df[c.raw_name] if text else self._numbers(c.raw_name))
+        measured = [{r: v for r, v in found.items() if not _INITIAL_RE.search(clean_text(r))}
+                    for name, found in same.items() if name in ISOCHRON_RATIOS]
+        return {self._best(found) for found in [*same.values(), *measured] if found}
+
     def resolve_group(self, name: str | None) -> str | None:
         """
         Name under which canonical_df(keep=[...]) holds the grouping column `name`,
@@ -85,7 +134,7 @@ class RecognizedDataset:
         found = set()
         for ratio in {c.canonical for c in self.columns} & {"87Sr/86Sr", "143Nd/144Nd", "eNd"}:
             columns = {c.raw_name: self._numbers(c.raw_name) for c in self.columns if c.canonical == ratio}
-            if _INITIAL_RE.search(clean_text(_best_column(columns))):
+            if _INITIAL_RE.search(clean_text(self._best(columns))):
                 found.add(ratio)
         return found
 
@@ -122,14 +171,15 @@ class RecognizedDataset:
         for canon, raws in canon_to_raws.items():
             found = {r: _clean_labels(self.df[r]) if canon in text_meta else self._numbers(r, file_comma)
                      for r in raws}
-            data[canon] = found[_best_column(found)].reset_index(drop=True)
+            data[canon] = found[self._best(found)].reset_index(drop=True)
 
         for ratio in ISOCHRON_RATIOS:
             if ratio in data:
                 data |= self._companions(ratio, canon_to_raws[ratio], data[ratio], file_comma)
 
-        # an unused "Ba" in % must not take the place of the Ba in ppm
-        labels = [c for c in keep if c in self.unknown and c not in data]
+        # an unused "Ba" in % must not take the place of the Ba in ppm, nor a "MgO"
+        # left out by read_as() be drawn as text
+        labels = [c for c in keep if c in self.unknown and c not in data and c not in ALIASES]
         for c in labels:
             values = self.df[c].reset_index(drop=True)
             data[c] = _clean_labels(values.astype(str).where(values.notna()))
@@ -147,7 +197,7 @@ class RecognizedDataset:
         measured = {r: self._numbers(r, file_comma) for r in raws if not _INITIAL_RE.search(clean_text(r))}
         if not measured:
             return {}
-        raw = _best_column(measured)
+        raw = self._best(measured)
         values, out = measured[raw].reset_index(drop=True), {}
         if not values.equals(used):
             out[ratio + MEASURED] = values
@@ -402,7 +452,7 @@ def _read_csv_smart(path: Path) -> pd.DataFrame:
 
     # the delimiter whose header is best recognized; at equality, spaces come last
     # because they also cut the names ("Mean Creek 3")
-    best = None  # (header, not spaces, delimiter)
+    best = plain = None  # (header, not spaces, delimiter); plain: when no name is recognized
     tables = {}
     for delim in (",", ";", "\t", "|", r"\s+"):
         if delim == r"\s+":
@@ -416,7 +466,10 @@ def _read_csv_smart(path: Path) -> pd.DataFrame:
         candidate = (_find_header(rows), delim != r"\s+", delim)
         if candidate[0][0] > 0 and (best is None or candidate > best):
             best = candidate
+        if candidate[0][1] > 1 and candidate[1] and (plain is None or candidate > plain):
+            plain = candidate
 
+    best = best or plain
     if best is None:
         # nothing recognized in any layout — fall back to a plain read
         df = pd.read_csv(io.StringIO(text), engine="python",
@@ -557,17 +610,21 @@ def _is_not_a_sample(label) -> bool:
     return re.sub(r"[^a-z0-9]", "", text) in _NOT_SAMPLES
 
 
-def _pop_units_row(df: pd.DataFrame, mapping: dict) -> tuple[pd.DataFrame, dict[str, str]]:
-    """Split off a row of units ("wt%", "ppb"…) sitting right under the header."""
+def _pop_units_row(df: pd.DataFrame, mapping: dict) -> tuple[pd.DataFrame, dict[str, str], dict[str, str]]:
+    """
+    Split off a row of units ("wt%", "ppb"…) sitting right under the header:
+    the units of the columns that can be recognized, then those of all.
+    """
     if df.empty:
-        return df, {}
+        return df, {}, {}
     cells = {raw: df[raw].iloc[0] for raw, canon in mapping.items()
              if _canonical_unit(canon or recognize(f"{raw} (ppm)")) in ("wt%", "ppm")
              and pd.notna(df[raw].iloc[0])}
     units = {raw: parse_unit(v) for raw, v in cells.items()}
     if not units or None in units.values():
-        return df, {}
-    return df.iloc[1:], units
+        return df, {}, {}
+    every = {raw: unit for raw in mapping if (unit := parse_unit(df[raw].iloc[0]))}
+    return df.iloc[1:], units, every
 
 
 def _is_percent_of(first: pd.Series, second: pd.Series) -> bool:
@@ -593,7 +650,7 @@ def _recognize_table(df: pd.DataFrame) -> RecognizedDataset:
                          + ", ".join(df.loc[extra, names].astype(str)))
             df = df[~extra]
 
-    df, row_units = _pop_units_row(df, mapping)
+    df, row_units, every_unit = _pop_units_row(df, mapping)
     # "49Ti" and "Titanium" need their unit to be understood
     mapping |= {raw: recognize(f"{raw} ({unit})") or mapping[raw] for raw, unit in row_units.items()}
     twice = []
@@ -618,7 +675,8 @@ def _recognize_table(df: pd.DataFrame) -> RecognizedDataset:
                           unit=row_units.get(raw) or _detect_unit(canonical, raw))
                for raw, canonical in mapping.items()]
     return RecognizedDataset(df=df.reset_index(drop=True), columns=columns, notes=notes,
-                             lines=[int(i) if i > 0 else None for i in df.index], across=upright is not table)
+                             lines=[int(i) if i > 0 else None for i in df.index], across=upright is not table,
+                             row_units=every_unit)
 
 
 def _chemistry(dataset: RecognizedDataset) -> list[str]:
@@ -718,7 +776,7 @@ def _isotope_notes(dataset: RecognizedDataset) -> list[str]:
                  for c in dataset.columns if c.canonical == ratio}
         found = {raw: values for raw, values in found.items() if values.notna().any()}
         if len(found) > 1:
-            used = _best_column(found)
+            used = dataset._best(found)
             notes.append(f"{ratio} : colonne « {used} » utilisée, pas "
                          + ", ".join(f"« {raw} »" for raw in found if raw != used))
     return notes
