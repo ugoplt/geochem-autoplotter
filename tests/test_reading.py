@@ -134,12 +134,16 @@ def test_points_without_groups_can_be_named(rocks):
 
 
 def test_names_are_not_written_on_the_wrong_points(rocks):
-    # l'ACP écarte les analyses incomplètes : les noms ne tombent plus en face
+    # l'ACP écarte les analyses incomplètes : les autres gardent leur nom
     rocks.loc[0, "SiO2"] = np.nan
     names = {g: list(s) for g, s in rocks.groupby("Rock_type")["Sample"]}
     ax = customize(d.pca_biplot(rocks, group_col="Rock_type"), point_names=names).axes[0]
-    assert "GE-02" not in {t.get_text() for t in ax.texts}
-    assert "GE-03" in {t.get_text() for t in ax.texts}
+    written = {t.get_text() for t in ax.texts} & set(rocks["Sample"])
+    assert written == set(rocks["Sample"][1:])
+    # les noms d'une figure qui a perdu des points ne sont pas écrits
+    fig, ax = plt.subplots()
+    ax.scatter([1, 2], [1, 2], label="a")
+    assert not customize(fig, point_names={"a": ["x", "y", "z"]}).axes[0].texts
 
 
 def test_a_zero_is_never_hidden_by_a_log_axis(minerals):
