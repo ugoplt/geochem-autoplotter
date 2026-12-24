@@ -127,6 +127,7 @@ fig = geochem.diagrams.tas(df, group_col="Pluton")
 | **Isotopes** | `sr_nd`, `pb_pb`, `rb_sr_isochron`, `sm_nd_isochron` |
 | **Fertilité** | `sr_y`, `la_yb`, `fertility_crossplot` (roche totale), `zircon_fertility`, `zircon_redox` (zircon) |
 | **Stats** | `boxplot`, `violin`, `histogram`, `density_scatter`, `correlation_heatmap`, `scatter_matrix`, `pca_biplot`, `dendrogram` |
+| **Qualité des mesures** | `measured_vs_recommended` (matériaux de référence) |
 
 Les figures **Fertilité** (Sr/Y vs Y, (La/Yb)N vs Y, et leur cross-plot) servent
 à discriminer les magmas hydratés/profonds « adakitiques » fertiles pour les
@@ -271,6 +272,71 @@ sont les valeurs de GCDkit.
 
 Les pôles mantelliques (DMM, EM1, EM2, HIMU) ne sont pas tracés, faute d'une
 publication précise à laquelle rattacher les valeurs en circulation.
+
+### Matériaux de référence
+
+Les analyses de verres et de minéraux de référence sont reconnues à leur nom dans ton
+tableau (`NIST612_5`, `BHVO-2G`, `DUR_286`, `GJ-1`…). « Matériaux de référence » trace
+mesuré / recommandé, élément par élément, et le tableau des écarts (moyenne, dispersion,
+écart en %) se télécharge. Une case les retire des autres figures. Rien n'est retiré sans
+que tu le demandes. En Python :
+
+```python
+from geochem.diagrams import measured_vs_recommended
+from geochem.reference_materials import accuracy_table, materials_of
+measured_vs_recommended(df)
+accuracy_table(df)                       # une ligne par matériau et par élément
+rocks = df[materials_of(df).isna()]      # sans les matériaux de référence
+```
+
+<details>
+<summary>Les 31 matériaux et leurs sources</summary>
+
+| Matériau | Famille | Valeurs | Source |
+|---|---|---|---|
+| Durango apatite | Apatites | 25 | [Mao et al. (2016)](https://doi.org/10.2113/econgeo.111.5.1187) ; [Apen (2022)](https://doi.org/10.25349/D94K79) ; [Chappell et al. (2022)](https://doi.org/10.2138/am-2022-8589) ; [Dremel et al. (2026)](https://doi.org/10.5281/zenodo.18661110) |
+| Madagascar apatite | Apatites | 22 | [Mao et al. (2016)](https://doi.org/10.2113/econgeo.111.5.1187) ; [Apen (2022)](https://doi.org/10.25349/D94K79) |
+| McClure Mountain apatite | Apatites | 18 | [Apen (2022)](https://doi.org/10.25349/D94K79) |
+| OD306 | Apatites | 18 | [Apen (2022)](https://doi.org/10.25349/D94K79) |
+| CTA-AC-1 | Apatites | 16 | [Dybczynski et al. (1991), in Mao et al. (2016)](https://doi.org/10.2113/econgeo.111.5.1187) |
+| 91500 | Zircons | 16 | [iolite, d'après Wiedenbeck et al. (1995) et GeoReM](https://doi.org/10.1111/j.1751-908X.1995.tb00147.x) ; [Apen (2022)](https://doi.org/10.25349/D94K79) |
+| GJ-1 | Zircons | 18 | [iolite, d'après Liu et al. (2010)](https://doi.org/10.1007/s11434-010-3052-4) ; [Apen (2022)](https://doi.org/10.25349/D94K79) |
+| Plešovice | Zircons | 17 | [Apen (2022)](https://doi.org/10.25349/D94K79) ; [iolite, d'après Sláma et al. (2008)](https://doi.org/10.1016/j.chemgeo.2007.11.005) |
+| NIST SRM 610 | Verres NIST | 69 | [Jochum et al. (2011)](https://doi.org/10.1111/j.1751-908X.2011.00120.x) |
+| NIST SRM 612 | Verres NIST | 68 | [Jochum et al. (2011)](https://doi.org/10.1111/j.1751-908X.2011.00120.x) |
+| NIST SRM 614 | Verres NIST | 68 | [Jochum et al. (2011)](https://doi.org/10.1111/j.1751-908X.2011.00120.x) |
+| NIST SRM 616 | Verres NIST | 60 | [GeoReM, Jochum et al. (2005)](https://doi.org/10.1111/j.1751-908X.2005.tb00904.x) |
+| BCR-2G | Verres USGS | 68 | [GeoReM, Jochum et al. (2005)](https://doi.org/10.1111/j.1751-908X.2005.tb00904.x) |
+| BHVO-2G | Verres USGS | 65 | [GeoReM, Jochum et al. (2005)](https://doi.org/10.1111/j.1751-908X.2005.tb00904.x) |
+| BIR-1G | Verres USGS | 62 | [GeoReM, Jochum et al. (2005)](https://doi.org/10.1111/j.1751-908X.2005.tb00904.x) |
+| GSA-1G | Verres USGS | 67 | [GeoReM, Jochum et al. (2005)](https://doi.org/10.1111/j.1751-908X.2005.tb00904.x) |
+| GSC-1G | Verres USGS | 67 | [GeoReM, Jochum et al. (2005)](https://doi.org/10.1111/j.1751-908X.2005.tb00904.x) |
+| GSD-1G | Verres USGS | 68 | [GeoReM, Jochum et al. (2005)](https://doi.org/10.1111/j.1751-908X.2005.tb00904.x) |
+| GSE-1G | Verres USGS | 69 | [GeoReM, Jochum et al. (2005)](https://doi.org/10.1111/j.1751-908X.2005.tb00904.x) |
+| ATHO-G | Verres MPI-DING | 75 | [GeoReM, Jochum et al. (2005)](https://doi.org/10.1111/j.1751-908X.2005.tb00904.x) |
+| BM90/21-G | Verres MPI-DING | 75 | [GeoReM, Jochum et al. (2005)](https://doi.org/10.1111/j.1751-908X.2005.tb00904.x) |
+| GOR128-G | Verres MPI-DING | 75 | [GeoReM, Jochum et al. (2005)](https://doi.org/10.1111/j.1751-908X.2005.tb00904.x) |
+| GOR132-G | Verres MPI-DING | 75 | [GeoReM, Jochum et al. (2005)](https://doi.org/10.1111/j.1751-908X.2005.tb00904.x) |
+| KL2-G | Verres MPI-DING | 73 | [GeoReM, Jochum et al. (2005)](https://doi.org/10.1111/j.1751-908X.2005.tb00904.x) |
+| ML3B-G | Verres MPI-DING | 75 | [GeoReM, Jochum et al. (2005)](https://doi.org/10.1111/j.1751-908X.2005.tb00904.x) |
+| StHs6/80-G | Verres MPI-DING | 75 | [GeoReM, Jochum et al. (2005)](https://doi.org/10.1111/j.1751-908X.2005.tb00904.x) |
+| T1-G | Verres MPI-DING | 75 | [GeoReM, Jochum et al. (2005)](https://doi.org/10.1111/j.1751-908X.2005.tb00904.x) |
+| MKED1 | Titanites | 24 | [Droubi et al. (2023)](https://doi.org/10.1111/ggr.12488) |
+| BLR-1 | Titanites | 24 | [Droubi et al. (2023)](https://doi.org/10.1111/ggr.12488) |
+| R632 | Rutiles | 11 | [Axelsson et al. (2018)](https://doi.org/10.1111/ggr.12213) |
+| KNW | Rutiles | 6 | [Meng et al. (2024)](https://doi.org/10.1039/D4JA00190G) |
+
+</details>
+
+Un minéral naturel varie d'un cristal à l'autre : pour les apatites et les zircons, la
+valeur est la moyenne des sources citées, et la bande grise de la figure montre l'étendue
+des analyses publiées. Ce n'est pas une valeur certifiée. Plešovice est zoné, prends ses
+écarts avec prudence. Les poudres de roches (BHVO-2, BCR-2…) ne sont pas les verres
+(BHVO-2G, BCR-2G…) et ne sont pas comparées.
+
+Les valeurs des verres viennent de bibliothèques publiques (latools, lasertram, iolite) qui
+reprennent GeoReM : NIST 610, 612, 614 et 616, BCR-2G, BHVO-2G et GSD-1G y concordent,
+les autres verres ne sont que dans une seule. Vérifie GeoReM avant de publier.
 
 ## Exemple : fertilité de zircons publiés
 
@@ -477,7 +543,7 @@ python -m pytest                 # lecture des colonnes, unités, limites, appli
 python tests/stress_test.py      # banc de robustesse, quelques minutes
 ```
 
-Le banc passe **45 tableurs × 37 diagrammes = 1665 exécutions** (en-têtes sales,
+Le banc passe **45 tableurs × 38 diagrammes = 1710 exécutions** (en-têtes sales,
 données trouées, limites de détection, zéros/négatifs, échantillon unique, Excel
 multi-feuilles, préambule, décimale européenne, unités dans les cellules, tableau
 transposé, fichier de 5000 lignes…). Chaque figure est exportée en PDF et en PNG, et
