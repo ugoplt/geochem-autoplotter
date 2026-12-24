@@ -735,7 +735,7 @@ function pointCard() {
     el("div", { className: "who" },
       el("div", {}, el("h3", {}, one ? nameOf(rows[0]) : `${rows.length} échantillons`),
         el("button", { className: "link", onclick: () => pick([]) }, "Fermer")),
-      one ? el("p", {}, whereInFile(rows[0])) : el("ul", {}, ...rows.map(row => el("li", {}, fullName(row)))),
+      one ? (info.names_cols.length || info.sheet ? el("p", {}, whereInFile(rows[0])) : null) : el("ul", {}, ...rows.map(row => el("li", {}, fullName(row)))),
       one && info.group_of[rows[0]] && info.group_of[rows[0]] !== nameOf(rows[0]) ? el("p", {}, info.group_of[rows[0]]) : null,
       more, here),
     el("div", { className: "field" }, el("label", { className: "check" }, label, one ? "Écrire son nom" : "Écrire leurs noms"), noName),
