@@ -5,7 +5,7 @@ All values in ppm unless noted.
 
 # McDonough & Sun (1995) — Chondrite CI
 CHONDRITE_MCDONOUGH1995 = {
-    "La": 0.237, "Ce": 0.612, "Pr": 0.0928, "Nd": 0.457,
+    "La": 0.237, "Ce": 0.613, "Pr": 0.0928, "Nd": 0.457,
     "Sm": 0.148, "Eu": 0.0563, "Gd": 0.199, "Tb": 0.0361,
     "Dy": 0.246, "Ho": 0.0546, "Er": 0.160, "Tm": 0.0247,
     "Yb": 0.161, "Lu": 0.0246,

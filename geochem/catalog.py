@@ -8,8 +8,8 @@ import pandas as pd
 
 from .diagrams import (
     harker, tas, afm, k2o_sio2, anorthite_alkali, shand,
-    ree_pattern, la_yb_yb, eu_anomaly,
-    spider_pm, spider_morb,
+    ree_pattern, ree_normalized, la_yb_yb, eu_anomaly,
+    spider_pm, spider_morb, spider_normalized,
     nb_y_zr_y, zr_ti, th_yb_nb_yb, la_yb_nb_yb, cr_ni, zr_nb,
     sr_nd, pb_pb, rb_sr_isochron, sm_nd_isochron,
     sr_y, la_yb, fertility_crossplot, zircon_fertility, zircon_redox,
@@ -27,10 +27,12 @@ DIAGRAMS = {
     "MALI (Frost 2001)":                         (anorthite_alkali, "Majeurs", {}),
     "Spectre, chondrite (McDonough & Sun)":      (ree_pattern, "Terres rares", {"normalization": "mcdonough1995"}),
     "Spectre, chondrite (Boynton)":              (ree_pattern, "Terres rares", {"normalization": "boynton1984"}),
+    "Spectre, autre normalisation":              (ree_normalized, "Terres rares", {}),
     "(La/Yb)N vs YbN":                           (la_yb_yb, "Terres rares", {}),
     "Anomalie en Eu":                            (eu_anomaly, "Terres rares", {}),
     "Spider, manteau primitif":                  (spider_pm, "Multi-éléments", {}),
     "Spider, N-MORB":                            (spider_morb, "Multi-éléments", {}),
+    "Spider, autre normalisation":               (spider_normalized, "Multi-éléments", {}),
     "Nb/Y vs Zr/Y":                              (nb_y_zr_y, "Traces", {}),
     "Zr/TiO₂ vs Nb/Y":                           (zr_ti, "Traces", {}),
     "Th/Yb vs Nb/Yb (Pearce)":                   (th_yb_nb_yb, "Traces", {}),

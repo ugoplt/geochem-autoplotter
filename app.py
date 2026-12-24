@@ -25,9 +25,10 @@ from geochem.catalog import (
     OUTLINES, PALETTE_LABELS, SHAPE_LABELS, file_name, group_columns,
 )
 from geochem.diagrams import (
-    boxplot, density_scatter, histogram, pca_biplot, rb_sr_isochron, scatter_matrix, sm_nd_isochron,
-    sr_nd, violin,
+    boxplot, density_scatter, histogram, pca_biplot, rb_sr_isochron, ree_normalized, scatter_matrix,
+    sm_nd_isochron, spider_normalized, sr_nd, violin,
 )
+from geochem.diagrams.standards import REE_STANDARDS, SPIDER_STANDARDS, STANDARDS
 from geochem.customize import customize, PlotConfig
 from geochem.diagrams.stats import _chemistry_cols, group_colors
 from geochem.initial import EARTH_AGE, missing_for_age
@@ -368,6 +369,12 @@ with st.sidebar:
                                     "corrélations.")
         # {diagram: arguments}
         options = {pca_biplot: {"transform": "clr" if pca_data == CLR else "none"}}
+        for fn, usable, start in ((ree_normalized, REE_STANDARDS, "PAAS_McLennan1989"),
+                                  (spider_normalized, SPIDER_STANDARDS, "CI_Palme2014")):
+            options[fn] = {"standard": st.selectbox(
+                "Autre normalisation, " + ("spectre" if fn is ree_normalized else "spider"),
+                usable, usable.index(start), key=f"norm_{fn.__name__}",
+                format_func=lambda k: f"{STANDARDS[k].label}, {STANDARDS[k].reference}")}
         ways = {"Tels quels": None}
         if not missing_for_age(df, 0, dataset.initial):
             ways["À un âge donné"] = 0

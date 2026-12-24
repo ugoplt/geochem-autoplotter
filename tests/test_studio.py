@@ -19,6 +19,7 @@ import geochem
 from geochem.aliases import ALIASES
 from geochem.catalog import DIAGRAMS, FILL_LABELS, SHAPE_LABELS
 from geochem.diagrams.normalization import CHONDRITE_MCDONOUGH1995
+from geochem.diagrams.standards import REE_STANDARDS, SPIDER_STANDARDS, STANDARDS
 from geochem.markers import FILLS, SHAPES
 from stress_test import _load, gen_datasets
 
@@ -330,8 +331,8 @@ def test_all_figures_in_one_zip(rocks):
     seen = []
     data = rocks.archive({**rocks.settings, "formats": ["png"], "dpi": 72}, lambda i, n: seen.append((i, n)))
     names = zipfile.ZipFile(io.BytesIO(data)).namelist()
-    assert len(names) == 32 == len(set(names)) and "Majeurs/TAS.png" in names
-    assert all(n.isascii() for n in names) and seen[-1] == (32, 32)
+    assert len(names) == 34 == len(set(names)) and "Majeurs/TAS.png" in names
+    assert all(n.isascii() for n in names) and seen[-1] == (34, 34)
 
 
 def test_the_symbols_can_be_seen():
@@ -413,6 +414,37 @@ def test_the_curves_of_a_spider_can_be_pointed_at(rocks):
     assert elements[0] == "La"
     row, x, value = next((p[2], p[4], p[5]) for p in places["points"] if p[2] == 3 and p[4] == 0)
     assert value == pytest.approx(rocks.df["La"].iloc[3] / CHONDRITE_MCDONOUGH1995["La"], rel=1e-3)
+
+
+def test_the_normalization_can_be_chosen(rocks):
+    ree, spider = "Spectre, autre normalisation", "Spider, autre normalisation"
+    for name, key, standard in [(ree, "norm_ree", "NASC_Gromet1984"), (spider, "norm_spider", "OIB_Sun1989")]:
+        s = rocks.settings | {key: standard}
+        assert rocks.why_not(name, s) is None
+        places = rocks.show(name, s, 80)[1]
+        row, value = next((p[2], p[5]) for p in places["points"] if p[4] == 0)
+        first = places["panels"][0][2][0]
+        assert value == pytest.approx(rocks.df[first].iloc[row] / STANDARDS[standard].values[first], rel=1e-3)
+    assert rocks.why_not(ree, rocks.settings | {"norm_ree": "PAAS_McLennan1989"}) is None
+
+
+def test_a_file_cannot_ask_for_an_unknown_normalization(rocks):
+    s = clean_settings({"norm_ree": "MORB_Pearce1983", "norm_spider": "nothing"}, rocks.settings, rocks.df)
+    assert (s["norm_ree"], s["norm_spider"]) == ("PAAS_McLennan1989", "CI_Palme2014")
+
+
+def test_every_normalization_is_offered_with_its_source():
+    for key, usable in [("norm_ree", REE_STANDARDS), ("norm_spider", SPIDER_STANDARDS)]:
+        offered = OPTIONS["standards"][key]
+        assert [k for _, sets in offered for k, *_ in sets] == usable
+        assert all(len(s) == 3 and s[2] for _, sets in offered for s in sets)
+
+
+def test_a_spider_says_when_the_chosen_set_misses_the_elements():
+    given = table("Sample,La,Eu,Gd\nA,1,2,3\nB,2,3,4\n")
+    name = "Spider, autre normalisation"
+    assert given.why_not(name, given.settings) is None
+    assert "éléments" in given.why_not(name, given.settings | {"norm_spider": "MORB_Pearce1983"})
 
 
 FOUR = "Sample,SiO2,MgO\nA,-5,1\nB,50,5\nC,60,3\nD,55,4\n"

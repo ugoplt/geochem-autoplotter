@@ -33,7 +33,7 @@ from geochem import recognizer
 from geochem.customize import customize
 from geochem.diagrams import (
     harker, tas, afm, k2o_sio2, anorthite_alkali, shand,
-    ree_pattern, la_yb_yb, eu_anomaly, spider_pm, spider_morb,
+    ree_pattern, ree_normalized, la_yb_yb, eu_anomaly, spider_pm, spider_morb, spider_normalized,
     nb_y_zr_y, zr_ti, th_yb_nb_yb, la_yb_nb_yb, cr_ni, zr_nb, sr_nd, pb_pb,
     rb_sr_isochron, sm_nd_isochron,
     sr_y, la_yb, fertility_crossplot, zircon_fertility, zircon_redox,
@@ -46,6 +46,7 @@ ALL_DIAGRAMS = {
     "k2o_sio2": (k2o_sio2, {}), "shand": (shand, {}), "mali": (anorthite_alkali, {}),
     "ree_mcd": (ree_pattern, {"normalization": "mcdonough1995"}),
     "ree_boy": (ree_pattern, {"normalization": "boynton1984"}),
+    "ree_other": (ree_normalized, {}), "spider_other": (spider_normalized, {}),
     "la_yb_yb": (la_yb_yb, {}), "eu_anom": (eu_anomaly, {}),
     "spider_pm": (spider_pm, {}), "spider_morb": (spider_morb, {}),
     "nb_y_zr_y": (nb_y_zr_y, {}), "zr_ti": (zr_ti, {}),

@@ -956,6 +956,8 @@ function ownField() {
   }
   if (current === "ACP (biplot)") return check("Log-ratios centrés (clr)", "clr", undefined,
     "Des concentrations somment à 100 % : quand l’une monte, les autres baissent. Les log-ratios évitent ces fausses corrélations.");
+  if (current === "Spectre, autre normalisation") return normField("norm_ree");
+  if (current === "Spider, autre normalisation") return normField("norm_spider");
   if (current === "Sr-Nd") return ageField();
   if (current.startsWith("Isochrone")) return isochronField();
   if (current === "Densité de points (2D)") {
@@ -963,6 +965,23 @@ function ownField() {
     return el("div", {}, selectField("Axe X", "density_x", axis), selectField("Axe Y", "density_y", axis));
   }
   return null;
+}
+
+/** The composition the samples are divided by, and where it was published. */
+function normField(key) {
+  const families = options.standards[key];
+  const node = el("select", { onchange: () => { change({ [key]: node.value }); source(); } },
+    ...families.map(([family, sets]) => el("optgroup", { label: family },
+      ...sets.map(([id, label]) => el("option", { value: id }, label)))));
+  node.value = settings[key];
+  const from = el("p", { className: "note" });
+  const source = () => {
+    const where = families.flatMap(([, sets]) => sets).find(([id]) => id === node.value)[2];
+    from.replaceChildren("Source : ", where.startsWith("10.")
+      ? el("a", { href: `https://doi.org/${where}`, target: "_blank", rel: "noopener" }, where) : where);
+  };
+  source();
+  return el("div", {}, field("Normaliser à", node), from);
 }
 
 /** One line or several, and the errors the table does not give. */
