@@ -119,7 +119,7 @@ def shared_legend(fig, **style):
             entries.setdefault(label, handle)
     if entries:
         fig.legend(entries.values(), entries.keys(), loc="upper center", bbox_to_anchor=(0.5, 0),
-                   **{"ncols": min(len(entries), 6), "frameon": False, **style})
+                   **{"ncols": min(len(entries), 6, max(2, int(fig.get_figwidth() / 2.2))), "frameon": False, **style})
 
 
 def spans_orders(values, factor=100) -> bool:

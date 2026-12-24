@@ -90,6 +90,7 @@ const EXAMPLES = {
   arizona: "Arizona, porphyres à cuivre (Lamont, 2024)",
   oman: "Ophiolite d’Oman (VanTongeren et al., 2021)",
   arizona_micas: "Isochrones Rb-Sr d’Arizona (Lamont, 2024)",
+  taurus: "Apatites du porphyre de Taurus, Alaska (Kelley et al., 2022)",
   zircons: "Zircons d’Alaska (Kreiner & Vazquez, 2022)",
   stockholm: "Carottes de sédiments (Paul et al., 2024)",
   yucatan: "Eaux souterraines du Yucatán (Narvaez-Montoya et al., 2025)",
@@ -1065,6 +1066,7 @@ function ownField() {
   if (["Facteur d'enrichissement", "Géoaccumulation (Igeo)", "Contamination (CF, PLI)"].includes(current)) return pollutionField();
   if (current === "Seuils écologiques (TEC, PEC)") return thresholdField();
   if (current === "Eau potable (UE, OMS)") return drinkingField();
+  if (current in APATITE_NOTES) return el("div", {}, el("p", { className: "note" }, APATITE_NOTES[current]));
   if (current === "Gibbs") return el("div", {}, el("p", { className: "note" },
     "Gibbs n’a pas donné d’équation pour les limites entre ses trois domaines : ils sont nommés à leur place, pas tracés."));
   if (current === "Balance ionique") return el("div", {}, el("p", { className: "note" },
@@ -1138,6 +1140,14 @@ function drinkingField() {
   return el("div", {}, selectField("Limites", "guideline", options.guidelines.map(([id, label]) => [label, id])), from,
     el("p", { className: "note" }, "Sous toutes ces limites, une eau n’est pas forcément potable : bactéries, pesticides et solvants ne sont pas vus ici."));
 }
+
+const FIELD_NOTE = "Chaque ellipse contient environ 95 % des grains d’un groupe de l’article. Un grain hors des ellipses est courant : sur le porphyre de Taurus, 28 des 94 grains de forage tombent dans le champ des porphyres.";
+const APATITE_NOTES = {
+  "Apatite : roche ou gisement": "Les gabbros de dorsale et beaucoup de diorites sans minerai tombent aussi dans le champ des gisements. " + FIELD_NOTE,
+  "Apatite : type de gisement": "Pour des grains qui viennent d’un gisement. Avec Mg et Pb, un deuxième diagramme s’ajoute. " + FIELD_NOTE,
+  "Apatite : porphyres et skarns": "Pour des grains qui viennent d’un porphyre ou d’un skarn. " + FIELD_NOTE,
+  "Apatite : F, Cl, OH": "OH n’est pas mesuré : c’est la place que F et Cl laissent dans le minéral.",
+};
 
 /** The columns of a log: which core, which elements or minerals, which events across. */
 function profileField() {

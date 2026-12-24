@@ -38,7 +38,37 @@ def _is_zircon(df):
     return "Hf" in df.columns and df["Hf"].median() >= _ZIRCON_MIN_HF
 
 
+def is_apatite(df) -> bool:
+    """
+    True for analyses of apatite: about 42 % P2O5 (or 39 % Ca), next to no SiO2; without
+    these, Zr far below Y. Median Zr/Y was 0.12 at most in the apatites and 2.2 at least
+    in the rocks of the published tables this was set on.
+    """
+    def median(*cols):
+        return next((float(df[c].median()) for c in cols if c in df.columns and df[c].notna().any()), None)
+    if _is_zircon(df) or (median("SiO2") or 0) > 5:
+        return False
+    if (p2o5 := median("P2O5")) is not None:
+        return p2o5 > 30
+    if (calcium := median("Ca")) is not None and "HCO3" not in df.columns:
+        return calcium > 300_000
+    zr, y = median("Zr"), median("Y")
+    if y is None:
+        return False
+    return y > 150 if zr is None else zr < 0.3 * y
+
+
 def _require_whole_rock(df):
+    if _is_zircon(df) or is_apatite(df):
+        raise ValueError("This is a whole-rock diagram, and these are analyses of a mineral")
+
+
+def _rock_threshold(df, given, usual):
+    """The one asked for, else the usual one of the rocks, and none for a mineral."""
+    return given if given is not None else None if is_apatite(df) else usual
+
+
+def _refuse_zircon(df):
     if _is_zircon(df):
         raise ValueError("This is a whole-rock diagram, and these are zircon analyses")
 
@@ -73,17 +103,19 @@ def _scatter_by_group(ax, df, x, y, group_col):
 
 # ── Sr/Y vs Y ────────────────────────────────────────────────────────────────────
 
-def sr_y(df, group_col=None, threshold=_ADAKITE_SRY, show_threshold=True,
+def sr_y(df, group_col=None, threshold=None, show_threshold=True,
          figsize=(7, 6)) -> plt.Figure:
     """
     Sr/Y vs Y — adakite / porphyry-fertility discrimination.
 
     `threshold` draws a reference line (default 20, Richards & Kerrich 2007).
-    NB: it is a *whole-rock* criterion; apatite mineral chemistry has much lower
-    Sr/Y — set your own threshold or show_threshold=False for minerals.
+    NB: it is a *whole-rock* criterion; apatite has much lower Sr/Y, and gets no line
+    unless you give your own.
     """
     _require(df, ["Sr", "Y"])
-    _require_whole_rock(df)
+    _refuse_zircon(df)
+    threshold = _rock_threshold(df, threshold, _ADAKITE_SRY)
+    show_threshold = show_threshold and threshold is not None
     y_val = df["Y"]
     sry = df["Sr"] / df["Y"]
 
@@ -108,15 +140,17 @@ def sr_y(df, group_col=None, threshold=_ADAKITE_SRY, show_threshold=True,
 
 # ── (La/Yb)N vs Y ────────────────────────────────────────────────────────────────
 
-def la_yb(df, group_col=None, threshold=_ADAKITE_LAYB_N, show_threshold=True,
+def la_yb(df, group_col=None, threshold=None, show_threshold=True,
           figsize=(7, 6)) -> plt.Figure:
     """
     (La/Yb)N vs Y — REE-fractionation fertility indicator.
     Default threshold: La/Yb = 20 before normalization (Richards & Kerrich 2007),
-    a whole-rock criterion (set your own for minerals).
+    a whole-rock criterion: apatite gets no line unless you give your own.
     """
     _require(df, ["La", "Yb", "Y"])
-    _require_whole_rock(df)
+    _refuse_zircon(df)
+    threshold = _rock_threshold(df, threshold, _ADAKITE_LAYB_N)
+    show_threshold = show_threshold and threshold is not None
     layb_n = (df["La"] / _CH["La"]) / (df["Yb"] / _CH["Yb"])
     y_val = df["Y"]
 

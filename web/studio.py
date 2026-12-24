@@ -31,7 +31,8 @@ from geochem.catalog import (
     SHAPE_LABELS, file_name, group_columns,
 )
 from geochem.customize import PlotConfig, all_offsets, customize
-from geochem.diagrams.fertility import _is_zircon
+from geochem.diagrams.apatite import deposit_pairs, discriminant, elements_of, halogen_sites, percent_as_ppm, with_metals
+from geochem.diagrams.fertility import _is_zircon, is_apatite
 from geochem.diagrams.major import HARKER_Y_COLS, total_feo
 from geochem.diagrams.normalization import (
     NMORB_SUN1989, PRIMITIVE_MANTLE_SUN1989, REE_ORDER, SPIDER_ORDER_PM,
@@ -64,15 +65,18 @@ COLOR = re.compile("#[0-9a-fA-F]{6}")
 # Published tables, credited in examples/published/README.md
 EXAMPLES = {"grand_canyon": "grand_canyon.csv", "arizona": "arizona_granites.csv",
             "oman": "oman_ophiolite.csv", "stockholm": "stockholm_sediments.csv",
-            "yucatan": "yucatan_groundwater.csv",
+            "yucatan": "yucatan_groundwater.csv", "taurus": "taurus_apatite.csv",
             "arizona_micas": "arizona_micas.csv"}
 
 # Opened first when the data allow it
 PROFILE = "Profil en profondeur"
-FIRST = ["TAS", "Zircon : oxydation et température", "Piper", PROFILE]
+FIRST = ["Apatite : type de gisement", "Apatite : F, Cl, OH", "TAS", "Zircon : oxydation et température", "Piper", PROFILE]
 INDICES = {"Facteur d'enrichissement": "EF", "Géoaccumulation (Igeo)": "Igeo", "Contamination (CF, PLI)": "CF"}
 SEDIMENTS = "Seuils écologiques (TEC, PEC)"
 DRINKING = "Eau potable (UE, OMS)"
+APATITES = {"Apatite : roche ou gisement": ("DP1-1", "DP1-2"), "Apatite : type de gisement": ("DP2-1-1", "DP2-1-2"),
+            "Apatite : porphyres et skarns": ("DP3-1", "DP3-2", "DP3-3")}
+HALOGENS = "Apatite : F, Cl, OH"
 
 NEEDS = {
     "TAS": ["SiO2", "Na2O", "K2O"],
@@ -262,7 +266,7 @@ class Studio:
             studio.settings |= {"core": "Skurusundet (St. 7)", "columns": ["Pb", "Cd", "Cu", "Zn", "Sb", "Mo"],
                                 "look": "band", "font": "Carlito", "palette": "Log"}
             return studio
-        return cls(rocks, group="Zone") if name == "yucatan" else cls(rocks)
+        return cls(rocks, group={"yucatan": "Zone", "taurus": "Description"}.get(name))
 
     @classmethod
     def read(cls, name: str, data: bytes, sheet: str | None = None):
@@ -559,8 +563,11 @@ class Studio:
                                             & ti_in_zircon(df["Ti"], 1.0, 0.7).notna()).any():
                 return "Il faut des grains avec Ce, U et Ti au-dessus de zéro"
             return None
+        if name in APATITES or name == HALOGENS:
+            return self._why_no_apatite(name, with_metals(df))
         if family in ("Traces", "Fertilité"):
-            return missing(*NEEDS[name]) or ("Réservé aux roches totales" if _is_zircon(df) else None)
+            mineral = _is_zircon(df) or is_apatite(df) and name not in ("Sr/Y vs Y", "(La/Yb)N vs Y")
+            return missing(*NEEDS[name]) or ("Réservé aux roches totales" if mineral else None)
         if family == "Environnement : eaux":
             gone = [c for c in NEEDS[name] if c not in df.columns or df[c].isna().all()]
             if gone:
@@ -571,6 +578,22 @@ class Studio:
         if family == "Statistiques":
             return self._why_no_statistics(name, df, settings)
         return missing(*NEEDS[name])
+
+    @staticmethod
+    def _why_no_apatite(name, df):
+        needed = ["F", "Cl"] if name == HALOGENS else elements_of(*APATITES[name])
+        if gone := [c for c in needed if c not in df.columns]:
+            return "Il manque " + ", ".join(gone)
+        if not is_apatite(df):
+            return "Réservé aux apatites (P2O5 vers 42 %, ou Zr bien plus bas que Y)"
+        if name == HALOGENS:
+            if halogen_sites(df)["OH"].isna().all():
+                return "Il faut F et Cl dans la même analyse"
+            return "F et Cl semblent en % mais sont lus en ppm : change leur unité dans les colonnes" if percent_as_ppm(df) else None
+        pairs = {"Apatite : roche ou gisement": [("DP1-1", "DP1-2")], "Apatite : type de gisement": deposit_pairs(df)}.get(
+            name, [("DP3-1", "DP3-2"), ("DP3-1", "DP3-3")])
+        drawn = any((discriminant(df, x).notna() & discriminant(df, y).notna()).any() for x, y in pairs)
+        return None if drawn else "Il faut une analyse où tous ces éléments sont au-dessus de zéro : " + ", ".join(needed)
 
     def _core(self, s) -> str | None:
         """The one core to draw, when the points are colored by core."""
