@@ -37,6 +37,7 @@ from geochem.diagrams.stats import (
 )
 from geochem.diagrams.zircon import delta_fmq, ti_in_zircon
 from geochem.initial import BABI, EARTH_AGE, ND, SR, initial_ratios, missing_for_age
+from geochem.isochron import SYSTEMS, isochron_data, usable_points
 from geochem.markers import symbol_chart
 from geochem.recognizer import TITLES
 from geochem.style import palette_colors
@@ -48,7 +49,7 @@ COLOR = re.compile("#[0-9a-fA-F]{6}")
 
 # Published tables, credited in examples/published/README.md
 EXAMPLES = {"grand_canyon": "grand_canyon.csv", "arizona": "arizona_granites.csv",
-            "oman": "oman_ophiolite.csv"}
+            "oman": "oman_ophiolite.csv", "arizona_micas": "arizona_micas.csv"}
 
 # Opened first when the data allow it
 FIRST = ["TAS", "Zircon : oxydation et température"]
@@ -115,6 +116,7 @@ def _rules(df) -> dict:
         "font_size": _within(6, 18), "label_size": _within(6, 20), "tick_size": _within(6, 18),
         "grid": _flag, "legend_loc": _one_of(*LEGEND_PLACES), "legend_size": _within(6, 16),
         "clr": _flag, "age": lambda v: v is None or _within(0, EARTH_AGE)(v), "age_column": _flag,
+        "iso_by_group": _flag, "iso_x": _within(0.01, 20), "iso_y": _within(0.0001, 1),
         "density_x": _one_of(None, *numeric), "density_y": _one_of(None, *numeric),
         "dpi": _within(72, 600),
         "impossible": _flag, "totals": _flag, "total_min": _within(80, 120),
@@ -133,7 +135,8 @@ def default_settings(df, group=None) -> dict:
         "titles": {}, "title_size": 12, "title_bold": True, "font": "sans-serif",
         "font_size": 10, "label_size": 11, "tick_size": 9, "grid": False,
         "legend_loc": "best", "legend_size": 9,
-        "elements": [], "clr": False, "age": None, "age_column": False, "density_x": None, "density_y": None,
+        "elements": [], "clr": False, "age": None, "age_column": False,
+        "iso_by_group": False, "iso_x": 1.0, "iso_y": 0.003, "density_x": None, "density_y": None,
         "formats": ["pdf", "png"], "dpi": 300,
         "impossible": False, "totals": False, "total_min": 95, "total_max": 105,
         "outliers": None, "threshold": 3.5, "per_group": False, "drop": False,
@@ -181,6 +184,10 @@ class Studio:
             grains = zircon_alaska.load_grains()
             return cls(grains, zircon_alaska.load_zircons(grains), "Période")
         rocks = geochem.load(ROOT / "examples" / "published" / EXAMPLES[name])
+        if name == "arizona_micas":                  # five rocks, each with its own age
+            studio = cls(rocks, rocks.canonical_df(keep=["Mineral"]), "Sample")
+            studio.settings["iso_by_group"] = True
+            return studio
         return cls(rocks, rocks.canonical_df(keep=rocks.unknown))
 
     @classmethod
@@ -234,6 +241,8 @@ class Studio:
             "max_names": MAX_NAMES,
             "cleaning": report,
             "initial": self._initial(df, settings),
+            "errors_given": {name: bool(usable_points(self._points(name, df, settings))["given"].all())
+                             for name in possible if name.startswith("Isochrone")},
             "settings": settings,
         }
 
@@ -265,6 +274,26 @@ class Studio:
             report = {"done": int(done.sum()), "total": int(drawn.sum()),
                       "low": int((found[SR][done] < BABI).sum())}
         return {"value": why(0), "column": why("Age"), "given": sorted(self.initial), "report": report}
+
+    # ── Isochrons ──
+
+    def _points(self, name, df, s):
+        return isochron_data(df, name.removeprefix("Isochrone "), self.initial, s["iso_x"], s["iso_y"])
+
+    def _why_no_isochron(self, name, df, s):
+        parent, daughter, _, elements, _ = SYSTEMS[name.removeprefix("Isochrone ")]
+        try:
+            points = self._points(name, df, s)
+        except ValueError:
+            if parent not in df and not set(elements) <= set(df):
+                return f"Il manque {parent}, ou {' et '.join(elements)}"
+            return (f"Il faut le {daughter} mesuré, pas l'initial" if daughter in df
+                    else f"Il manque {daughter}")
+        by = s["group"] if s["iso_by_group"] else None
+        sets = [p for _, p in points.groupby(df[by])] if by else [points]
+        if any(usable_points(p) is not None for p in sets):
+            return None
+        return f"Il faut au moins 3 analyses aux {parent} différents" + (" dans un groupe" if by else "")
 
     # ── Table after the quality filter ──
 
@@ -323,6 +352,8 @@ class Studio:
             if self._age(settings) is not None and not self._initial(df, settings)["report"]["done"]:
                 return "Aucune analyse n'a l'âge et les teneurs qu'il faut aux rapports initiaux"
             return None
+        if name.startswith("Isochrone"):
+            return self._why_no_isochron(name, df, settings)
         if name.startswith("Zircon"):
             if gone := missing(*NEEDS[name]):
                 return gone
@@ -437,6 +468,9 @@ class Studio:
             kw["transform"] = "clr" if s["clr"] else "none"
         if name == "Sr-Nd":
             kw |= {"age": self._age(s), "initial": self.initial}
+        if name.startswith("Isochrone"):
+            kw |= {"by_group": s["iso_by_group"], "x_error": s["iso_x"], "y_error": s["iso_y"],
+                   "initial": self.initial}
         if name == "Densité de points (2D)":
             kw |= {"x": s["density_x"], "y": s["density_y"]}
         return kw

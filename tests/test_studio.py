@@ -137,6 +137,27 @@ def test_an_age_that_reaches_no_sample_is_explained():
     assert rocks.why_not("Sr-Nd", rocks.usable({})) is None
 
 
+def test_isochrons_on_the_site():
+    micas = Studio.example("arizona_micas")
+    d = micas.describe()
+    assert d["settings"]["group"] == "Sample" and d["settings"]["iso_by_group"] is True
+    assert d["first"] == "Isochrone Rb-Sr" and d["errors_given"] == {"Isochrone Rb-Sr": True}
+    assert "TLAZ87: 45.3" in drawn(micas, "Isochrone Rb-Sr").axes[0].texts[0].get_text()
+    assert "Sm" in micas.why_not("Isochrone Sm-Nd", micas.usable({}))
+    canyon = Studio.example("grand_canyon")
+    assert canyon.describe()["errors_given"] == {"Isochrone Rb-Sr": False, "Isochrone Sm-Nd": False}
+    wide = drawn(canyon, "Isochrone Rb-Sr", iso_x=20).axes[0].texts[0].get_text()
+    assert wide != drawn(canyon, "Isochrone Rb-Sr", iso_x=1).axes[0].texts[0].get_text()
+
+
+def test_why_there_is_no_isochron():
+    initial = table("Sample,87Rb/86Sr,(87Sr/86Sr)i\nA,1,0.705\nB,2,0.705\nC,3,0.705\n")
+    assert "mesuré" in initial.why_not("Isochrone Rb-Sr", initial.usable({}))
+    few = table("Sample,Unit,87Rb/86Sr,87Sr/86Sr\nA,X,1,0.705\nB,X,2,0.706\nC,Y,3,0.707\n")
+    assert few.why_not("Isochrone Rb-Sr", few.usable({"group": "Unit"})) is None
+    assert "3 analyses" in few.why_not("Isochrone Rb-Sr", few.usable({"group": "Unit", "iso_by_group": True}))
+
+
 def test_a_group_column_colors_the_points_at_once():
     assert table("Sample,Group,SiO2,MgO\nA,X,50,5\nB,Y,60,3\n").settings["group"] == "Group"
     assert table("Sample,Année,SiO2,MgO\nA,X,50,5\nB,Y,60,3\n").settings["group"] is None
@@ -147,8 +168,9 @@ def test_every_example_is_credited():
     credits = (ROOT / "examples" / "published" / "README.md").read_text(encoding="utf-8")
     dois = re.findall(r"https://doi.org/(10\.\S+)", credits)
     assert len(dois) == 4 and all(f"https://doi.org/{doi}" in page for doi in dois)
-    assert set(re.findall(r'data-example="(\w+)"', page)) == {"grand_canyon", "arizona", "oman", "zircons"}
-    for name in ("grand_canyon", "arizona", "oman", "zircons"):
+    assert set(re.findall(r'data-example="(\w+)"', page)) == {
+        "grand_canyon", "arizona", "oman", "arizona_micas", "zircons"}
+    for name in ("grand_canyon", "arizona", "oman", "arizona_micas", "zircons"):
         assert name in (ROOT / "web" / "site.js").read_text(encoding="utf-8")
 
 
@@ -301,8 +323,8 @@ def test_all_figures_in_one_zip(rocks):
     seen = []
     data = rocks.archive({**rocks.settings, "formats": ["png"], "dpi": 72}, lambda i, n: seen.append((i, n)))
     names = zipfile.ZipFile(io.BytesIO(data)).namelist()
-    assert len(names) == 30 == len(set(names)) and "Majeurs/TAS.png" in names
-    assert all(n.isascii() for n in names) and seen[-1] == (30, 30)
+    assert len(names) == 32 == len(set(names)) and "Majeurs/TAS.png" in names
+    assert all(n.isascii() for n in names) and seen[-1] == (32, 32)
 
 
 def test_the_symbols_can_be_seen():
