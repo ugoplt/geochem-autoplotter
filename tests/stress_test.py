@@ -39,6 +39,7 @@ from geochem.diagrams import (
     sr_y, la_yb, fertility_crossplot, zircon_fertility, zircon_redox,
     boxplot, violin, histogram, correlation_heatmap,
     scatter_matrix, pca_biplot, dendrogram, density_scatter,
+    measured_vs_recommended,
 )
 
 ALL_DIAGRAMS = {
@@ -61,6 +62,7 @@ ALL_DIAGRAMS = {
     "correlation": (correlation_heatmap, {}), "scatter_matrix": (scatter_matrix, {}),
     "pca": (pca_biplot, {}), "dendrogram": (dendrogram, {}),
     "density_scatter": (density_scatter, {}),
+    "reference_materials": (measured_vs_recommended, {}),
 }
 
 # Expected-failure: ValueError("...required") means "not enough data" — that's OK.

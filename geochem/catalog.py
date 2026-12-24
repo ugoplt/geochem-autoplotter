@@ -15,6 +15,7 @@ from .diagrams import (
     sr_y, la_yb, fertility_crossplot, zircon_fertility, zircon_redox,
     boxplot, violin, histogram, correlation_heatmap,
     scatter_matrix, pca_biplot, dendrogram, density_scatter,
+    measured_vs_recommended,
 )
 
 # name: (function, family, arguments)
@@ -56,6 +57,7 @@ DIAGRAMS = {
     "ACP (biplot)":                              (pca_biplot, "Statistiques", {}),
     "Dendrogramme":                              (dendrogram, "Statistiques", {}),
     "Densité de points (2D)":                    (density_scatter, "Statistiques", {}),
+    "Matériaux de référence":                    (measured_vs_recommended, "Qualité des mesures", {}),
 }
 
 FAMILIES = list(dict.fromkeys(family for _, family, _ in DIAGRAMS.values()))
