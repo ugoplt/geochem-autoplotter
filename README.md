@@ -17,6 +17,9 @@ figures et des calculs (médianes, isochrones, ACP). Maj + clic en choisit plusi
 Une colonne mal reconnue se corrige d'un clic sur le résumé du fichier : ce qu'elle
 contient et son unité.
 
+Le tableau, les corrections et les réglages restent dans le navigateur pendant 30 jours :
+recharger la page ne perd rien, et « Oublier » les efface.
+
 ## Fonctionnalités
 
 - **Reconnaissance automatique des colonnes** — oxydes, éléments et rapports

@@ -585,3 +585,14 @@ def test_the_archive_says_how_the_columns_were_read():
 def test_the_page_offers_every_name_once():
     names = [code for _, choices in OPTIONS["names"] for _, code in choices]
     assert len(names) == len(set(names)) and set(names) == set(ALIASES)
+
+
+def test_a_reloaded_page_finds_the_same_state():
+    """What web/site.js does: open, correct the columns, then give back the settings."""
+    text = "Sample,Zircono,SiO2,MgO,CaO\nA,9,,,\nB,8,50,5,9\nC,7,60,3,8\nD,6,70,2,7\n"
+    studio, settings = table(text).read_as({"Zircono": {"name": "Zr"}}, {"title_size": 20})
+    settings["points"] = {"2": {"color": "#ff0000"}}
+    before = studio.describe(settings)
+    changes = {c["raw"]: {"name": c["name"], "unit": c["unit"]} for c in before["columns"] if c["changed"]}
+    again, _ = table(text).read_as(changes, {})
+    assert again.describe(json.loads(json.dumps(before["settings"]))) == before

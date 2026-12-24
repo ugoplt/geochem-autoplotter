@@ -1,3 +1,5 @@
+import * as work from "./work.js";
+
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 
@@ -75,7 +77,8 @@ function showStage() {
 
 // ── Opening a table ──────────────────────────────────────────────────────────
 
-let info, settings, current, fileName;
+let info, settings, current;
+let table;                                        // {id, label, request}: what is open, to open it again
 
 function openError(text, button) {
   $("#open-error").replaceChildren(...[text, button].filter(Boolean));
@@ -91,20 +94,23 @@ const EXAMPLES = {
 };
 let opening = false;
 
-async function open(request, label) {
+/** kept: the state of an earlier work on this table, to take it up again */
+async function open(request, label, kept) {
   if (opening || broken) return;
   opening = true;
   openError();
   $("#busy-title").textContent = label;
   $("#idle").hidden = true;
   $("#busy").hidden = false;
+  $("#resume").hidden = true;
   $$("[data-example]").forEach(b => { b.disabled = true; });
   showStage();
   try {
     info = await ask("open", request);
+    table = { id: kept?.id ?? crypto.randomUUID(), label, request };
+    if (kept) await restore(kept);
     settings = info.settings;
-    fileName = label;
-    if (info.first) showTool();
+    if (info.first) showTool(kept?.diagram);
     else openError(info.columns.some(c => c.name) ? "Ce tableau est lu, mais aucun diagramme n’est possible : "
       + "il faut au moins deux éléments ou oxydes, avec des valeurs. "
       : "Aucune colonne reconnue. ", el("button", { className: "link", onclick: showReading }, "Indiquer ce que sont les colonnes"));
@@ -116,7 +122,43 @@ async function open(request, label) {
     $("#idle").hidden = false;
     $$("[data-example]").forEach(b => { b.disabled = broken; });
     $("#file").value = "";
+    if ($("#tool").hidden) {
+      if (location.hash) history.replaceState(null, "", location.pathname);
+      offerResume();
+    }
   }
+}
+
+async function restore({ sheet, changes, settings }) {
+  try {
+    if (sheet && sheet !== info.sheet) info = await ask("sheet", { sheet });
+    // the chosen points are already numbered for the corrected table
+    if (Object.keys(changes).length) info = await ask("read_as", { changes: JSON.stringify(changes), settings: "{}" });
+    info = await ask("update", { settings: JSON.stringify(settings) });
+  } catch {
+    say("Le tableau est rouvert, mais tous tes changements n’ont pas pu être repris.");
+  }
+}
+
+function keepWork() {
+  work.keep(table, { sheet: info.sheet, changes: corrections(), settings, diagram: current });
+}
+
+/** Offers the last table on the first page. */
+async function offerResume() {
+  const last = await work.last();
+  $("#resume").hidden = !last || opening;
+  if (!last) return;
+  $("#resume div").replaceChildren(
+    el("button", { className: "plain", onclick: async () => {
+      const kept = await work.read(last.id);
+      if (kept) open(kept.table.request, kept.table.label, kept.state); else offerResume();
+    } }, `Reprendre ${last.label}`),
+    el("button", { className: "link", onclick: async () => {
+      await work.forget();
+      $("#resume").hidden = true;
+      say("Tableau et réglages effacés de ce navigateur.");
+    } }, "Oublier"));
 }
 
 async function openFile(file) {
@@ -150,6 +192,7 @@ function showHome() {
   $("#tool").hidden = true;
   $("#home").hidden = false;
   if (location.hash) history.back();
+  offerResume();
 }
 $("#back").onclick = showHome;
 // The Back and Forward buttons of the browser
@@ -157,11 +200,11 @@ addEventListener("popstate", () => {
   const tool = location.hash === "#outil" && info?.first;
   $("#tool").hidden = !tool;
   $("#home").hidden = Boolean(tool);
+  if (!tool) offerResume();
 });
-if (location.hash) history.replaceState(null, "", location.pathname);
 
-function showTool() {
-  current = info.first;
+function showTool(diagram) {
+  current = info.diagrams.some(d => d.name === diagram && !d.why) ? diagram : info.first;
   past = [];
   future = [];
   picked = [];
@@ -170,8 +213,8 @@ function showTool() {
   $("#tool").hidden = false;
   if (location.hash !== "#outil") history.pushState(null, "", "#outil");
   scrollTo(0, 0);
-  $("#file-name").textContent = fileName;
-  document.title = `${fileName} · Geochem Autoplotter`;
+  $("#file-name").textContent = table.label;
+  document.title = `${table.label} · Geochem Autoplotter`;
   showSheets();
   showNotes();
   buildPanel();
@@ -213,9 +256,13 @@ function showNotes() {
     el("button", { className: "link", onclick: () => { $("#notes").hidden = true; } }, "Masquer"));
 }
 
+/** The columns read otherwise than automatically: {header: {name, unit}} */
+const corrections = () => Object.fromEntries(info.columns.filter(c => c.changed)
+  .map(c => [c.raw, { name: c.name, unit: options.units.includes(c.unit) ? c.unit : null }]));
+
 /** How each column was read, and the means to correct it. */
 function showReading() {
-  const changes = new Map(info.columns.filter(c => c.changed).map(c => [c.raw, { name: c.name, unit: options.units.includes(c.unit) ? c.unit : null }]));
+  const changes = new Map(Object.entries(corrections()));
   const wrong = el("p", { className: "error", role: "alert", hidden: true });
   const apply = async (wanted, button) => {
     button.disabled = true;
@@ -350,6 +397,7 @@ let drawing = false, again = false;
 
 /** Asks for the figure. While one is being drawn, only the last request counts. */
 async function refresh() {
+  keepWork();
   $("#title").textContent = current;
   if (drawing) { again = true; return; }
   drawing = true;
@@ -382,6 +430,7 @@ let pause;
 function change(patch, wait = 0, what = Object.keys(patch).join()) {
   remember(what);
   Object.assign(settings, patch);
+  keepWork();
   clearTimeout(pause);
   pause = setTimeout(refresh, wait);
 }
@@ -1108,4 +1157,16 @@ function buildPanel() {
   syncPanel();
   showHistory();
   $("#set").scrollTop = scroll;
+}
+
+// ── Start ────────────────────────────────────────────────────────────────────
+
+// The page was reloaded over a table: the same one comes back
+{
+  const kept = location.hash === "#outil" && work.mine() && await work.read(work.mine());
+  if (kept) open(kept.table.request, kept.table.label, kept.state);
+  else {
+    if (location.hash) history.replaceState(null, "", location.pathname);
+    offerResume();
+  }
 }
