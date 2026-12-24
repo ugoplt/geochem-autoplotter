@@ -656,6 +656,7 @@ def _recognize_table(df: pd.DataFrame) -> RecognizedDataset:
     twice = []
     for raw, canon in mapping.items():
         again = f"{raw}.1"
+        canon = canon or (recognize(f"{raw} (ppm)") if again in df else None)
         if _canonical_unit(canon) == "ppm" and raw not in row_units and again in df \
                 and _is_percent_of(df[raw], df[again]):
             mapping[raw], mapping[again] = None, canon
@@ -663,9 +664,9 @@ def _recognize_table(df: pd.DataFrame) -> RecognizedDataset:
     if twice:
         notes.append("Colonnes données deux fois, en % puis en ppm (celles en ppm sont utilisées) : "
                      + ", ".join(twice))
-    masses = [raw for raw, canon in mapping.items() if canon is None and re.search(r"\d", raw)
+    masses = [raw for raw, canon in mapping.items() if canon is None
               and recognize(f"{raw} (ppm)") not in (None, *mapping.values())]
-    if len(masses) > 1:
+    if len(masses) > 1 or masses and not re.search(r"\d", masses[0]):
         notes.append("Colonnes sans unité, laissées de côté : " + ", ".join(masses)
                      + f". Si ce sont des ppm, écris « {masses[0]} ppm » dans l'en-tête")
     if names is not None and mapping[names] is None and _names_samples(df, names) \
