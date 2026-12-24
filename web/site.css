@@ -155,6 +155,9 @@ dialog ul { padding-left: 1.1em; margin: .4rem 0 }
 dialog img { width: 100% }
 dialog table { border-collapse: collapse; width: 100%; font-size: .95rem }
 dialog th, dialog td { text-align: left; padding: .28em .6em .28em 0; border-bottom: 1px solid var(--rule); overflow-wrap: anywhere }
+.wide { overflow-x: auto }
+.wide th, .wide td { overflow-wrap: normal; font-variant-numeric: tabular-nums }
+.wide th { font-size: .9rem; line-height: 1.25; vertical-align: bottom }
 dialog table.reading { table-layout: fixed }
 .reading th:nth-child(2) { width: 38% }
 .reading th:last-child { width: 24% }

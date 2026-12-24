@@ -25,8 +25,8 @@ from geochem.catalog import (
     OUTLINES, PALETTE_LABELS, SHAPE_LABELS, file_name, group_columns,
 )
 from geochem.diagrams import (
-    boxplot, density_scatter, histogram, pca_biplot, rb_sr_isochron, ree_normalized, scatter_matrix,
-    sm_nd_isochron, spider_normalized, sr_nd, violin,
+    boxplot, density_scatter, histogram, measured_vs_recommended, pca_biplot, rb_sr_isochron,
+    ree_normalized, scatter_matrix, sm_nd_isochron, spider_normalized, sr_nd, violin,
 )
 from geochem.diagrams.standards import REE_STANDARDS, SPIDER_STANDARDS, STANDARDS
 from geochem.customize import customize, PlotConfig
@@ -34,6 +34,7 @@ from geochem.diagrams.stats import _chemistry_cols, group_colors
 from geochem.initial import EARTH_AGE, missing_for_age
 from geochem.markers import symbol_chart
 from geochem.recognizer import TITLES
+from geochem.reference_materials import MATERIALS, materials_of
 from geochem.style import PALETTES, palette_colors
 from examples import zircon_alaska
 
@@ -250,6 +251,15 @@ with st.sidebar:
             ["nan", "drop"],
             format_func=lambda x: {"nan": "Mettre la cellule à vide (garde l'analyse)",
                                    "drop": "Supprimer tout l'échantillon"}[x])
+
+every_analysis = df                      # the comparison with the reference materials keeps them
+found_materials = materials_of(df)
+if 0 < found_materials.notna().sum() < len(df):
+    counts = found_materials.value_counts()
+    if st.sidebar.checkbox("Retirer les matériaux de référence", key=f"hide_materials_{example}",
+                           help=", ".join(f"{MATERIALS[k].name} ({n})" for k, n in counts.items())
+                                + ". Ils restent dans « Qualité des mesures »."):
+        df = df[found_materials.isna()].reset_index(drop=True)
 
 if do_clean and (q_impossible or q_totals or q_method):
     df, _qrep = geochem.quality.clean(
@@ -502,6 +512,10 @@ category = st.radio("Catégorie", FAMILIES, index=FAMILIES.index(default_categor
 cfg = build_config()
 
 
+def table_for(fn) -> pd.DataFrame:
+    return every_analysis if fn is measured_vs_recommended else df
+
+
 def zip_all_figures() -> tuple[bytes, int]:
     """Every diagram the data allow, in the chosen formats."""
     buf, n = io.BytesIO(), 0
@@ -511,7 +525,7 @@ def zip_all_figures() -> tuple[bytes, int]:
             bar.progress(i / len(DIAGRAMS), text=name)
             kw = {**kw, **options.get(fn, {})}
             try:
-                files = {fmt: render(name, df, group_col, kw, cfg, base_font, fmt, export_dpi)
+                files = {fmt: render(name, table_for(fn), group_col, kw, cfg, base_font, fmt, export_dpi)
                          for fmt in export_formats}
             except Exception:
                 continue                 # not enough data: the page says why
@@ -538,7 +552,7 @@ for name in [n for n, (_, cat, _) in DIAGRAMS.items() if cat == category]:
         st.subheader(name)
         run_kw = {**kw, **options.get(fn, {}),
                   **(density_axes(name) if fn is density_scatter else {})}
-        args = (name, df, group_col, run_kw, cfg, base_font)
+        args = (name, table_for(fn), group_col, run_kw, cfg, base_font)
         try:
             preview = render(*args, "png", 150)
         except Exception as e:

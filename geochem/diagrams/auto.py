@@ -16,6 +16,7 @@ from . import (
     sr_y, la_yb, fertility_crossplot, zircon_fertility, zircon_redox,
     boxplot, violin, histogram, correlation_heatmap,
     scatter_matrix, pca_biplot, dendrogram, density_scatter,
+    measured_vs_recommended,
 )
 
 
@@ -116,6 +117,9 @@ def auto_plot_all(dataset: RecognizedDataset,
     _try("stat_pca_biplot",     pca_biplot)
     _try("stat_dendrogram",     dendrogram)
     _try("stat_density_scatter", density_scatter)
+
+    # ── Quality of the measurements
+    _try("reference_materials", measured_vs_recommended)
 
     print(f"\n{len(saved)} figure(s) saved to '{out.resolve()}'\n")
     return saved

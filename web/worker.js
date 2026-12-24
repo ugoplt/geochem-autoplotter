@@ -36,6 +36,9 @@ def read_as(changes, settings):
 def sample(row):
     return json.dumps(current.sample(row))
 
+def accuracy(settings):
+    return json.dumps(current.accuracy(json.loads(settings)))
+
 def archive(settings, progress):
     return current.archive(json.loads(settings), progress)
 
@@ -95,6 +98,7 @@ const actions = {
     return answer;
   },
   read_as: ({ changes, settings }) => JSON.parse(call("read_as")(changes, settings)),
+  accuracy: ({ settings }) => JSON.parse(call("accuracy")(settings)),
   sample: ({ row }) => JSON.parse(call("sample")(row)),
   async archive({ settings }) {
     await scipy();
