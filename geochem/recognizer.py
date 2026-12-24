@@ -11,14 +11,15 @@ import pandas as pd
 from pathlib import Path
 from dataclasses import dataclass, field, replace
 
-from .aliases import ALIASES, ISOTOPE_RATIOS, recognize, recognize_dataframe
+from .aliases import ALIASES, ISOTOPE_RATIOS, recognize, recognize_dataframe, recognize_level
 from .units import TO_PPM, clean_text, factor, parse_unit, split_unit
 
 # Which canonical names belong to which geochemical group
 MAJOR_OXIDES = {"SiO2","TiO2","Al2O3","Fe2O3","FeO","Fe2O3T","FeOT","MnO","MgO","CaO","Na2O","K2O","P2O5","Cr2O3","NiO","LOI","Total"}
 REE = {"La","Ce","Pr","Nd","Sm","Eu","Gd","Tb","Dy","Ho","Er","Tm","Yb","Lu"}
 ISOTOPES = {*ISOTOPE_RATIOS, "eNd", "eSr"}
-METADATA = {"Sample","Latitude","Longitude","Altitude","Rock_type","Age"}
+LEVELS = ("Depth", "Height")
+METADATA = {"Sample","Latitude","Longitude","Altitude","Rock_type","Age", *LEVELS}
 TRACES = set(ALIASES.keys()) - MAJOR_OXIDES - REE - ISOTOPES - METADATA
 
 
@@ -86,7 +87,7 @@ class RecognizedDataset:
                 raise ValueError(f"« {name} » n'est pas un nom connu")
             if unit is not None and unit not in TO_PPM:
                 raise ValueError(f"« {unit} » n'est pas une unité connue ({', '.join(TO_PPM)})")
-            if _canonical_unit(name) not in TO_PPM:
+            if _canonical_unit(name) not in TO_PPM and name not in LEVELS:
                 unit = _canonical_unit(name)
             columns[raw] = ColumnInfo(raw, name, _detect_group(name),
                                       unit if unit is not None
@@ -101,6 +102,15 @@ class RecognizedDataset:
         """Which column of the same name to use: the one chosen by read_as(), else _best_column()."""
         chosen = {c.raw_name for c in self.columns if c.chosen}
         return _best_column({raw: v for raw, v in found.items() if raw in chosen} or found)
+
+    @property
+    def level_unit(self) -> str:
+        """Unit of the Depth, else the Height, of canonical_df(): "cm", "m"… as in the file, or ""."""
+        for name in LEVELS:
+            columns = {c.raw_name: c for c in self.columns if c.canonical == name}
+            if columns:
+                return columns[self._best({raw: self._numbers(raw) for raw in columns})].unit
+        return ""
 
     @property
     def used(self) -> set[str]:
@@ -226,6 +236,8 @@ class RecognizedDataset:
 
     def _numbers(self, raw_name: str, file_comma: str = "thousands") -> pd.Series:
         column = next(c for c in self.columns if c.raw_name == raw_name)
+        if column.canonical in LEVELS:
+            return _middles(self.df[raw_name], file_comma)
         return _coerce_numeric(self.df[raw_name], unit=column.unit, file_comma=file_comma,
                                target=_canonical_unit(column.canonical))
 
@@ -242,6 +254,20 @@ class RecognizedDataset:
 
 
 _INITIAL_RE = re.compile(r"(?:[)\]_\s(](?:initial|init|i|t)|(?<=sr|nd|pb)(?:initial|i|t))[)\]]?[a-g]?$")
+
+
+# "0-2", "2 – 4", "4 à 6"
+_INTERVAL_RE = re.compile(r"\s*(\d[\d.,]*)\s*(?:-|–|—|à|to)\s*(\d[\d.,]*)\s*(?:mm|cm|m)?\s*$", re.I)
+
+
+def _middles(levels: pd.Series, file_comma: str) -> pd.Series:
+    """Depths as numbers, the middle for an interval."""
+    if pd.api.types.is_numeric_dtype(levels):
+        return levels
+    ends = levels.astype(str).str.extract(_INTERVAL_RE)
+    alone = _coerce_numeric(levels.where(ends[0].isna()), file_comma=file_comma)
+    ends = [_coerce_numeric(ends[i], file_comma=file_comma) for i in (0, 1)]
+    return alone.fillna((ends[0] + ends[1]) / 2)
 
 
 def _clean_labels(values: pd.Series) -> pd.Series:
@@ -379,6 +405,9 @@ def _canonical_unit(canonical: str | None) -> str:
 
 def _detect_unit(canonical: str | None, raw: str) -> str:
     """Unit written in the header, else the canonical one."""
+    if canonical in LEVELS:
+        found = recognize_level(raw)
+        return found[1] if found else ""
     expected = _canonical_unit(canonical)
     if expected in ("", "ratio"):
         return expected
@@ -624,6 +653,8 @@ def _pop_units_row(df: pd.DataFrame, mapping: dict) -> tuple[pd.DataFrame, dict[
     if not units or None in units.values():
         return df, {}, {}
     every = {raw: unit for raw in mapping if (unit := parse_unit(df[raw].iloc[0]))}
+    every |= {raw: level[1] for raw, canon in mapping.items() if canon in LEVELS
+              and (level := recognize_level(f"depth ({df[raw].iloc[0]})"))}
     return df.iloc[1:], units, every
 
 
@@ -673,7 +704,8 @@ def _recognize_table(df: pd.DataFrame) -> RecognizedDataset:
             and len(df) == df[names].notna().sum():
         mapping[names] = "Sample"
     columns = [ColumnInfo(raw_name=raw, canonical=canonical, group=_detect_group(canonical),
-                          unit=row_units.get(raw) or _detect_unit(canonical, raw))
+                          unit=row_units.get(raw) or (every_unit.get(raw) if canonical in LEVELS else None)
+                          or _detect_unit(canonical, raw))
                for raw, canonical in mapping.items()]
     return RecognizedDataset(df=df.reset_index(drop=True), columns=columns, notes=notes,
                              lines=[int(i) if i > 0 else None for i in df.index], across=upright is not table,

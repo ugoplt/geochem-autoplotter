@@ -174,7 +174,13 @@ ALIASES = {
         "longitude", "lon", "long", "lng", "x_coord", "x coord", "lon_dd",
     ],
     "Altitude": [
-        "altitude", "elevation", "élévation", "alt", "elev", "z", "height",
+        "altitude", "elevation", "élévation", "alt", "elev", "z",
+    ],
+    "Depth": [
+        "depth", "profondeur",               # down a core, and _LEVEL_RE below
+    ],
+    "Height": [
+        "height", "hauteur", "cote", "côte",  # up a section
     ],
     "Rock_type": [
         "rock_type", "rock type", "lithology", "lithologie", "type",
@@ -269,6 +275,15 @@ _LAICPMS_RE = re.compile(r"^\s*([A-Za-z]{1,2})(\d{0,3})_(?:ppm|ppb|wt%?|pct|mass
 # "Age", "Age (Ma)": the age of the sample. Spot ages, errors and dates are not.
 _AGE_RE = re.compile(r"[aâ]ge[\s_]*(\(?ma\)?)?$")
 
+# "Sediment depth (cm)", "Côte (m)", "mbsf": where the sample is in a core or a section.
+# Not the depth of the water, nor the bottom of an interval whose top is there too.
+_LEVEL_RE = re.compile(
+    r"(?:(?P<up>(?:strat(?:igraphic|\.)?\s*)?height|hauteur|c[oô]te)"
+    r"|(?:(?:mid|mean|average|top|sample|sampling|sediment|core|soil)[\s_-]*)?depth(?:[\s_-]*(?:top|mid))?"
+    r"|profondeur|prof\.?)"
+    r"[\s_]*[(\[]?(?P<unit>mm|cm|m|ft|mbsf|cmbsf|mcd|mbgs|cmbgs)?[)\]]?$")
+_LEVEL_UNITS = ("mbsf", "cmbsf", "mcd")
+
 # "(87Sr/86Sr)i", "143Nd/144Nd initial"
 _RATIO_SUFFIX_RE = re.compile(r"(initial|init|measured|meas|i|m|t|0)$")
 
@@ -308,6 +323,15 @@ def _recognize_isotope_ratio(name: str) -> str | None:
     return None
 
 
+def recognize_level(raw: str) -> tuple[str, str] | None:
+    """'Côte (m)' → ('Height', 'm'); 'Depth' → ('Depth', '')."""
+    text = clean_text(raw)
+    if text in _LEVEL_UNITS:
+        return "Depth", text
+    found = _LEVEL_RE.match(text)
+    return ("Height" if found["up"] else "Depth", found["unit"] or "") if found else None
+
+
 def recognize(raw: str) -> str | None:
     """
     Return canonical element name for a column header, or None if unrecognized.
@@ -320,6 +344,8 @@ def recognize(raw: str) -> str | None:
         return "Sample" if first == "Sample" else _recognize_isotope_ratio(name)
     if _AGE_RE.match(clean_text(raw)):
         return "Age"
+    if level := recognize_level(raw):
+        return level[0]
     if any(tok in name for tok in _REJECT_SUBSTR):
         return None
     key = re.sub(r"_(mean|median)$", "", re.sub(r"\s+", "", name))
