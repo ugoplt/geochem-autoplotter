@@ -13,6 +13,11 @@ def open_table(example, name, data):
     current = studio.Studio.example(example) if example else studio.Studio.read(name, data.to_bytes())
     return json.dumps(current.describe())
 
+def change_sheet(sheet):
+    global current
+    current = current.on_sheet(sheet)
+    return json.dumps(current.describe())
+
 def update(settings):
     return json.dumps(current.describe(json.loads(settings)))
 
@@ -64,6 +69,7 @@ const actions = {
     });
     return JSON.parse(call("open_table")(example, name, data));
   },
+  sheet: ({ sheet }) => JSON.parse(call("change_sheet")(sheet)),
   update: ({ settings }) => JSON.parse(call("update")(settings)),
   async draw({ name, settings, fmt, dpi }) {
     if (name === "Dendrogramme") await scipy();

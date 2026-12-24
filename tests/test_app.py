@@ -60,6 +60,15 @@ def test_zircon_example_opens_on_the_zircon_diagrams():
     assert {"Zircon : fertilité (Lu et al. 2016)", "Zircon : oxydation et température"} <= drawn
 
 
+@pytest.mark.parametrize("name, group", [
+    ("Grand Canyon", "Group"), ("Arizona", "Rock_type"), ("Ophiolite d'Oman", "Rock_type")])
+def test_published_examples(name, group):
+    app = AppTest.from_file("../app.py", default_timeout=120).run()
+    app.sidebar.selectbox(key="example").set_value(name).run()
+    assert not app.exception and color_by(app).value == group
+    assert any("doi.org" in c.value for c in app.sidebar.caption)
+
+
 def test_unavailable_diagrams_are_listed_once(app):
     app.radio[0].set_value("Fertilité").run()
     assert "Zircon : fertilité (Lu et al. 2016)" not in {h.value for h in app.subheader}

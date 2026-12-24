@@ -22,7 +22,7 @@ import streamlit as st
 import geochem
 from geochem.catalog import (
     CROWDED, DIAGRAMS, EXPORT_FORMATS, FAMILIES, FILL_LABELS, MAX_GROUPS, MAX_NAMES,
-    OUTLINES, PALETTE_LABELS, SHAPE_LABELS, file_name,
+    OUTLINES, PALETTE_LABELS, SHAPE_LABELS, file_name, group_columns,
 )
 from geochem.diagrams import (
     boxplot, density_scatter, histogram, pca_biplot, scatter_matrix, violin,
@@ -30,6 +30,7 @@ from geochem.diagrams import (
 from geochem.customize import customize, PlotConfig
 from geochem.diagrams.stats import _chemistry_cols, group_colors
 from geochem.markers import symbol_chart
+from geochem.recognizer import TITLES
 from geochem.style import PALETTES, palette_colors
 from examples import zircon_alaska
 
@@ -41,7 +42,21 @@ CLR = "Log-ratios centrés (clr)"
 
 # Example → (column to color by, category to open)
 EXAMPLES = {"Roches totales": ("Rock_type", "Majeurs"),
+            "Grand Canyon": ("Group", "Majeurs"),
+            "Arizona": ("Rock_type", "Majeurs"),
+            "Ophiolite d'Oman": ("Rock_type", "Majeurs"),
             "Zircons d'Alaska (USGS)": ("Période", "Fertilité")}
+
+# Published tables, credited in examples/published/README.md: (file, credit)
+PUBLISHED = {
+    "Grand Canyon": ("grand_canyon.csv", "31 roches : Cruz (2025), CC BY 4.0, "
+                     "[doi:10.5281/zenodo.16754507](https://doi.org/10.5281/zenodo.16754507), "
+                     "[doi:10.5281/zenodo.17218697](https://doi.org/10.5281/zenodo.17218697)"),
+    "Arizona": ("arizona_granites.csv", "526 roches magmatiques : Lamont (2024), CC BY 4.0, "
+                "[doi:10.5281/zenodo.13763104](https://doi.org/10.5281/zenodo.13763104)"),
+    "Ophiolite d'Oman": ("oman_ophiolite.csv", "66 roches : VanTongeren et al. (2021), CC0, "
+                         "[doi:10.5061/dryad.c59zw3r6v](https://doi.org/10.5061/dryad.c59zw3r6v)"),
+}
 
 
 # ── Page config ─────────────────────────────────────────────────────────────────
@@ -102,10 +117,12 @@ with st.sidebar:
     if example == "Zircons d'Alaska (USGS)":
         st.caption("852 grains, 54 échantillons : Kreiner & Vazquez (2022), "
                    "[doi:10.5066/P9Q6GYMH](https://doi.org/10.5066/P9Q6GYMH)")
+    elif example in PUBLISHED:
+        st.caption(PUBLISHED[example][1])
 
 
 @st.cache_data(show_spinner=False)
-def _load_dataset(data: bytes, name: str):
+def _load_dataset(data: bytes, name: str, sheet: str | None = None):
     """Use the robust geochem.load() loader (handles messy real-world files)."""
     import tempfile, os
     suffix = Path(name).suffix or ".csv"
@@ -113,7 +130,7 @@ def _load_dataset(data: bytes, name: str):
         tf.write(data)
         tmp_path = tf.name
     try:
-        return geochem.load(tmp_path)
+        return geochem.load(tmp_path, sheet)
     finally:
         os.unlink(tmp_path)
 
@@ -143,7 +160,8 @@ def _load_example(name: str):
     if name == "Zircons d'Alaska (USGS)":
         grains = zircon_alaska.load_grains()
         return grains, zircon_alaska.load_zircons(grains)
-    rocks = geochem.load(Path(__file__).parent / "examples" / "sample_data.csv")
+    file = f"published/{PUBLISHED[name][0]}" if name in PUBLISHED else "sample_data.csv"
+    rocks = geochem.load(Path(__file__).parent / "examples" / file)
     return rocks, rocks.canonical_df(keep=rocks.unknown)
 
 
@@ -156,6 +174,11 @@ else:
     except Exception as e:
         st.error(f"Impossible de lire le fichier : {e}")
         st.stop()
+    if len(dataset.sheets) > 1:
+        sheet = st.sidebar.selectbox("Feuille", dataset.sheets, dataset.sheets.index(dataset.sheet)
+                                     if dataset.sheet in dataset.sheets else 0)
+        if sheet != dataset.sheet:
+            dataset = _load_dataset(uploaded.getvalue(), uploaded.name, sheet)
     df = dataset.canonical_df(keep=dataset.unknown)   # kept as labels, to color by them
 
 if dataset.notes:
@@ -179,10 +202,9 @@ with st.expander("🔍 Reconnaissance des colonnes", expanded=False):
 # ── Group column selector ───────────────────────────────────────────────────────
 with st.sidebar:
     st.header("2 · Regroupement")
-    group_options = ["(aucun)"] + [c for c in df.columns if df[c].nunique() <= MAX_GROUPS]
+    group_options = ["(aucun)"] + group_columns(df)
     default_grp, default_category = EXAMPLES.get(example, ("Rock_type", "Majeurs"))
-    if default_grp not in group_options:
-        default_grp = "(aucun)"
+    default_grp = next((g for g in (default_grp, "Group", TITLES) if g in group_options), "(aucun)")
     group_col = kept_choice("Colorer par", "group", group_options, default_grp,
                             help=f"Colonnes de {MAX_GROUPS} valeurs distinctes au plus")
     group_col = None if group_col == "(aucun)" else group_col
@@ -316,14 +338,15 @@ with st.sidebar:
             text_cols = [c for c in df.columns if not pd.api.types.is_numeric_dtype(df[c])]
             text_cols.sort(key=lambda c: c != "Sample")
             name_col = st.selectbox("Colonne des noms", text_cols) if text_cols else None
-            names = (df[name_col] if name_col else df.index.to_series()).astype(str)
-            chosen = st.multiselect("Lesquels (vide : tous)", names.unique())
+            names = df[name_col] if name_col else df.index.to_series()
+            names = names.astype(str).where(names.notna(), "")
+            chosen = st.multiselect("Lesquels (vide : tous)", [n for n in names.unique() if n])
             names_size = kept_slider("Taille des noms", "names_size", 7, 4, 14)
             if not chosen and len(df) > MAX_NAMES:
                 st.info(f"Plus de {MAX_NAMES} analyses : choisis celles à nommer.")
             else:
                 def written(rows):
-                    return [n if not chosen or n in chosen else None for n in names[rows]]
+                    return [n if n and (not chosen or n in chosen) else None for n in names[rows]]
 
                 point_names = ({str(g): written(i) for g, i in df.groupby(group_col).groups.items()}
                                if group_col else {"": written(df.index)})
