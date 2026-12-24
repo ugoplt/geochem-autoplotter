@@ -101,7 +101,8 @@ def isochron_data(df: pd.DataFrame, system: str, initial=(), x_error=1.0, y_erro
 
 def usable_points(data: pd.DataFrame) -> pd.DataFrame | None:
     """The complete points, or None when they cannot make an isochron."""
-    points = data[(data[["sx", "sy"]] > 0).all(axis=1) & data[["x", "y"]].notna().all(axis=1)]
+    # x = 0, a mineral without Rb: its assumed error is 0, and the line has to pass by it
+    points = data[(data["sx"] >= 0) & (data["sy"] > 0) & data[["x", "y"]].notna().all(axis=1)]
     return points if len(points) >= 3 and np.ptp(points["x"]) > 0 else None
 
 

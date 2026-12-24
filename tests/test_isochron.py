@@ -163,3 +163,16 @@ def test_points_and_text_have_room(micas):
     text = words(rb_sr_isochron(many, group_col="Unit", by_group=True))
     assert text.count("Ma") == 10 and text.endswith("and 5 more")
     plt.close("all")
+
+
+def test_a_mineral_without_rubidium_counts():
+    df = pd.DataFrame({"87Rb/86Sr": [0, 1, 2, 3], "87Sr/86Sr": [0.7050, 0.71925, 0.7335, 0.74775]})
+    found = fit_isochron(isochron_data(df, "Rb-Sr"), "Rb-Sr")
+    assert found.n == 4 and found.initial == pytest.approx(0.7050, abs=1e-6)
+
+
+@pytest.mark.filterwarnings("error")
+def test_a_constant_ratio_draws_without_an_age():
+    df = pd.DataFrame({"87Rb/86Sr": [1, 2, 3, 5], "87Sr/86Sr": [0.71] * 4})
+    assert "No age" in words(rb_sr_isochron(df))
+    plt.close("all")

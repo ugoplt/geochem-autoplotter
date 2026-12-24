@@ -179,6 +179,7 @@ def _isochron(df, system, group_col, by_group, x_error, y_error, initial, figsiz
     # around the points, not their error bars, with room for the text above
     starts = [found.line.intercept for _, found in fits]
     low, high = min(data["y"].min(), *starts), max(data["y"].max(), *starts)
+    high = max(high, low + 1e-4)
     share = 0.06 + 0.032 * (text.count("\n") + 1)
     ax.set(xlim=(0, 1.06 * data["x"].max()),
            ylim=(low - 0.05 * (high - low), low + (high - low) / (1 - share)))
