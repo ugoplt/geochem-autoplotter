@@ -80,9 +80,11 @@
   <nav id="list" aria-label="Diagrammes"></nav>
   <div id="pick"><select id="pick-select" aria-label="Diagramme"></select></div>
   <main id="view">
-    <div class="bar"><h2 id="title"></h2><div id="downloads"></div></div>
+    <div class="bar"><h2 id="title"></h2>
+      <div id="zoom" role="group" aria-label="Zoom sur la figure" hidden><button id="zoom-out" aria-label="Dézoomer">−</button><button id="zoom-all" title="Revenir à la vue entière">100 %</button><button id="zoom-in" aria-label="Zoomer">+</button></div>
+      <div id="downloads"></div></div>
     <div id="notes" class="note" hidden></div>
-    <div id="figure" aria-live="polite"><img id="picture" alt="" hidden><div id="marks" hidden></div><div id="tip" hidden></div><p id="message" hidden></p></div>
+    <div id="figure" aria-live="polite"><img id="picture" alt="" draggable="false" hidden><div id="marks" hidden></div><div id="tip" hidden></div><p id="message" hidden></p></div>
   </main>
   <aside id="set" aria-label="Réglages"></aside>
 </div>

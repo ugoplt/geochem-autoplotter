@@ -14,6 +14,9 @@ Un clic sur un point ouvre sa fiche : nom, ligne dans le fichier, valeurs telles
 qu'écrites. Le point y change de couleur, de forme, d'intérieur ou de taille, ou sort des
 figures et des calculs (médianes, isochrones, ACP). Maj + clic en choisit plusieurs, et un
 échantillon se cherche aussi par son nom ou son numéro de ligne.
+La figure se zoome jusqu'à 8 fois, à la molette, avec les boutons + et − ou à deux doigts ;
+glisse-la pour la déplacer. Les fichiers téléchargés gardent toujours la vue entière.
+
 Une colonne mal reconnue se corrige d'un clic sur le résumé du fichier : ce qu'elle
 contient et son unité.
 
@@ -63,7 +66,7 @@ puis lance `pip install -r requirements.txt`.
 streamlit run app.py
 ```
 
-L'application locale offre les diagrammes et les réglages du site, sauf le choix d'un
+L'application locale offre les diagrammes et les réglages du site, sauf le zoom, le choix d'un
 point sur la figure et la correction des colonnes.
 Upload d'un tableur → reconnaissance des colonnes → aperçu des diagrammes
 disponibles, par catégorie (Majeurs, Terres rares, Multi-éléments, Traces, Isotopes,

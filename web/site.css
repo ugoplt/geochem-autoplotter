@@ -70,8 +70,16 @@ progress { width: min(320px, 100%); height: 10px; accent-color: #000 }
 #set > div .note { margin-bottom: 1.2em }
 #notes { display: flex; justify-content: space-between; gap: 16px; margin-top: 10px }
 #notes button { flex: none; align-self: start }
-#figure { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding-top: 10px; position: relative }
-#picture { width: 100%; height: 100%; object-fit: contain; transition: opacity .15s }
+#figure { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding-top: 10px; position: relative; overflow: hidden }
+#picture { width: 100%; height: 100%; object-fit: contain; transition: opacity .15s; transform-origin: 0 0; user-select: none; -webkit-user-select: none }
+#picture.zoomed { cursor: grab; touch-action: none }
+#picture.zoomed:active { cursor: grabbing }
+#zoom { display: flex; margin-left: auto; border: 1.5px solid var(--line); border-radius: 6px }
+#zoom[hidden] { display: none }
+#zoom button { border: 0; background: none; min-width: 34px; padding: .5em .3em; font-weight: 600; font-variant-numeric: tabular-nums; border-radius: 4px }
+#zoom #zoom-all { min-width: 58px }
+#zoom button:disabled { color: var(--quiet) }
+#zoom button:not(:disabled):hover { background: var(--pick) }
 #figure.late #picture { opacity: .45 }
 #figure.late::after { content: "Tracé en cours…"; position: absolute; background: #000; color: #fff; border-radius: 6px; padding: .5em .9em }
 #marks i { position: absolute; width: 22px; height: 22px; margin: -11px; border: 2px solid #000; border-radius: 50%; pointer-events: none }
@@ -182,6 +190,8 @@ dialog table.reading { table-layout: fixed }
   #pick { display: block; padding: 14px 20px 0 }
   #pick select { width: 100%; padding: .7em; border: 2px solid #000; border-radius: 6px; background: var(--pick); font-weight: 650 }
   .bar { justify-content: flex-end }
+  #downloads { gap: 6px }
+  #downloads button { padding-inline: .7em }
   /* the figure stays in sight while the settings scroll under it */
   #view { display: contents }
   .bar, #notes { margin: 12px 20px 0 }
