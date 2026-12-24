@@ -6,6 +6,8 @@ import pytest
 pytest.importorskip("streamlit")
 from streamlit.testing.v1 import AppTest
 
+import geochem
+
 # figures que permet examples/sample_data.csv (pas de rapports Pb-Pb)
 FIGURES = {"Majeurs": 6, "Terres rares": 5, "Multi-éléments": 3, "Traces": 6, "Isotopes": 3,
            "Fertilité": 3, "Statistiques": 8}
@@ -208,3 +210,21 @@ def test_isochrons_in_the_app():
     assert box.value is True
     box.uncheck().run()
     assert not app.exception and "Isochrone Rb-Sr" in [h.value for h in app.subheader]
+
+
+
+def test_the_reference_materials_can_leave_the_figures_of_the_app(tmp_path, monkeypatch):
+    import streamlit
+    lab = tmp_path / "lab.csv"
+    lab.write_text("Sample,Rock_type,SiO2,La,Ce,Nd,Sr\nNIST612_1,,72,36,38,35,78\nA,Granite,70,30,60,25,300\n"
+                   "B,Granite,71,31,62,26,310\nC,Granite,72,32,64,27,320\n")
+    load = geochem.load
+    monkeypatch.setattr(geochem, "load", lambda *args: load(lab))
+    streamlit.cache_data.clear()
+    app = AppTest.from_file("../app.py", default_timeout=120).run()
+    box = next(c for c in app.checkbox if "matériaux de référence" in c.label)
+    assert "NIST SRM 612 (1)" in box.help and box.value is False
+    box.check().run()
+    app.radio[0].set_value("Qualité des mesures").run()
+    assert not app.exception and [h.value for h in app.subheader] == ["Matériaux de référence"]
+    streamlit.cache_data.clear()

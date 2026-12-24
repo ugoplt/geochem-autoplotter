@@ -628,3 +628,66 @@ def test_a_reloaded_page_finds_the_same_state():
     changes = {c["raw"]: {"name": c["name"], "unit": c["unit"]} for c in before["columns"] if c["changed"]}
     again, _ = table(text).read_as(changes, {})
     assert again.describe(json.loads(json.dumps(before["settings"]))) == before
+
+
+# ── Reference materials ──
+
+MATERIALS_CSV = ("Sample,Rock_type,La,Ce,Nd,Sr,Yb\nNIST612_1,,39.6,42.2,39,86,43\nG1,Granite,30,60,25,300,2\n"
+                 "NIST612_2,,36,38.4,35.5,78.4,39.2\nG2,Granite,33,66,27,310,2.2\nG3,Granite,35,70,30,320,2.1\n")
+COMPARISON = "Matériaux de référence"
+
+
+def test_the_reference_materials_of_a_table_are_told():
+    lab = table(MATERIALS_CSV)
+    told = lab.describe()["materials"]
+    assert [(m["name"], m["count"]) for m in told] == [("NIST SRM 612", 2)]
+    assert told[0]["sources"] == [["Jochum et al. (2011)", "10.1111/j.1751-908X.2011.00120.x"]]
+    assert lab.why_not(COMPARISON, lab.settings) is None
+    assert "matériau de référence" in table("Sample,La,Ce,Nd\nA,1,2,3\nB,2,3,4\n").why_not(COMPARISON, lab.settings)
+
+
+def test_the_comparison_leads_back_to_the_rows():
+    lab = table(MATERIALS_CSV)
+    places = lab.show(COMPARISON, lab.settings | {"group": None}, 80)[1]
+    assert {p[2] for p in places["points"]} == {0, 2}
+    assert min(p[5] for p in places["points"]) == pytest.approx(1)
+
+
+def test_the_materials_can_leave_the_other_figures():
+    lab = table(MATERIALS_CSV)
+    assert lab.settings["hide_materials"] is False                 # never without being asked
+    s = lab.settings | {"hide_materials": True, "group": None}
+    name = "Spectre, chondrite (Boynton)"
+    assert {p[2] for p in lab.show(name, s, 80)[1]["points"]} == {1, 3, 4}
+    assert {p[2] for p in lab.show(COMPARISON, s, 80)[1]["points"]} == {0, 2}
+    assert lab.describe(s)["materials"][0]["count"] == 2
+    assert next(d for d in lab.describe(s)["diagrams"] if d["name"] == COMPARISON)["why"] is None
+
+
+def test_the_names_can_come_from_another_column():
+    lab = table(MATERIALS_CSV.replace("Rock_type", "Note").replace(",,", ",BHVO-2G,"))
+    assert [m["name"] for m in lab.describe()["materials"]] == ["NIST SRM 612"]
+    assert [m["name"] for m in lab.describe(lab.settings | {"names_col": "Note"})["materials"]] == ["BHVO-2G"]
+
+
+def test_the_archive_has_the_accuracy_table():
+    lab = table(MATERIALS_CSV)
+    s = lab.settings | {"hide_materials": True, "formats": ["png"], "dpi": 72}
+    with zipfile.ZipFile(io.BytesIO(lab.archive(s))) as z:
+        written = pd.read_csv(z.open("materiaux_de_reference.csv"), sep=";", decimal=",", encoding="utf-8-sig")
+        assert "NIST612_1" in z.read("analyses_retirees.txt").decode()
+    la = written[written["Élément"] == "La"].iloc[0]
+    assert la["Matériau"] == "NIST SRM 612" and la["Analyses"] == 2
+    assert la["Écart (%)"] == pytest.approx(5)
+    assert lab.accuracy(s)[1][:3] == ["NIST SRM 612", "Sr", "2"]
+
+
+def test_large_values_of_the_accuracy_table_are_written_in_full():
+    lab = table("Sample,Mn,Ni,Fe\nR632_1,12,5,32200\nR632_2,12,5,32200\n")
+    assert ["R632", "Fe", "2", "32200", "0", "3220", "900"] in lab.accuracy(lab.settings)
+
+
+def test_the_accuracy_table_gives_percentages_to_one_decimal():
+    lab = table(MATERIALS_CSV)
+    for *_, spread, _, difference in lab.accuracy(lab.settings)[1:]:
+        assert all(len(v.partition(",")[2]) <= 1 for v in (spread, difference)), (spread, difference)

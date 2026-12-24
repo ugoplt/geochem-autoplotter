@@ -619,7 +619,7 @@ new ResizeObserver(markPoints).observe($("#figure"));
 // ── Files ────────────────────────────────────────────────────────────────────
 
 const TYPES = { pdf: "application/pdf", png: "image/png", svg: "image/svg+xml", eps: "application/postscript",
-                zip: "application/zip", json: "application/json" };
+                zip: "application/zip", json: "application/json", csv: "text/csv" };
 const plainName = name => name.replaceAll("₂", "2").normalize("NFKD").replace(/[^\x00-\x7f]/g, "")
   .replace(/\W+/g, "_").replace(/^_|_$/g, "");
 
@@ -958,6 +958,7 @@ function ownField() {
     "Des concentrations somment à 100 % : quand l’une monte, les autres baissent. Les log-ratios évitent ces fausses corrélations.");
   if (current === "Spectre, autre normalisation") return normField("norm_ree");
   if (current === "Spider, autre normalisation") return normField("norm_spider");
+  if (current === "Matériaux de référence") return accuracyField();
   if (current === "Sr-Nd") return ageField();
   if (current.startsWith("Isochrone")) return isochronField();
   if (current === "Densité de points (2D)") {
@@ -966,6 +967,8 @@ function ownField() {
   }
   return null;
 }
+
+const doi = where => el("a", { href: `https://doi.org/${where}`, target: "_blank", rel: "noopener" }, where);
 
 /** The composition the samples are divided by, and where it was published. */
 function normField(key) {
@@ -977,11 +980,41 @@ function normField(key) {
   const from = el("p", { className: "note" });
   const source = () => {
     const where = families.flatMap(([, sets]) => sets).find(([id]) => id === node.value)[2];
-    from.replaceChildren("Source : ", where.startsWith("10.")
-      ? el("a", { href: `https://doi.org/${where}`, target: "_blank", rel: "noopener" }, where) : where);
+    from.replaceChildren("Source : ", where.startsWith("10.") ? doi(where) : where);
   };
   source();
   return el("div", {}, field("Normaliser à", node), from);
+}
+
+/** Where the recommended values come from, and the measured ones beside them. */
+function accuracyField() {
+  const list = el("ul", { className: "note" });
+  sync.push(() => list.replaceChildren(...info.materials.map(m => el("li", {}, `${m.name} : `,
+    ...m.sources.flatMap(([reference, where], i) => [i ? " ; " : "", `${reference}, `, doi(where)])))));
+  return el("div", { className: "field" }, el("div", { className: "label" }, "Valeurs recommandées"), list,
+    el("button", { className: "link", onclick: async () => {
+      const [head, ...rows] = await ask("accuracy", { settings: JSON.stringify(settings) });
+      const order = [1, 6, 3, 5, 4, 2];   // the difference first: a phone shows three or four columns
+      dialog(el("h2", {}, "Mesuré et recommandé"),
+        el("p", {}, "Oxydes en %, éléments en ppm. Un minéral naturel varie d’un cristal à l’autre : sa valeur est la moyenne des sources citées. ", el("button", { className: "link", onclick: () =>
+          save("\ufeff" + [head, ...rows].map(r => r.join(";")).join("\n"), "materiaux_de_reference.csv") }, "Télécharger (.csv)")),
+        ...[...new Set(rows.map(r => r[0]))].flatMap(name => [el("h3", {}, name),
+          el("div", { className: "wide" }, el("table", {},
+            el("thead", {}, el("tr", {}, ...order.map(i => el("th", {}, head[i])))),
+            el("tbody", {}, ...rows.filter(r => r[0] === name).map(r =>
+              el("tr", {}, ...order.map(i => el("td", {}, r[i])))))))]));
+    } }, "Voir le tableau des écarts"));
+}
+
+/** The analyses of glasses and minerals of known composition, among the samples. */
+function materialsField() {
+  const box = check("Retirer les matériaux de référence", "hide_materials", undefined, " ");
+  sync.push(() => {
+    box.hidden = !info.materials.length;
+    box.lastChild.textContent = info.materials.map(m => `${m.name} (${m.count})`).join(", ")
+      + ". Ils restent dans le diagramme «\u00a0Matériaux de référence\u00a0».";
+  });
+  return box;
 }
 
 /** One line or several, and the errors the table does not give. */
@@ -1074,7 +1107,7 @@ function titleField() {
 }
 
 // Kept out of the settings file: they belong to one table, not to a style
-const TABLE_ONLY = ["impossible", "totals", "total_min", "total_max", "outliers", "threshold", "per_group", "drop",
+const TABLE_ONLY = ["impossible", "totals", "total_min", "total_max", "outliers", "threshold", "per_group", "drop", "hide_materials",
                     "points", "named", "names_col", "density_x", "density_y", "age", "age_column",
                     "iso_by_group", "iso_x", "iso_y"];
 
@@ -1132,6 +1165,7 @@ function buildPanel() {
     findField(),
     removedField(),
     ownField(),
+    materialsField(),
     field("Colorer par", select([["Une seule couleur", null], ...info.group_options.map(c => [c === "Rock_type" ? "Lithologie" : c, c])],
       settings.group, v => { change({ group: v }); buildPanel(); })),
     pointsForAll(),

@@ -36,6 +36,7 @@ from geochem.diagrams.major import HARKER_Y_COLS, total_feo
 from geochem.diagrams.normalization import (
     NMORB_SUN1989, PRIMITIVE_MANTLE_SUN1989, REE_ORDER, SPIDER_ORDER_PM,
 )
+from geochem.diagrams.reference import comparable_materials
 from geochem.diagrams.standards import REE_STANDARDS, SPIDER_STANDARDS, STANDARDS
 from geochem.diagrams.stats import (
     _auto_xy, _chemistry_cols, _numeric_cols, _pick_elements, group_colors,
@@ -47,6 +48,7 @@ from geochem.markers import symbol_chart
 from geochem.recognizer import (
     ISOTOPES, MAJOR_OXIDES, METADATA, REE, TITLES, TRACES, _coerce_numeric,
 )
+from geochem.reference_materials import MATERIALS, accuracy_table, materials_of
 from geochem.style import palette_colors
 from geochem.units import TO_PPM
 
@@ -103,6 +105,7 @@ def _text(v):
 
 
 REE_OTHER, SPIDER_OTHER = "Spectre, autre normalisation", "Spider, autre normalisation"
+COMPARISON = "Matériaux de référence"
 
 GROUP_RULES = {
     "color": lambda v: isinstance(v, str) and bool(COLOR.fullmatch(v)),
@@ -134,7 +137,7 @@ def _rules(df) -> dict:
         "dpi": _within(72, 600),
         "impossible": _flag, "totals": _flag, "total_min": _within(80, 120),
         "total_max": _within(80, 120), "outliers": _one_of(None, "mad", "iqr"),
-        "threshold": _within(1.5, 6), "per_group": _flag, "drop": _flag,
+        "threshold": _within(1.5, 6), "per_group": _flag, "drop": _flag, "hide_materials": _flag,
     }
 
 
@@ -153,7 +156,7 @@ def default_settings(df, group=None) -> dict:
         "iso_by_group": False, "iso_x": 1.0, "iso_y": 0.003, "density_x": None, "density_y": None,
         "formats": ["pdf", "png"], "dpi": 300,
         "impossible": False, "totals": False, "total_min": 95, "total_max": 105,
-        "outliers": None, "threshold": 3.5, "per_group": False, "drop": False,
+        "outliers": None, "threshold": 3.5, "per_group": False, "drop": False, "hide_materials": False,
     }
 
 
@@ -329,6 +332,9 @@ class Studio:
             "group_of": list(group.astype(str).where(group.notna(), "")),
             "max_names": MAX_NAMES,
             "cleaning": report,
+            "materials": [{"name": MATERIALS[key].name, "count": int(count),
+                           "sources": [list(s) for s in MATERIALS[key].sources.items()]}
+                          for key, count in self._materials(settings).value_counts().items()],
             "initial": self._initial(df, settings),
             "errors_given": {name: bool(usable_points(self._points(name, df, settings))["given"].all())
                              for name in possible if name.startswith("Isochrone")},
@@ -342,6 +348,33 @@ class Studio:
 
         return [[str(name), _written(value), "" if units.get(name) == "ratio" else units.get(name) or ""]
                 for name, value in cells.items() if pd.notna(value) and _written(value)]
+
+    def _names_column(self, s) -> str | None:
+        return s["names_col"] or next(iter(name_columns(self.df)), None)
+
+    def _materials(self, s) -> pd.Series:
+        """The reference material each row of the opened table is an analysis of, or None."""
+        return materials_of(self.df, self._names_column(s))
+
+    def accuracy(self, settings) -> list[list[str]]:
+        """Header, then one line per reference material and element, as the file to download has them."""
+        s = self._seen_by(COMPARISON, self.usable(settings))
+        found = accuracy_table(self.table(s)[0], self._names_column(s))
+
+        def written(value, form=".4g"):
+            return "" if pd.isna(value) else np.format_float_positional(
+                float(f"{value:{form}}") + 0.0, trim="-").replace(".", ",")
+
+        numbers = [[MATERIALS[key].name, element, str(n), written(mean), written(rsd, ".1f"),
+                    written(expected), written(difference, ".1f")]
+                   for key, element, n, mean, rsd, expected, difference in found.itertuples(index=False)]
+        return [["Matériau", "Élément", "Analyses", "Moyenne", "Dispersion (%, 1σ)", "Valeur recommandée",
+                 "Écart (%)"], *numbers]
+
+    @staticmethod
+    def _seen_by(name, s) -> dict:
+        """The settings for this diagram: the comparison keeps the reference materials."""
+        return {**s, "hide_materials": False} if name == COMPARISON else s
 
     def usable(self, settings) -> dict:
         s = clean_settings(settings, self.settings, self.df)
@@ -399,12 +432,20 @@ class Studio:
     def table(self, settings) -> tuple[pd.DataFrame, dict | None, list[int]]:
         """The table to draw, what the filter did, and the row of the opened table of each analysis."""
         s = settings
-        removed = tuple(sorted(int(r) for r, own in s["points"].items() if own.get("removed")))
+        removed = tuple(self._removed(s))
         if not (s["impossible"] or s["totals"] or s["outliers"] or removed):
             return self.df, None, list(self.df.index)
         return self._cleaned(removed, s["impossible"], s["totals"], s["total_min"], s["total_max"],
                              s["outliers"], s["threshold"],
                              s["group"] if s["per_group"] else None, s["drop"])
+
+    def _removed(self, s) -> list[int]:
+        """The rows out of the figures: the analyses taken out one by one, the reference materials."""
+        removed = {int(r) for r, own in s["points"].items() if own.get("removed")}
+        if s["hide_materials"]:
+            found = self._materials(s)
+            removed |= set(found.index[found.notna()])
+        return sorted(removed)
 
     def _clean(self, removed, impossible, totals, low, high, outliers, threshold, by, drop):
         rows = [i for i in self.df.index if i not in set(removed)]
@@ -428,9 +469,15 @@ class Studio:
 
     def why_not(self, name, settings) -> str | None:
         """Why this diagram cannot be drawn, in French, or None. Must agree with draw()."""
+        settings = self._seen_by(name, settings)
         df = self.table(settings)[0]
         if df.empty:
             return "Toutes les analyses sont retirées"
+        if name == COMPARISON:
+            names = self._names_column(settings)
+            if materials_of(df, names).isna().all():
+                return "Aucun matériau de référence reconnu dans les noms (NIST 612, BHVO-2G, Durango…)"
+            return None if comparable_materials(df, names) else "Il faut au moins 3 éléments à valeur recommandée"
 
         def missing(*cols):
             cols = [c for c in cols if c not in df.columns]
@@ -529,7 +576,7 @@ class Studio:
 
     def _names(self, s) -> pd.Series:
         """One name per row of the opened table; the line in the file when no column has names."""
-        column = s["names_col"] or next(iter(name_columns(self.df)), None)
+        column = self._names_column(s)
         names = self.df[column] if column else pd.Series(self.lines, index=self.df.index, dtype="Int64")
         return names.astype(str).where(names.notna(), "")       # "" for a nameless sample
 
@@ -594,6 +641,8 @@ class Studio:
             kw["elements"] = s["elements"][:6]
         if name == "ACP (biplot)":
             kw["transform"] = "clr" if s["clr"] else "none"
+        if name == COMPARISON:
+            kw["names_col"] = self._names_column(s)
         if name == REE_OTHER:
             kw["standard"] = s["norm_ree"]
         if name == SPIDER_OTHER:
@@ -609,7 +658,7 @@ class Studio:
 
     @contextmanager
     def _figure(self, name, settings):
-        s = self.usable(settings)
+        s = self._seen_by(name, self.usable(settings))
         df, _, rows = self.table(s)
         geochem.apply_publication_style()
         plt.rcParams["font.size"] = s["font_size"]
@@ -704,11 +753,13 @@ class Studio:
                     except Exception as e:
                         failed.append(f"{name} ({fmt}) : {e}")
                 progress(i, len(names))
-            if removed := [int(r) for r, own in s["points"].items() if own.get("removed")]:
+            if self._materials(s).notna().any():
+                z.writestr("materiaux_de_reference.csv", "\ufeff" + "\n".join(map(";".join, self.accuracy(s))))
+            if removed := self._removed(s):
                 names, where = self._names(s), "colonne" if self.dataset.across else "ligne"
                 z.writestr("analyses_retirees.txt", "\n".join(
                     f"{names[r]} ({where} {self.lines[r]})" if self.lines[r] else names[r]
-                    for r in sorted(removed)))
+                    for r in removed))
             if self.changes:
                 z.writestr("lecture_corrigee.txt", "\n".join(
                     f"« {raw} » : " + ("pas lue" if name is None else f"lue comme {name}"
