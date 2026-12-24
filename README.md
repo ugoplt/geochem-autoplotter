@@ -70,10 +70,10 @@ L'application locale offre les diagrammes et les réglages du site, sauf le zoom
 point sur la figure et la correction des colonnes.
 Upload d'un tableur → reconnaissance des colonnes → aperçu des diagrammes
 disponibles, par catégorie (Majeurs, Terres rares, Multi-éléments, Traces, Isotopes,
-Fertilité, Coupes et carottes, Environnement, Statistiques). Contrôles de mise en forme dans la barre latérale (titre, police,
+Fertilité, Apatites, Coupes et carottes, Environnement, Statistiques). Contrôles de mise en forme dans la barre latérale (titre, police,
 axes, marqueurs, légende) appliqués en temps réel. Boutons de téléchargement
-PDF / PNG / SVG / EPS pour chaque figure, ou toutes les figures dans un ZIP. Sept
-exemples sont intégrés, dont six jeux de données publiés
+PDF / PNG / SVG / EPS pour chaque figure, ou toutes les figures dans un ZIP. Neuf
+exemples sont intégrés, dont huit jeux de données publiés
 ([roches](examples/published/README.md), [zircons](examples/usgs_yukon_tanana/README.md)).
 
 ## Utilisation rapide (ligne de commande)
@@ -129,6 +129,7 @@ fig = geochem.diagrams.tas(df, group_col="Pluton")
 | **Traces** | `nb_y_zr_y`, `zr_ti`, `th_yb_nb_yb`, `la_yb_nb_yb`, `cr_ni`, `zr_nb` |
 | **Isotopes** | `sr_nd`, `pb_pb`, `rb_sr_isochron`, `sm_nd_isochron` |
 | **Fertilité** | `sr_y`, `la_yb`, `fertility_crossplot` (roche totale), `zircon_fertility`, `zircon_redox` (zircon) |
+| **Apatites** | `apatite_source`, `apatite_deposit`, `apatite_porphyry` (Mao et al. 2016), `apatite_halogens` (F-Cl-OH) |
 | **Coupes et carottes** | `depth_profile` |
 | **Sols et sédiments** | `enrichment_factor` (EF), `geoaccumulation` (Igeo), `contamination` (CF et PLI) |
 | **Eaux** | `piper`, `schoeller`, `gibbs`, `ionic_balance` |
@@ -139,7 +140,7 @@ Les figures **Fertilité** (Sr/Y vs Y, (La/Yb)N vs Y, et leur cross-plot) serven
 à discriminer les magmas hydratés/profonds « adakitiques » fertiles pour les
 systèmes porphyriques. ⚠️ Les seuils par défaut (Sr/Y ≥ 20 et La/Yb ≥ 20, soit
 (La/Yb)N ≥ 13,6 ; Richards & Kerrich 2007) valent pour la **roche totale** ; pour
-l'apatite, passe ton propre `threshold=` ou `show_threshold=False`. Pour le zircon,
+l'apatite, aucun seuil n'est tracé, sauf si tu donnes le tien (`threshold=`). Pour le zircon,
 `zircon_fertility` applique les critères de Lu et al. (2016).
 
 Les figures **Stats** explorent la distribution et la structure des données :
@@ -206,6 +207,7 @@ Le calcul est testé sur le cas de référence de York et al. (2004), sur les ci
 | Fertilité | Richards & Kerrich (2007), seuils roche totale |
 | Oxydation et température du zircon | Loucks et al. (2020), étalonné de FMQ-4,9 à FMQ+2,9 ; Ferry & Watson (2007) |
 | Fertilité du zircon | Lu et al. (2016) : Eu/Eu* > 0,3 ; 10⁴(Eu/Eu*)/Y > 1 ; (Ce/Nd)/Y > 0,01 ; Dy/Yb < 0,3 |
+| Apatite | Mao et al. (2016) : fonctions du tableau 5, ellipses des figures 7a, 8a, 8c, 10a et 10b |
 | Normalisation | McDonough & Sun (1995), Boynton (1984), Sun & McDonough (1989), et 40 compositions au choix (ci-dessous) |
 
 ### Normaliser à une autre composition
@@ -413,6 +415,32 @@ Les valeurs des verres viennent de bibliothèques publiques (latools, lasertram,
 reprennent GeoReM : NIST 610, 612, 614 et 616, BCR-2G, BHVO-2G et GSD-1G y concordent,
 les autres verres ne sont que dans une seule. Vérifie GeoReM avant de publier.
 
+## Apatites : roche, gisement, halogènes
+
+![Apatites du porphyre de Taurus dans le diagramme des types de gisement](docs/apatite_deposit.png)
+
+`apatite_source`, `apatite_deposit` et `apatite_porphyry` appliquent les fonctions
+discriminantes de [Mao et al. (2016)](https://doi.org/10.2113/econgeo.111.5.1187) : d'abord roche,
+carbonatite ou gisement, puis le type de gisement, puis les porphyres et les skarns. Chaque
+ellipse contient environ 95 % des grains d'un groupe de l'article, et elles se recouvrent.
+
+- **Une ellipse n'est pas une preuve.** Sur le porphyre connu de Taurus, en Alaska
+  ([Kelley et al. 2022](https://doi.org/10.5066/P99KTPHU)), 28 des 94 grains de forage seulement
+  tombent dans le champ des porphyres (valeurs sous la limite de détection comptées à la moitié).
+  Les auteurs conseillent de croiser avec la géologie.
+- **Éléments demandés.** `apatite_source` : Mn, Sr, Y, La, Ce, Eu, Dy, Yb, Pb, Th, U.
+  `apatite_deposit` : les mêmes sans La ni Pb ; avec Mg et Pb, un second diagramme
+  s'ajoute. `apatite_porphyry` : Mg, Mn, Sr, Y, Ce, Eu, Yb, Pb, Th, U. MgO et MnO de la
+  microsonde conviennent.
+- **`apatite_halogens`** place F, Cl et OH dans leur site du minéral. OH n'est pas mesuré :
+  c'est ce que laissent F (3,77 % dans une fluorapatite pure) et Cl (6,81 % dans une chlorapatite).
+- **L'oxybaromètre au manganèse** de Miles et al. (2014) n'est pas proposé : des expériences
+  ([Stokes et al.](https://figshare.le.ac.uk/articles/journal_contribution/12181929))
+  montrent que Mn suit la composition du magma, pas son oxydation.
+
+Une table est lue comme de l'apatite quand P₂O₅ dépasse 30 % ou, sans oxydes, quand Zr est bien
+plus bas que Y.
+
 ## Exemple : fertilité de zircons publiés
 
 ```bash
@@ -618,7 +646,7 @@ python -m pytest                 # lecture des colonnes, unités, limites, appli
 python tests/stress_test.py      # banc de robustesse, quelques minutes
 ```
 
-Le banc passe **47 tableurs × 48 diagrammes = 2256 exécutions** (en-têtes sales,
+Le banc passe **48 tableurs × 52 diagrammes = 2496 exécutions** (en-têtes sales,
 données trouées, limites de détection, zéros/négatifs, échantillon unique, Excel
 multi-feuilles, préambule, décimale européenne, unités dans les cellules, tableau
 transposé, fichier de 5000 lignes…). Chaque figure est exportée en PDF et en PNG, et

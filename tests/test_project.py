@@ -9,7 +9,7 @@ import pytest
 from matplotlib.text import Text
 
 import geochem
-from stress_test import ALL_DIAGRAMS, gen_datasets
+from stress_test import ALL_DIAGRAMS, _load, gen_datasets
 
 FRENCH = re.compile(r"[éèêàçùôî]|\b(par|fertiles|roches?|matrice|densité|nombre|histogrammes|acp|dendrogramme)\b", re.I)
 
@@ -19,6 +19,8 @@ def test_figures_are_written_in_english(name):
     fn, kw = ALL_DIAGRAMS[name]
     if "zircon" in name:
         df = next(d for n, d, _ in gen_datasets() if n == "45_zircon")
+    elif "apatite" in name:
+        df = _load(next(d for n, d, _ in gen_datasets() if n == "48_apatite"), {"group": "Rock_type"})
     else:
         df = geochem.load("examples/sample_data.csv").canonical_df()
     if name == "pb_pb":               # pas de Pb dans l'exemple

@@ -58,3 +58,15 @@ les auteurs prennent comme pôles, les ions en mg/L et quelques colonnes de cont
 Licence CC0 1.0 (domaine public). Changements : deux feuilles mises bout à bout, un
 échantillon par ligne, standards et facteur d'enrichissement retirés, abréviations des
 lithologies écrites en entier.
+
+## `taurus_apatite.csv` : 429 apatites du porphyre Cu-Mo de Taurus et de ses alentours (Alaska)
+
+> Kelley, K. D., Graham, G. E., Koenig, A. E., Leybourne, M. I., Chang, Z., 2022, Laser ablation
+> inductively coupled plasma mass spectrometry (LA-ICP-MS) geochemical data for apatite grains in
+> rocks and stream sediments from the Taurus porphyry copper deposit area, eastern Tanacross
+> quadrangle, Alaska: U.S. Geological Survey data release, https://doi.org/10.5066/P99KTPHU
+
+Données de l'USGS, domaine public. Grains de forages du gisement, de roches métamorphiques et de
+sédiments de ruisseau. Changements : les valeurs sous la limite de détection, notées `-20`,
+sont écrites `<20` ; en-têtes raccourcis ; `Stream_Sediment` écrit `Sediment`.
+Neuf grains ont Eu = 0 dans la source : les diagrammes qui prennent son logarithme les laissent de côté.

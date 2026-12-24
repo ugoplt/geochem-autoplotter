@@ -14,6 +14,7 @@ from . import (
     nb_y_zr_y, zr_ti, th_yb_nb_yb, la_yb_nb_yb, cr_ni, zr_nb,
     sr_nd, pb_pb, rb_sr_isochron, sm_nd_isochron,
     sr_y, la_yb, fertility_crossplot, zircon_fertility, zircon_redox,
+    apatite_source, apatite_deposit, apatite_porphyry, apatite_halogens,
     boxplot, violin, histogram, correlation_heatmap,
     scatter_matrix, pca_biplot, dendrogram, density_scatter,
     measured_vs_recommended, depth_profile,
@@ -108,6 +109,12 @@ def auto_plot_all(dataset: RecognizedDataset,
     _try("fertility_crossplot",   fertility_crossplot)
     _try("fertility_zircon",      zircon_fertility)
     _try("zircon_redox",          zircon_redox)
+
+    # ── Apatite
+    _try("apatite_source",        apatite_source)
+    _try("apatite_deposit",       apatite_deposit)
+    _try("apatite_porphyry",      apatite_porphyry)
+    _try("apatite_halogens",      apatite_halogens)
 
     # ── Along a core or a section
     _try("depth_profile",         depth_profile, unit=dataset.level_unit)

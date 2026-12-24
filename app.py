@@ -56,6 +56,7 @@ EXAMPLES = {"Roches totales": ("Rock_type", "Majeurs"),
             "Isochrones d'Arizona": ("Sample", "Isotopes"),
             "Carottes de sédiments": ("Site", "Coupes et carottes"),
             "Eaux du Yucatán": ("Zone", "Environnement : eaux"),
+            "Apatites de Taurus (USGS)": ("Description", "Apatites"),
             "Zircons d'Alaska (USGS)": ("Période", "Fertilité")}
 
 # Published tables, credited in examples/published/README.md: (file, credit)
@@ -72,6 +73,8 @@ PUBLISHED = {
                               "[doi:10.5281/zenodo.12759164](https://doi.org/10.5281/zenodo.12759164)"),
     "Eaux du Yucatán": ("yucatan_groundwater.csv", "359 eaux : Narvaez-Montoya et al. (2025), CC BY 4.0, "
                         "[doi:10.5281/zenodo.15604505](https://doi.org/10.5281/zenodo.15604505)"),
+    "Apatites de Taurus (USGS)": ("taurus_apatite.csv", "429 grains d'un porphyre et de ses alentours : Kelley et al. (2022), "
+                                  "[doi:10.5066/P99KTPHU](https://doi.org/10.5066/P99KTPHU)"),
     "Ophiolite d'Oman": ("oman_ophiolite.csv", "66 roches : VanTongeren et al. (2021), CC0, "
                          "[doi:10.5061/dryad.c59zw3r6v](https://doi.org/10.5061/dryad.c59zw3r6v)"),
 }

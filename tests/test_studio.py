@@ -106,7 +106,7 @@ def test_a_sample_without_a_name_does_not_stop_the_page():
     assert "nan" not in {t.get_text() for ax in figure.axes for t in ax.texts}
 
 
-@pytest.mark.parametrize("name", ["grand_canyon", "arizona", "oman", "zircons"])
+@pytest.mark.parametrize("name", ["grand_canyon", "arizona", "oman", "zircons", "taurus"])
 def test_examples_are_strict_json(name):
     json.dumps(Studio.example(name).describe(), allow_nan=False)
 
@@ -175,10 +175,10 @@ def test_every_example_is_credited():
     page = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
     credits = (ROOT / "examples" / "published" / "README.md").read_text(encoding="utf-8")
     dois = re.findall(r"https://doi.org/(10\.\S+)", credits)
-    assert len(dois) == 6 and all(f"https://doi.org/{doi}" in page for doi in dois)
+    assert len(dois) == 7 and all(f"https://doi.org/{doi}" in page for doi in dois)
     assert set(re.findall(r'data-example="(\w+)"', page)) == {
-        "grand_canyon", "arizona", "oman", "arizona_micas", "zircons", "stockholm", "yucatan"}
-    for name in ("grand_canyon", "arizona", "oman", "arizona_micas", "zircons", "stockholm", "yucatan"):
+        "grand_canyon", "arizona", "oman", "arizona_micas", "zircons", "stockholm", "yucatan", "taurus"}
+    for name in ("grand_canyon", "arizona", "oman", "arizona_micas", "zircons", "stockholm", "yucatan", "taurus"):
         assert name in (ROOT / "web" / "site.js").read_text(encoding="utf-8")
 
 
@@ -859,3 +859,54 @@ def test_why_no_drinking_limits(table, expected):
     assert expected in studio.why_not(POTABLE, studio.settings)
     with pytest.raises(ValueError):
         studio.draw(POTABLE, studio.settings)
+
+
+# ── Apatites ──────────────────────────────────────────────────────────────────
+
+TRACES_OF_DP3 = "Mg (ppm),Mn (ppm),Sr (ppm),Y (ppm),Ce (ppm),Eu (ppm),Yb (ppm),Pb (ppm),Th (ppm),U (ppm),Zr (ppm)"
+
+
+def test_the_apatites_open_on_the_type_of_deposit():
+    studio = Studio.example("taurus")
+    about = studio.describe()
+    assert about["first"] == "Apatite : type de gisement" and studio.settings["group"] == "Description"
+    why = {d["name"]: d["why"] for d in about["diagrams"]}
+    assert why["Apatite : roche ou gisement"] is None
+    assert "Mg" in why["Apatite : porphyres et skarns"] and "F, Cl" in why["Apatite : F, Cl, OH"]
+    assert why["Sr/Y vs Y"] is None and "roches totales" in why["Sr/Y vs (La/Yb)N"]
+
+
+def test_rocks_get_no_apatite_diagram(rocks):
+    assert all(rocks.why_not(name, rocks.settings) for name in DIAGRAMS if name.startswith("Apatite"))
+
+
+@pytest.mark.parametrize("name, text", [
+    ("traces", f"Sample,{TRACES_OF_DP3}\na,117,97,515,802,5100,18.6,48,0.7,290,13,0.9\nb,117,97,515,802,5100,18.6,48,,290,13,0.9\n"),
+    ("jamais au complet", f"Sample,{TRACES_OF_DP3}\na,,97,515,802,5100,18.6,48,0.7,290,13,0.9\nb,117,97,515,802,5100,18.6,48,,290,13,0.9\n"),
+    ("roche", f"Sample,{TRACES_OF_DP3}\na,117,97,515,20,51,1.6,2,7,2,1,200\n"),
+    ("oxydes", "Sample,P2O5 (wt%),CaO (wt%),MgO (wt%),MnO (wt%),F (wt%),Cl (wt%)\na,41,54,0.1,0.1,2.1,0.5\nb,41,54,0.1,0.1,3.9,0.5\n"),
+    ("mauvaise unité", "Sample,P2O5 (wt%),CaO (wt%),F (ppm),Cl (ppm)\na,41,54,2.1,0.5\n"),
+    ("F et Cl séparés", "Sample,P2O5 (wt%),CaO (wt%),F (wt%),Cl (wt%)\na,41,54,2.1,\nb,41,54,,0.5\n"),
+])
+def test_the_list_agrees_with_the_figures_for_apatites(name, text):
+    studio = table(text)
+    for diagram in (d for d in DIAGRAMS if d.startswith("Apatite")):
+        why = studio.why_not(diagram, studio.settings)
+        try:
+            studio.draw(diagram, {}, "png", 40)
+        except ValueError:
+            assert why, diagram
+        else:
+            assert why is None, diagram
+
+
+def test_an_apatite_point_gives_its_scores():
+    studio = Studio.example("taurus")
+    _, places = studio.show("Apatite : type de gisement", {}, 60)
+    assert len(places["points"]) > 400
+
+
+def test_apatites_of_the_microprobe_do_not_open_on_the_tas():
+    studio = table("Sample,P2O5 (wt%),CaO (wt%),SiO2 (wt%),Na2O (wt%),K2O (wt%),F (wt%),Cl (wt%)\n"
+                   "a,41,54,0.2,0.1,0.01,2.1,0.5\nb,41,54,0.3,0.1,0.02,2.9,0.5\n")
+    assert studio.describe()["first"] == "Apatite : F, Cl, OH"

@@ -37,6 +37,7 @@ from geochem.diagrams import (
     nb_y_zr_y, zr_ti, th_yb_nb_yb, la_yb_nb_yb, cr_ni, zr_nb, sr_nd, pb_pb,
     rb_sr_isochron, sm_nd_isochron,
     sr_y, la_yb, fertility_crossplot, zircon_fertility, zircon_redox,
+    apatite_source, apatite_deposit, apatite_porphyry, apatite_halogens,
     boxplot, violin, histogram, correlation_heatmap,
     scatter_matrix, pca_biplot, dendrogram, density_scatter,
     measured_vs_recommended, depth_profile,
@@ -59,6 +60,8 @@ ALL_DIAGRAMS = {
     "fert_sr_y": (sr_y, {}), "fert_la_yb": (la_yb, {}),
     "fert_crossplot": (fertility_crossplot, {}), "fert_zircon": (zircon_fertility, {}),
     "redox_zircon": (zircon_redox, {}),
+    "apatite_source": (apatite_source, {}), "apatite_deposit": (apatite_deposit, {}),
+    "apatite_porphyry": (apatite_porphyry, {}), "apatite_halogens": (apatite_halogens, {}),
     "boxplot": (boxplot, {}), "violin": (violin, {}), "histogram": (histogram, {}),
     "correlation": (correlation_heatmap, {}), "scatter_matrix": (scatter_matrix, {}),
     "pca": (pca_biplot, {}), "dendrogram": (dendrogram, {}),
@@ -247,6 +250,18 @@ def gen_datasets():
     df["Dy"] = df["Gd"] * 4
     df["U"], df["Ti"] = 300.0, 8.0
     ds.append(("45_zircon", df, {"group": "Rock_type"}))
+
+    # Apatite: laser traces with gaps, and a microprobe for F, Cl and the oxides
+    spread = np.geomspace(0.5, 2, 24)
+    df = pd.DataFrame({"Grain": [f"ap{i}" for i in range(24)], "Rock_type": ["Porphyry", "Skarn"] * 12,
+                       "P2O5 (wt%)": 41.5, "CaO (wt%)": 54.2, "MgO (wt%)": 0.02 * spread,
+                       "F (wt%)": np.linspace(0, 4, 24), "Cl (wt%)": np.linspace(1.5, 0, 24)})
+    for e, v in {"Mn": 900, "Sr": 500, "Y": 800, "La": 1500, "Ce": 3000, "Nd": 1400, "Sm": 200, "Eu": 20, "Gd": 180,
+                 "Dy": 140, "Yb": 60, "Pb": 5, "Th": 40, "U": 20}.items():
+        df[f"{e} (ppm)"] = v * np.roll(spread, len(e) + v % 7)
+    df["Pb (ppm)"] = df["Pb (ppm)"].astype(object)
+    df.loc[[2, 9], "Pb (ppm)"] = ["<0.5", None]
+    ds.append(("48_apatite", df, {"group": "Rock_type"}))
 
     # Two cores with their depths, some of them missing, and minerals
     df = _base_frame(n=24)
