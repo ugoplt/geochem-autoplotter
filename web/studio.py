@@ -53,7 +53,8 @@ from geochem.reference_materials import MATERIALS, accuracy_table, materials_of
 from geochem.style import palette_colors
 from geochem.units import UNITS
 from geochem.diagrams.environment import BACKGROUNDS, DEEPEST, METALS, REFERENCES, indices, metals_of, references_of
-from geochem.diagrams.water import MAJOR, charge_balance
+from geochem.diagrams.thresholds import GUIDELINES, SEDIMENT, limited_metals, over_limit
+from geochem.diagrams.water import MAJOR, charge_balance, is_water
 
 SHAPES, FILLS = list(SHAPE_LABELS.values()), list(FILL_LABELS.values())
 FONTS = ["sans-serif", "serif", "Carlito"]          # the only ones a browser has for matplotlib
@@ -70,6 +71,8 @@ EXAMPLES = {"grand_canyon": "grand_canyon.csv", "arizona": "arizona_granites.csv
 PROFILE = "Profil en profondeur"
 FIRST = ["TAS", "Zircon : oxydation et température", "Piper", PROFILE]
 INDICES = {"Facteur d'enrichissement": "EF", "Géoaccumulation (Igeo)": "Igeo", "Contamination (CF, PLI)": "CF"}
+SEDIMENTS = "Seuils écologiques (TEC, PEC)"
+DRINKING = "Eau potable (UE, OMS)"
 
 NEEDS = {
     "TAS": ["SiO2", "Na2O", "K2O"],
@@ -144,7 +147,7 @@ def _rules(df) -> dict:
         "density_x": _one_of(None, *numeric), "density_y": _one_of(None, *numeric),
         "look": _one_of("simple", "band"), "band_color": GROUP_RULES["color"],
         "core": _text, "marks": lambda v: _text(v) and len(v) <= 2000, "column_colors": _one_of(*PALETTE_LABELS),
-        "background": _one_of(*BACKGROUNDS, DEEPEST), "reference": _one_of(None, *REFERENCES),
+        "background": _one_of(*BACKGROUNDS, DEEPEST), "reference": _one_of(None, *REFERENCES), "guideline": _one_of(*GUIDELINES),
         "dpi": _within(72, 600),
         "impossible": _flag, "totals": _flag, "total_min": _within(80, 120),
         "total_max": _within(80, 120), "outliers": _one_of(None, "mad", "iqr"),
@@ -166,7 +169,7 @@ def default_settings(df, group=None) -> dict:
         "norm_ree": "PAAS_McLennan1989", "norm_spider": "CI_Palme2014",
         "iso_by_group": False, "iso_x": 1.0, "iso_y": 0.003, "density_x": None, "density_y": None,
         "look": "simple", "band_color": BAND, "columns": [], "core": "", "marks": "", "column_colors": "Log",
-        "background": "UCC_Rudnick2003", "reference": None, "metals": [],
+        "background": "UCC_Rudnick2003", "reference": None, "metals": [], "guideline": "EU_2020",
         "formats": ["pdf", "png"], "dpi": 300,
         "impossible": False, "totals": False, "total_min": 95, "total_max": 105,
         "outliers": None, "threshold": 3.5, "per_group": False, "drop": False, "hide_materials": False,
@@ -345,6 +348,7 @@ class Studio:
             "numeric": _numeric_cols(df),
             "columns_of_profile": profile_columns(df),
             "metals": metals_of(df, settings["background"]), "references": references_of(df),
+            "limited": limited_metals(df),
             "levels": any(c in df.columns and df[c].notna().any() for c in LEVELS),
             "names_cols": name_columns(self.df),
             "samples": [n for n in names.unique() if n],
@@ -508,6 +512,15 @@ class Studio:
             return self._why_no_profile(df, settings)
         if name in INDICES:
             return self._why_no_index(name, df, settings)
+        if name == SEDIMENTS:
+            if is_water(df):
+                return "Réservé aux sols et aux sédiments"
+            return None if set(limited_metals(df)) & set(settings["metals"] or SEDIMENT) else \
+                f"Il faut au moins un de ces métaux : {', '.join(SEDIMENT)}"
+        if name == DRINKING:
+            if not is_water(df):
+                return "Réservé aux analyses d'eau : en mg/L ou µg/L, ou avec HCO3"
+            return "Il faut au moins un paramètre qui a une limite (NO3, F, As, Pb…)" if over_limit(df, settings["guideline"]).columns.empty else None
         family = DIAGRAMS[name][1]
         if name == "Harker (oxydes vs SiO₂)":
             others = any(c in df.columns for c in HARKER_Y_COLS) or total_feo(df) is not None
@@ -577,7 +590,7 @@ class Studio:
     def _why_no_index(self, name, df, s):
         """Why no pollution index."""
         kw = self._arguments(name, s)
-        if "HCO3" in df.columns:
+        if is_water(df):
             return "Réservé aux sols et aux sédiments"
         if kw["background"] == DEEPEST and not any(c in df.columns and df[c].notna().any() for c in LEVELS):
             return "Il manque la profondeur, pour prendre le fond de la carotte comme référence"
@@ -716,6 +729,10 @@ class Studio:
             kw |= {"background": s["background"], "elements": s["metals"]}
             if INDICES[name] == "EF":
                 kw["reference"] = s["reference"]
+        if name == SEDIMENTS:
+            kw["elements"] = s["metals"]
+        if name == DRINKING:
+            kw["guideline"] = s["guideline"]
         if name == COMPARISON:
             kw["names_col"] = self._names_column(s)
         if name == REE_OTHER:
@@ -881,6 +898,7 @@ def _standard_choices(usable) -> list:
 
 OPTIONS = {
     "standards": {"norm_ree": _standard_choices(REE_STANDARDS), "norm_spider": _standard_choices(SPIDER_STANDARDS)},
+    "guidelines": [[key, g.label, g.source] for key, g in GUIDELINES.items()],
     "backgrounds": [[key, b.label, b.source] for key, b in BACKGROUNDS.items()],
     "names": _name_choices(), "units": list(UNITS),
     "palettes": [[label, name, [matplotlib.colors.to_hex(c) for c in palette_colors(name, 6)]]

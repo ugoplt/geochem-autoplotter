@@ -13,4 +13,5 @@ from .stats import (
 from .profile import depth_profile
 from .environment import enrichment_factor, geoaccumulation, contamination
 from .water import piper, schoeller, gibbs, ionic_balance
+from .thresholds import sediment_quality, drinking_water
 from .auto import auto_plot_all

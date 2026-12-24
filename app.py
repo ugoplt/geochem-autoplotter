@@ -25,10 +25,12 @@ from geochem.catalog import (
     OUTLINES, PALETTE_LABELS, SHAPE_LABELS, file_name, group_columns,
 )
 from geochem.diagrams import (
-    boxplot, contamination, density_scatter, depth_profile, enrichment_factor, geoaccumulation, histogram, measured_vs_recommended, pca_biplot, rb_sr_isochron,
+    boxplot, contamination, density_scatter, depth_profile, enrichment_factor, geoaccumulation, histogram, measured_vs_recommended, pca_biplot, rb_sr_isochron, sediment_quality, drinking_water,
     ree_normalized, scatter_matrix, sm_nd_isochron, spider_normalized, sr_nd, violin,
 )
 from geochem.diagrams.environment import BACKGROUNDS, DEEPEST, metals_of, references_of
+from geochem.diagrams.thresholds import GUIDELINES
+from geochem.diagrams.water import is_water
 from geochem.diagrams.profile import BAND, profile_columns
 from geochem.diagrams.standards import REE_STANDARDS, SPIDER_STANDARDS, STANDARDS
 from geochem.customize import customize, PlotConfig
@@ -432,7 +434,7 @@ with st.sidebar:
                                  help="Une profondeur ou un intervalle, puis son nom.")
             options[depth_profile] = {"unit": dataset.level_unit, "only": core, "elements": columns,
                                       "marks": marks, "band": band_color}
-    if metals_of(df) and "HCO3" not in df:
+    if metals_of(df) and not is_water(df):
         with st.expander("Pollution des sols et sédiments"):
             background = st.selectbox(
                 "Fond géochimique", [*BACKGROUNDS, *([DEEPEST] if {"Depth", "Height"} & set(df) else [])], key="background",
@@ -442,7 +444,12 @@ with st.sidebar:
                                      help="Pour le facteur d'enrichissement : corrige de la taille des grains.")
             metals = st.multiselect("Métaux (vide : tous)", metals_of(df, background), key="metals")
             shared = {"background": background, "elements": metals}
-            options |= {enrichment_factor: {**shared, "reference": reference}, geoaccumulation: shared, contamination: shared}
+            options |= {enrichment_factor: {**shared, "reference": reference}, geoaccumulation: shared, contamination: shared,
+                        sediment_quality: {"elements": metals}}
+    if is_water(df):
+        with st.expander("Eau potable"):
+            options |= {drinking_water: {"guideline": st.selectbox("Limites", list(GUIDELINES), key="guideline",
+                                                                  format_func=lambda g: GUIDELINES[g].label)}}
     with st.expander("Légende"):
         legend_loc = kept_choice("Position de la légende", "legend_loc",
                                  ["best", "upper right", "upper left",

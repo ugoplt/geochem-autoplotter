@@ -18,6 +18,7 @@ import pandas as pd
 from ..iron import total_feo
 from ..style import mark_reference
 from .patterns import plot_patterns
+from .water import is_water
 
 # Mass of the element in its oxide
 _AL, _TI, _MN, _FE = 0.52925, 0.59934, 0.77446, 0.77731
@@ -108,7 +109,7 @@ def _bottom(df, values: pd.Series, group_col) -> pd.Series:
 def indices(df: pd.DataFrame, index: str, background: str = "UCC_Rudnick2003", reference: str = "Al",
             group_col: str = None, elements=None) -> pd.DataFrame:
     """"EF", "Igeo" or "CF" (with the PLI) of each sample, one column per metal."""
-    if "HCO3" in df:
+    if is_water(df):
         raise ValueError("Soils or sediments are required, not water")
     metals = [m for m in metals_of(df, background) if not elements or m in elements]
     if index == "EF":
