@@ -332,7 +332,7 @@ def test_all_figures_in_one_zip(rocks):
     data = rocks.archive({**rocks.settings, "formats": ["png"], "dpi": 72}, lambda i, n: seen.append((i, n)))
     names = zipfile.ZipFile(io.BytesIO(data)).namelist()
     assert len(names) == 34 == len(set(names)) and "Majeurs/TAS.png" in names
-    assert all(n.isascii() for n in names) and seen[-1] == (32, 32)
+    assert all(n.isascii() for n in names) and seen[-1] == (34, 34)
 
 
 def test_the_symbols_can_be_seen():
