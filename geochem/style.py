@@ -117,9 +117,12 @@ def shared_legend(fig, **style):
     for ax in fig.axes:
         for handle, label in zip(*ax.get_legend_handles_labels()):
             entries.setdefault(label, handle)
-    if entries:
-        fig.legend(entries.values(), entries.keys(), loc="upper center", bbox_to_anchor=(0.5, 0),
-                   **{"ncols": min(len(entries), 6, max(2, int(fig.get_figwidth() / 2.2))), "frameon": False, **style})
+    for ncols in range(min(len(entries), 6), 0, -1):
+        legend = fig.legend(entries.values(), entries.keys(), loc="upper center", bbox_to_anchor=(0.5, 0),
+                            **{"ncols": ncols, "frameon": False, **style})
+        if "ncols" in style or ncols == 1 or legend.get_window_extent().width <= fig.bbox.width:
+            return
+        legend.remove()
 
 
 def spans_orders(values, factor=100) -> bool:

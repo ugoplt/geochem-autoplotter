@@ -145,4 +145,11 @@ def test_the_legend_fits_under_one_panel(taurus):
     from geochem.customize import customize
     fig = customize(apatite_deposit(taurus, group_col="Description"), legend_fontsize=9)
     fig.canvas.draw()
-    assert fig.legends[0].get_window_extent().width <= fig.bbox.width * 1.05
+    assert len(fig.legends) == 1 and fig.legends[0].get_window_extent().width <= fig.bbox.width
+    assert fig.legends[0]._ncols > 1
+
+
+def test_a_legend_that_fits_stays_on_one_line(sample):
+    from geochem.diagrams import scatter_matrix
+    fig = scatter_matrix(sample, group_col="Rock_type")
+    assert fig.legends[0]._ncols == len(fig.legends[0].get_texts()) > 2
