@@ -211,6 +211,7 @@ function showTool(diagram) {
   future = [];
   picked = [];
   places = null;
+  shown.name = null;                              // whole figure again
   $("#home").hidden = true;
   $("#tool").hidden = false;
   if (location.hash !== "#outil") history.pushState(null, "", "#outil");
@@ -415,7 +416,8 @@ async function refresh() {
         const why = info.diagrams.find(d => d.name === name).why;
         if (why) showMessage(why + ".");
         else {
-          showPicture(await ask("show", { name, settings: sent, dpi: DPI }), name);
+          const dpi = sharpness(name === shown.name ? view.scale : 1);
+          showPicture(await ask("show", { name, settings: sent, dpi }), name, dpi);
           if (picked.length) syncPanel();
         }
       }
@@ -482,7 +484,9 @@ addEventListener("keydown", e => {
   if (e.key === "Escape" && picked.length && !$("#tool").hidden && !$("#info").open) pick([]);
 });
 
-function showPicture({ png, places: found }, name) {
+function showPicture({ png, places: found }, name, dpi) {
+  if (name !== shown.name) lookAt(1);
+  shown = { name, dpi };
   places = found;
   pointed = null;
   $("#tip").hidden = true;
@@ -490,6 +494,7 @@ function showPicture({ png, places: found }, name) {
   $("#picture").src = URL.createObjectURL(new Blob([png], { type: "image/png" }));
   $("#picture").alt = `Diagramme ${name}`;
   $("#picture").hidden = false;
+  $("#zoom").hidden = false;
   $("#message").hidden = true;
   showDownloads(true);
 }
@@ -498,10 +503,104 @@ function showMessage(text) {
   $("#message").textContent = text;
   $("#message").hidden = false;
   $("#picture").hidden = true;
+  $("#zoom").hidden = true;
   places = null;
   leavePoint();
   showDownloads(false);
 }
+
+// ── Zoom ─────────────────────────────────────────────────────────────────────
+// The picture is enlarged at once, then drawn again with more points per inch.
+
+const MOST = 8;
+let view = { scale: 1, x: 0, y: 0 }, shown = { name: null, dpi: DPI }, sharper;
+
+const sharpness = scale => Math.min(DPI * (scale > 2.5 ? 4 : scale > 1.2 ? 2 : 1), Math.max(DPI, 450));
+
+/** scale: 1 for the whole figure. x, y: where the corner of the picture goes, in px. */
+function lookAt(scale, x = 0, y = 0) {
+  const img = $("#picture"), inside = (v, size) => Math.min(0, Math.max(size * (1 - scale), v));
+  view = { scale, x: inside(x, img.offsetWidth), y: inside(y, img.offsetHeight) };
+  img.style.transform = scale > 1 ? `translate(${view.x}px, ${view.y}px) scale(${scale})` : "";
+  img.classList.toggle("zoomed", scale > 1);
+  $("#zoom-all").textContent = `${Math.round(100 * scale)} %`;
+  $("#zoom-out").disabled = $("#zoom-all").disabled = scale === 1;
+  $("#zoom-in").disabled = scale === MOST;
+  leavePoint();
+  clearTimeout(sharper);
+  sharper = setTimeout(sharpen, 300);
+}
+
+/** Zooms around a place of the window, which stays where it is: the middle of the figure by default. */
+function zoom(times, at) {
+  const img = $("#picture"), frame = $("#figure").getBoundingClientRect(), box = img.getBoundingClientRect();
+  const [x, y] = at || [frame.left + frame.width / 2, frame.top + frame.height / 2];
+  const scale = Math.min(MOST, Math.max(1, view.scale * times)), real = scale / view.scale;
+  const [left, top] = [box.left - view.x, box.top - view.y];       // of the picture not zoomed
+  lookAt(scale < 1.02 ? 1 : scale, x - left - (x - box.left) * real, y - top - (y - box.top) * real);
+}
+
+async function sharpen() {
+  const dpi = sharpness(view.scale), name = current, sent = JSON.stringify(settings);
+  if (drawing || !places || name !== shown.name || dpi <= shown.dpi) return;
+  try {
+    const { png, places: found } = await ask("show", { name, settings: sent, dpi });
+    if (drawing || !places || name !== current || sent !== JSON.stringify(settings)) return;
+    shown.dpi = dpi;
+    pointed = found.points[places.points.indexOf(pointed)] || null;
+    places = found;
+    URL.revokeObjectURL($("#picture").src);
+    $("#picture").src = URL.createObjectURL(new Blob([png], { type: "image/png" }));
+  } catch { /* the picture already there stays */ }
+}
+
+$("#zoom-in").onclick = () => zoom(1.5);
+$("#zoom-out").onclick = () => zoom(1 / 1.5);
+$("#zoom-all").onclick = () => lookAt(1);
+
+$("#figure").addEventListener("wheel", e => {
+  // where the page scrolls, the wheel scrolls it; a pinch on a touchpad comes with ctrlKey
+  if ($("#picture").hidden || !e.ctrlKey && !e.metaKey && getComputedStyle($("#tool")).display === "block") return;
+  e.preventDefault();
+  const step = e.deltaY * (e.deltaMode === 1 ? 16 : 1);
+  zoom(Math.exp(-Math.max(-1000, Math.min(1000, step)) * (e.ctrlKey ? 0.01 : 0.0015)), [e.clientX, e.clientY]);
+}, { passive: false });
+
+// One finger, or the mouse, moves an enlarged picture. Two fingers enlarge it.
+let grip = null, moved = false, pinch = null;
+$("#picture").addEventListener("pointerdown", e => {
+  if (!e.isPrimary) { grip = null; return; }
+  moved = false;
+  grip = view.scale > 1 && e.button === 0 ? { x: e.clientX, y: e.clientY, from: view } : null;
+});
+$("#picture").addEventListener("pointermove", e => {
+  if (!grip || pinch || !e.isPrimary) return;
+  const x = e.clientX - grip.x, y = e.clientY - grip.y;
+  if (!moved && Math.hypot(x, y) < 5) return;
+  if (!moved) $("#picture").setPointerCapture(e.pointerId);
+  moved = true;
+  lookAt(view.scale, grip.from.x + x, grip.from.y + y);
+});
+for (const end of ["pointerup", "pointercancel"]) $("#picture").addEventListener(end, () => { grip = null; });
+
+const fingers = ([a, b]) => ({ apart: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY),
+                               x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 });
+$("#figure").addEventListener("touchstart", e => {
+  if (e.touches.length !== 2 || $("#picture").hidden) return;
+  e.preventDefault();
+  grip = null;
+  moved = true;
+  pinch = fingers(e.touches);
+}, { passive: false });
+$("#figure").addEventListener("touchmove", e => {
+  if (!pinch || e.touches.length !== 2) return;
+  e.preventDefault();
+  const now = fingers(e.touches);
+  lookAt(view.scale, view.x + now.x - pinch.x, view.y + now.y - pinch.y);
+  zoom(now.apart / pinch.apart, [now.x, now.y]);
+  pinch = now;
+}, { passive: false });
+for (const end of ["touchend", "touchcancel"]) $("#figure").addEventListener(end, e => { if (e.touches.length < 2) pinch = null; });
 
 // ── Points of the figure ─────────────────────────────────────────────────────
 // A sample is known by its row in the opened table: info.names[row], info.lines[row]…
@@ -606,17 +705,17 @@ function pick(rows) {
 }
 
 const drawn = () => places && !$("#figure").classList.contains("late");
-$("#picture").onpointermove = e => { if (e.pointerType !== "touch" && drawn()) showPoint(nearest(e, 14)); };
+$("#picture").onpointermove = e => { if (e.pointerType !== "touch" && drawn() && !(grip && moved)) showPoint(nearest(e, 14)); };
 $("#picture").onpointerleave = leavePoint;
 $("#picture").onclick = e => {
-  if (!drawn()) return;
+  if (moved || !drawn()) return;                 // the end of a move is not a choice
   const p = nearest(e, e.pointerType === "touch" ? 24 : 14), row = p?.[2];
   if (!p) { if (picked.length && !adding) pick([]); return; }
   if (adding || e.shiftKey || e.ctrlKey || e.metaKey) return pick(toggled(picked, row, !picked.includes(row)));
   pick(picked.length === 1 && picked[0] === row ? [] : [row]);
 };
 $("#picture").onload = markPoints;
-new ResizeObserver(markPoints).observe($("#figure"));
+new ResizeObserver(() => { if (view.scale > 1) lookAt(view.scale, view.x, view.y); else markPoints(); }).observe($("#figure"));
 
 // ── Files ────────────────────────────────────────────────────────────────────
 
