@@ -25,7 +25,8 @@ from geochem.catalog import (
     OUTLINES, PALETTE_LABELS, SHAPE_LABELS, file_name, group_columns,
 )
 from geochem.diagrams import (
-    boxplot, density_scatter, histogram, pca_biplot, scatter_matrix, sr_nd, violin,
+    boxplot, density_scatter, histogram, pca_biplot, rb_sr_isochron, scatter_matrix, sm_nd_isochron,
+    sr_nd, violin,
 )
 from geochem.customize import customize, PlotConfig
 from geochem.diagrams.stats import _chemistry_cols, group_colors
@@ -46,6 +47,7 @@ EXAMPLES = {"Roches totales": ("Rock_type", "Majeurs"),
             "Grand Canyon": ("Group", "Majeurs"),
             "Arizona": ("Rock_type", "Majeurs"),
             "Ophiolite d'Oman": ("Rock_type", "Majeurs"),
+            "Isochrones d'Arizona": ("Sample", "Isotopes"),
             "Zircons d'Alaska (USGS)": ("Période", "Fertilité")}
 
 # Published tables, credited in examples/published/README.md: (file, credit)
@@ -55,6 +57,9 @@ PUBLISHED = {
                      "[doi:10.5281/zenodo.17218697](https://doi.org/10.5281/zenodo.17218697)"),
     "Arizona": ("arizona_granites.csv", "526 roches magmatiques : Lamont (2024), CC BY 4.0, "
                 "[doi:10.5281/zenodo.13763104](https://doi.org/10.5281/zenodo.13763104)"),
+    "Isochrones d'Arizona": ("arizona_micas.csv", "254 analyses Rb-Sr de 5 roches : Lamont (2024), "
+                             "CC BY 4.0, [doi:10.5281/zenodo.13763104]"
+                             "(https://doi.org/10.5281/zenodo.13763104)"),
     "Ophiolite d'Oman": ("oman_ophiolite.csv", "66 roches : VanTongeren et al. (2021), CC0, "
                          "[doi:10.5061/dryad.c59zw3r6v](https://doi.org/10.5061/dryad.c59zw3r6v)"),
 }
@@ -375,6 +380,17 @@ with st.sidebar:
             if age == 0:
                 age = st.number_input("Âge (Ma)", 0.0, float(EARTH_AGE), 0.0, key="age_ma") or None
             options[sr_nd] = {"age": age, "initial": dataset.initial}
+        if {"87Rb/86Sr", "147Sm/144Nd"} & set(df) or {"Rb", "Sr", "87Sr/86Sr"} <= set(df):
+            by_group = bool(group_col) and st.checkbox(
+                "Une isochrone par groupe", example == "Isochrones d'Arizona",
+                key=f"iso_group_{example}",
+                help="Une isochrone n'a de sens que pour des roches ou minéraux formés ensemble.")
+            x_error = st.number_input("Incertitude sur ⁸⁷Rb/⁸⁶Sr et ¹⁴⁷Sm/¹⁴⁴Nd (%, 2σ)", 0.01, 20.0, 1.0,
+                                      key="iso_x", help="Là où le tableau n'en donne pas.")
+            y_error = st.number_input("Incertitude sur ⁸⁷Sr/⁸⁶Sr et ¹⁴³Nd/¹⁴⁴Nd (%, 2σ)", 0.0001, 1.0, 0.003,
+                                      format="%.4f", key="iso_y")
+            options |= {fn: {"by_group": by_group, "x_error": x_error, "y_error": y_error,
+                             "initial": dataset.initial} for fn in (rb_sr_isochron, sm_nd_isochron)}
         if elements:
             options |= {fn: {"elements": elements} for fn in (boxplot, violin, histogram)}
         if len(elements) > 1:
