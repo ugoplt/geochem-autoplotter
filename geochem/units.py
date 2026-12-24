@@ -13,7 +13,7 @@ TO_PPM = {"wt%": 1e4, "ppm": 1.0, "ppb": 1e-3, "ppt": 1e-6}
 
 # Spellings, once lowercased, with spaces and dots removed and "µ" written "u"
 _SPELLINGS = {
-    "wt%": ("wt%", "%wt", "wt", "%", "pct", "wtpct", "weight%", "mass%", "%m/m", "g/100g"),
+    "wt%": ("wt%", "%wt", "wt", "%", "pct", "wtpct", "wt_percent", "wtpercent", "weight%", "mass%", "%m/m", "g/100g"),
     "ppm": ("ppm", "mg/kg", "ug/g", "g/t"),
     "ppb": ("ppb", "ng/g", "ug/kg", "mg/t"),
     "ppt": ("ppt", "pg/g", "ng/kg"),
@@ -21,7 +21,7 @@ _SPELLINGS = {
 _UNIT_OF = {s: unit for unit, spellings in _SPELLINGS.items() for s in spellings}
 
 _BRACKETED = re.compile(r"\s*[(\[]([^()\[\]]*)[)\]]")
-_TOKEN = (r"wt\.?\s*%|%\s*wt|wt|%|pct|ppm|ppb|ppt|"
+_TOKEN = (r"wt[_\s]?percent|wt\.?\s*%|%\s*wt|wt|%|pct|ppm|ppb|ppt|"
           r"g/100\s*g|mg/kg|ug/kg|ng/kg|ug/g|ng/g|pg/g|mg/t|g/t")
 # after a separator ("Sr_ppm", "Mg24_ppm_mean"), or glued for unambiguous ones ("SiO2%")
 _TRAILING = re.compile(rf"(?:[\s_,;-]+({_TOKEN})|(wt\.?\s*%|%|ppm|ppb))(?:_(?:mean|median))?$")
@@ -31,7 +31,8 @@ _LEADING = re.compile(r"^(wt\.?\s*%|%)\s*(?=\S)")
 def clean_text(text) -> str:
     """Lowercase, plain digits for ₂ and ⁸⁷, one single way to write "µ"."""
     s = unicodedata.normalize("NFKC", str(text)).strip().lower()
-    return s.replace("\u03bc", "u").replace("\u00b5", "u")
+    # "µ" and the open "ɛ" of phonetics, typed for the Greek "ε"
+    return s.replace("\u03bc", "u").replace("\u00b5", "u").replace("\u025b", "\u03b5")
 
 
 def parse_unit(text) -> str | None:

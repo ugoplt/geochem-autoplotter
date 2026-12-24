@@ -4,6 +4,8 @@ What both interfaces (app.py and web/) offer: the diagrams, and the French names
 import re
 import unicodedata
 
+import pandas as pd
+
 from .diagrams import (
     harker, tas, afm, k2o_sio2, anorthite_alkali, shand,
     ree_pattern, la_yb_yb, eu_anomaly,
@@ -82,6 +84,23 @@ PALETTE_LABELS = {
 
 # Beyond this many values a column is not offered for grouping (unreadable legend)
 MAX_GROUPS = 30
+
+
+def group_columns(df) -> list:
+    """
+    Columns that can color the points: a few distinct texts, or whole numbers that come
+    back (a year, a unit). Errors and concentrations are not categories.
+    """
+    def is_category(values):
+        values = values.dropna()
+        if not 0 < values.nunique() <= MAX_GROUPS:
+            return False
+        numbers = pd.to_numeric(values.astype(str).str.lstrip("<> "), errors="coerce")
+        if numbers.notna().mean() <= 0.5:
+            return True
+        return bool((numbers.dropna() % 1 == 0).all()) and 2 * values.nunique() <= len(values)
+    return [c for c in df.columns if is_category(df[c])]
+
 
 # Beyond this many points, only chosen samples are named
 MAX_NAMES = 60

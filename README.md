@@ -13,9 +13,13 @@ pèse 24 Mo, soit une dizaine de secondes avec une bonne connexion.
 ## Fonctionnalités
 
 - **Reconnaissance automatique des colonnes** — oxydes, éléments et rapports
-  isotopiques avec leurs variantes (FR/EN, abréviations, unités, fautes de frappe).
-  `Nickel`→Ni, `SiO2 (wt%)`→SiO2, `143Nd/144Nd(i)`→143Nd/144Nd… Correspondance
-  exacte puis approchée.
+  isotopiques avec leurs variantes (FR/EN, abréviations, unités, appels de note).
+  `Nickel`→Ni, `SiO2 (wt%)`→SiO2, `143Nd/144Nd(i)`→143Nd/144Nd… Une formule
+  chimique n'est jamais devinée ; seules les fautes de frappe sur l'échantillon, la
+  lithologie, les coordonnées ou la perte au feu sont corrigées.
+- **Tableaux publiés lus tels quels** — titres, lignes d'unités, notes de bas de page,
+  tableaux couchés, classeurs à plusieurs feuilles (la feuille se choisit). Lecture
+  essayée sur 179 tableaux en libre accès (Zenodo, Dryad).
 - **Unités converties** — oxydes en wt%, éléments en ppm, que le tableur soit en
   ppb, ppt, %, mg/kg, µg/g ou g/t. L'unité est lue dans l'en-tête, sur la ligne
   d'unités ou dans la cellule.
@@ -52,8 +56,9 @@ Upload d'un tableur → reconnaissance des colonnes → aperçu des diagrammes
 disponibles, par catégorie (Majeurs, Terres rares, Multi-éléments, Traces, Isotopes,
 Fertilité, Statistiques). Contrôles de mise en forme dans la barre latérale (titre, police,
 axes, marqueurs, légende) appliqués en temps réel. Boutons de téléchargement
-PDF / PNG / SVG / EPS pour chaque figure, ou toutes les figures dans un ZIP. Deux
-exemples intégrés : roches totales, et zircons d'Alaska publiés par l'USGS.
+PDF / PNG / SVG / EPS pour chaque figure, ou toutes les figures dans un ZIP. Cinq
+exemples sont intégrés, dont quatre jeux de données publiés
+([roches](examples/published/README.md), [zircons](examples/usgs_yukon_tanana/README.md)).
 
 ## Utilisation rapide (ligne de commande)
 
@@ -64,6 +69,9 @@ python main.py mon_tableau.xlsx
 # Avec couleurs par lithologie, sortie PDF + PNG
 # (--group accepte n'importe quelle colonne, sous son nom dans le tableur)
 python main.py data.csv --group Lithologie --out figures/ --fmt pdf png
+
+# Une feuille précise du classeur
+python main.py classeur.xlsx --sheet "Table S2"
 
 # Juste voir la reconnaissance des colonnes
 python main.py data.csv --summary

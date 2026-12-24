@@ -23,8 +23,8 @@ import pandas as pd
 
 import geochem
 from geochem.catalog import (
-    CROWDED, DIAGRAMS, EXPORT_FORMATS, FILL_LABELS, MAX_GROUPS, MAX_NAMES, OUTLINES,
-    PALETTE_LABELS, SHAPE_LABELS, file_name,
+    CROWDED, DIAGRAMS, EXPORT_FORMATS, FILL_LABELS, MAX_NAMES, OUTLINES, PALETTE_LABELS,
+    SHAPE_LABELS, file_name, group_columns,
 )
 from geochem.customize import PlotConfig, customize
 from geochem.diagrams.fertility import _is_zircon
@@ -37,12 +37,17 @@ from geochem.diagrams.stats import (
 )
 from geochem.diagrams.zircon import delta_fmq, ti_in_zircon
 from geochem.markers import symbol_chart
+from geochem.recognizer import TITLES
 from geochem.style import palette_colors
 
 SHAPES, FILLS = list(SHAPE_LABELS.values()), list(FILL_LABELS.values())
 FONTS = ["sans-serif", "serif"]          # the only ones a browser has for matplotlib
 LEGEND_PLACES = ["best", "upper right", "upper left", "lower right", "lower left"]
 COLOR = re.compile("#[0-9a-fA-F]{6}")
+
+# Published tables, credited in examples/published/README.md
+EXAMPLES = {"grand_canyon": "grand_canyon.csv", "arizona": "arizona_granites.csv",
+            "oman": "oman_ophiolite.csv"}
 
 # Opened first when the data allow it
 FIRST = ["TAS", "Zircon : oxydation et température"]
@@ -98,7 +103,7 @@ def _rules(df) -> dict:
     """{setting: test its value has to pass with this table}"""
     numeric = _numeric_cols(df)
     return {
-        "group": _one_of(None, *group_options(df)),
+        "group": _one_of(None, *group_columns(df)),
         "palette": _one_of(*PALETTE_LABELS), "shape": _one_of("varied", *SHAPES),
         "fill": _one_of("varied", *FILLS), "color": GROUP_RULES["color"],
         "size": _within(5, 200), "alpha": _within(0.1, 1),
@@ -151,10 +156,6 @@ def clean_settings(given, defaults: dict, df) -> dict:
     return kept
 
 
-def group_options(df) -> list:
-    return [c for c in df.columns if 0 < df[c].nunique() <= MAX_GROUPS]
-
-
 def name_columns(df) -> list:
     text = [c for c in df.columns if not pd.api.types.is_numeric_dtype(df[c])]
     return sorted(text, key=lambda c: c != "Sample")
@@ -163,9 +164,12 @@ def name_columns(df) -> list:
 # ── One open table ──────────────────────────────────────────────────────────────
 
 class Studio:
-    def __init__(self, dataset, df, group="Rock_type"):
+    def __init__(self, dataset, df, group=None):
         self.dataset, self.df = dataset, df
-        self.settings = default_settings(df, group if group in group_options(df) else None)
+        self.source = None                       # (name, bytes) of a file, to read another sheet
+        found = group_columns(df)
+        self.settings = default_settings(
+            df, next((g for g in (group, "Rock_type", "Group", TITLES) if g in found), None))
         self._cleaned = lru_cache(maxsize=4)(self._clean)
 
     @classmethod
@@ -174,16 +178,16 @@ class Studio:
             from examples import zircon_alaska
             grains = zircon_alaska.load_grains()
             return cls(grains, zircon_alaska.load_zircons(grains), "Période")
-        rocks = geochem.load(ROOT / "examples" / "sample_data.csv")
+        rocks = geochem.load(ROOT / "examples" / "published" / EXAMPLES[name])
         return cls(rocks, rocks.canonical_df(keep=rocks.unknown))
 
     @classmethod
-    def read(cls, name: str, data: bytes):
+    def read(cls, name: str, data: bytes, sheet: str | None = None):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / ("table" + (Path(name).suffix.lower() or ".csv"))
             path.write_bytes(data)
             try:
-                dataset = geochem.load(path)
+                dataset = geochem.load(path, sheet)
             except zipfile.BadZipFile as e:
                 raise ValueError("Impossible de lire ce fichier : ce n'est pas un vrai classeur Excel. "
                                  "Ouvre-le dans ton tableur et enregistre-le en .xlsx ou en .csv.") from e
@@ -192,7 +196,16 @@ class Studio:
         if all(c.group in ("metadata", "unknown") for c in dataset.columns):
             raise ValueError("Aucune colonne reconnue : il faut une ligne d'en-têtes avec le nom "
                              "des oxydes ou des éléments (SiO2, La, Sr…).")
-        return cls(dataset, dataset.canonical_df(keep=dataset.unknown))
+        studio = cls(dataset, dataset.canonical_df(keep=dataset.unknown))
+        studio.source = name, data
+        return studio
+
+    def on_sheet(self, sheet: str):
+        """The same workbook, open on another sheet."""
+        studio = Studio.read(*self.source, sheet)
+        if studio.describe()["first"] is None:
+            raise ValueError(f"Feuille « {sheet} » : aucun diagramme n'est possible")
+        return studio
 
     def describe(self, settings=None) -> dict:
         """What the page shows around the figure, as plain JSON."""
@@ -206,14 +219,16 @@ class Studio:
             "columns": [{"raw": str(c.raw_name), "name": c.canonical, "unit": c.unit or ""}
                         for c in self.dataset.columns],
             "notes": list(self.dataset.notes),
+            "sheet": self.dataset.sheet,
+            "sheets": self.dataset.sheets,
             "diagrams": diagrams,
             "first": next((n for n in [*FIRST, *possible] if n in possible), None),
-            "group_options": [str(c) for c in group_options(self.df)],
+            "group_options": [str(c) for c in group_columns(self.df)],
             "groups": self.groups(settings),
             "elements": [c for c in _chemistry_cols(df) if df[c].notna().any()],
             "numeric": _numeric_cols(df),
             "names_cols": name_columns(self.df),
-            "samples": self._names(self.df, settings).unique().tolist(),
+            "samples": [n for n in self._names(self.df, settings).unique() if n],
             "max_names": MAX_NAMES,
             "cleaning": report,
             "settings": settings,
@@ -339,7 +354,8 @@ class Studio:
 
     def _names(self, df, s):
         column = s["names_col"] or next(iter(name_columns(df)), None)
-        return (df[column] if column else df.index.to_series()).astype(str)
+        names = df[column] if column else df.index.to_series()
+        return names.astype(str).where(names.notna(), "")       # "" for a nameless sample
 
     def _point_names(self, df, s) -> dict:
         if not s["names"] or (not s["named"] and len(df) > MAX_NAMES):
@@ -347,7 +363,7 @@ class Studio:
         names, chosen = self._names(df, s), set(s["named"])
 
         def written(rows):
-            return [n if not chosen or n in chosen else None for n in names[rows]]
+            return [n if n and (not chosen or n in chosen) else None for n in names[rows]]
 
         if not s["group"]:
             return {"": written(df.index)}

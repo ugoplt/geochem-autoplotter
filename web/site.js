@@ -82,7 +82,12 @@ function openError(text) {
   $("#open-error").hidden = !text;
 }
 
-const EXAMPLES = { roches: "Exemple : roches volcaniques", zircons: "Exemple : zircons d’Alaska (USGS)" };
+const EXAMPLES = {
+  grand_canyon: "Roches du Grand Canyon (Cruz, 2025)",
+  arizona: "Arizona, porphyres à cuivre (Lamont, 2024)",
+  oman: "Ophiolite d’Oman (VanTongeren et al., 2021)",
+  zircons: "Zircons d’Alaska (Kreiner & Vazquez, 2022)",
+};
 let opening = false;
 
 async function open(request, label) {
@@ -161,10 +166,32 @@ function showTool() {
   scrollTo(0, 0);
   $("#file-name").textContent = fileName;
   document.title = `${fileName} · Geochem Autoplotter`;
+  showSheets();
   showNotes();
   buildPanel();
   refresh();
 }
+
+// Another sheet of the workbook is another table, with its own diagrams and settings
+function showSheets() {
+  $("#sheet").hidden = info.sheets.length < 2;
+  $("#sheet select").replaceChildren(...info.sheets.map(s => el("option", { value: s }, s)));
+  $("#sheet select").value = info.sheet;
+}
+$("#sheet select").onchange = async e => {
+  const select = e.target;
+  select.disabled = true;
+  try {
+    info = await ask("sheet", { sheet: select.value });
+    settings = info.settings;
+    showTool();
+  } catch (error) {
+    say(error.message);
+    select.value = info.sheet;
+  } finally {
+    select.disabled = false;
+  }
+};
 
 function showNotes() {
   const known = info.columns.filter(c => c.name).length, all = info.columns.length;

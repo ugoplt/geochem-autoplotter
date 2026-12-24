@@ -16,6 +16,8 @@ def main():
     parser.add_argument("file", help="Input CSV or Excel file")
     parser.add_argument("--group", default=None,
                         help="Column to color by, as named in the spreadsheet (e.g. 'Lithologie')")
+    parser.add_argument("--sheet", default=None,
+                        help="Sheet of the workbook to read (default: the richest one)")
     parser.add_argument("--out", default="figures",
                         help="Output directory (default: figures/)")
     parser.add_argument("--fmt", nargs="+", default=["pdf", "png"],
@@ -27,7 +29,7 @@ def main():
     args = parser.parse_args()
 
     try:
-        dataset = geochem.load(args.file)
+        dataset = geochem.load(args.file, args.sheet)
         dataset.resolve_group(args.group)
     except (OSError, ValueError) as e:
         parser.error(str(e))

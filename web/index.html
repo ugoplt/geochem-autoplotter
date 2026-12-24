@@ -40,16 +40,18 @@
       </div>
       <p class="error" id="open-error" role="alert" hidden></p>
       <div class="try">
-        <p>Pas de fichier sous la main ? Essaie avec un exemple :</p>
+        <p>Pas de fichier sous la main ? Essaie avec des données publiées :</p>
         <div>
-          <button class="plain" data-example="roches">Roches volcaniques, 8 analyses</button>
-          <button class="plain" data-example="zircons">Zircons d’Alaska, 852 grains</button>
+          <button class="plain" data-example="grand_canyon">Grand Canyon</button>
+          <button class="plain" data-example="arizona">Arizona</button>
+          <button class="plain" data-example="oman">Oman</button>
+          <button class="plain" data-example="zircons">Zircons d’Alaska</button>
         </div>
       </div>
     </div>
     <figure class="show">
-      <img src="apercu.svg" width="640" height="500" alt="Diagramme TAS : huit roches volcaniques, du basalte à la rhyolite">
-      <figcaption>Exemple de figure : diagramme TAS</figcaption>
+      <img src="apercu.svg" width="640" height="500" alt="Diagramme TAS : roches du Grand Canyon, du basalte à la rhyolite">
+      <figcaption>Exemple de figure : roches du Grand Canyon (Cruz, 2025)</figcaption>
     </figure>
   </main>
   <footer>
@@ -64,6 +66,7 @@
   <header>
     <button class="plain" id="back">Changer de fichier</button>
     <div class="file"><b id="file-name"></b><button class="link" id="file-summary"></button></div>
+    <label id="sheet" hidden>Feuille <select></select></label>
     <button class="main" id="all"></button>
   </header>
   <nav id="list" aria-label="Diagrammes"></nav>
@@ -94,7 +97,14 @@
     <li><b>Fertilité</b> : Richards &amp; Kerrich (2007), Lu et al. (2016)</li>
     <li><b>Oxydation du zircon</b> : Loucks et al. (2020), Ferry &amp; Watson (2007)</li>
     <li><b>Normalisations</b> : McDonough &amp; Sun (1995), Boynton (1984), Sun &amp; McDonough (1989)</li>
-    <li><b>Zircons d’Alaska</b> : Kreiner &amp; Vazquez (2022), <a href="https://doi.org/10.5066/P9Q6GYMH">10.5066/P9Q6GYMH</a></li>
+  </ul>
+  <h2>Données des exemples</h2>
+  <ul>
+    <li><b>Roches du Grand Canyon</b> : Cruz (2025), <a href="https://doi.org/10.5281/zenodo.16754507">10.5281/zenodo.16754507</a> et
+      <a href="https://doi.org/10.5281/zenodo.17218697">10.5281/zenodo.17218697</a>, CC BY 4.0, deux tableaux réunis</li>
+    <li><b>Arizona, province à porphyres cuprifères</b> : Lamont (2024), <a href="https://doi.org/10.5281/zenodo.13763104">10.5281/zenodo.13763104</a>, CC BY 4.0, rapports calculés retirés</li>
+    <li><b>Ophiolite d’Oman</b> : VanTongeren et al. (2021), <a href="https://doi.org/10.5061/dryad.c59zw3r6v">10.5061/dryad.c59zw3r6v</a>, CC0</li>
+    <li><b>Zircons d’Alaska</b> : Kreiner &amp; Vazquez (2022), <a href="https://doi.org/10.5066/P9Q6GYMH">10.5066/P9Q6GYMH</a>, CC0</li>
   </ul>
 </template>
 <template id="cite">

@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import matplotlib.pyplot as plt
+import pandas as pd
 import pytest
 
 import geochem
@@ -24,7 +25,8 @@ ROOT = Path(__file__).resolve().parent.parent
 
 @pytest.fixture
 def rocks():
-    return Studio.example("roches")
+    data = geochem.load(ROOT / "examples" / "sample_data.csv")
+    return Studio(data, data.canonical_df(keep=data.unknown))
 
 
 @pytest.fixture(scope="module")
@@ -71,6 +73,83 @@ def test_the_reading_is_reported():
 def test_an_unreadable_file_is_explained(name, text):
     with pytest.raises(ValueError, match="^(Aucune colonne|Impossible)"):
         table(text, name)
+
+
+@pytest.mark.parametrize("name, rows, group, families", [
+    ("grand_canyon", 31, "Group", {"Majeurs", "Terres rares", "Multi-éléments", "Traces", "Isotopes"}),
+    ("arizona", 526, "Rock_type", {"Majeurs", "Traces"}),
+    ("oman", 66, "Rock_type", {"Majeurs", "Terres rares", "Traces"}),
+])
+def test_published_examples(name, rows, group, families):
+    studio = Studio.example(name)
+    d = studio.describe()
+    assert d["rows"] == rows and d["settings"]["group"] == group and d["first"] == "TAS"
+    assert families <= {x["family"] for x in d["diagrams"] if not x["why"]}
+    assert all(x["why"] is None for x in d["diagrams"] if x["family"] in families)
+    assert studio.why_not("Sr/Y vs (La/Yb)N", studio.settings) is None
+    assert studio.draw("TAS", {}, "png", 50).startswith(b"\x89PNG")
+
+
+def test_a_sample_without_a_name_does_not_stop_the_page():
+    """The page reads strict JSON: a single NaN and the table never opened."""
+    studio = table("Sample,Pluton,SiO2,Na2O,K2O\nA,X,50,2,1\n,X,55,3,1\nC,,60,3,-2\n")
+    d = studio.describe({"impossible": True})
+    json.dumps(d, allow_nan=False)
+    assert d["samples"] == ["A", "C"] and d["cleaning"]["cells"] == 1
+    figure = drawn(studio, "TAS", names=True)
+    assert "nan" not in {t.get_text() for ax in figure.axes for t in ax.texts}
+
+
+@pytest.mark.parametrize("name", ["grand_canyon", "arizona", "oman", "zircons"])
+def test_examples_are_strict_json(name):
+    json.dumps(Studio.example(name).describe(), allow_nan=False)
+
+
+def test_a_group_column_colors_the_points_at_once():
+    assert table("Sample,Group,SiO2,MgO\nA,X,50,5\nB,Y,60,3\n").settings["group"] == "Group"
+    assert table("Sample,Année,SiO2,MgO\nA,X,50,5\nB,Y,60,3\n").settings["group"] is None
+
+
+def test_every_example_is_credited():
+    page = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+    credits = (ROOT / "examples" / "published" / "README.md").read_text(encoding="utf-8")
+    dois = re.findall(r"https://doi.org/(10\.\S+)", credits)
+    assert len(dois) == 4 and all(f"https://doi.org/{doi}" in page for doi in dois)
+    assert set(re.findall(r'data-example="(\w+)"', page)) == {"grand_canyon", "arizona", "oman", "zircons"}
+    for name in ("grand_canyon", "arizona", "oman", "zircons"):
+        assert name in (ROOT / "web" / "site.js").read_text(encoding="utf-8")
+
+
+# ── Feuilles d'un classeur ────────────────────────────────────────────────────
+
+@pytest.fixture
+def workbook():
+    out = io.BytesIO()
+    with pd.ExcelWriter(out) as writer:
+        for name, rows in {
+            "Roches": {"Sample": ["A1", "A2"], "SiO2": [55.1, 61.3], "Na2O": [3.2, 3.5], "K2O": [1.1, 2.1]},
+            "Olivine": {"Sample": ["o1", "o2", "o3"], "SiO2": [40.1, 40.3, 40.2], "MgO": [48, 47, 46]},
+            "Plomb": {"Sample": ["z1"], "Pb": ["n.d."]},
+        }.items():
+            pd.DataFrame(rows).to_excel(writer, sheet_name=name, index=False)
+    return Studio.read("t.xlsx", out.getvalue())
+
+
+def test_the_sheet_can_be_changed(workbook):
+    d = workbook.describe()
+    assert d["sheet"] == "Roches" and d["sheets"] == ["Roches", "Olivine", "Plomb"] and d["first"] == "TAS"
+    olivine = workbook.on_sheet("Olivine")
+    assert olivine.describe()["rows"] == 3 and olivine.describe()["sheet"] == "Olivine"
+    assert olivine.on_sheet("Roches").describe()["rows"] == 2
+
+
+def test_a_sheet_without_any_diagram_is_refused(workbook):
+    with pytest.raises(ValueError, match="Plomb.*aucun diagramme"):
+        workbook.on_sheet("Plomb")
+
+
+def test_a_csv_has_no_sheet_to_choose(rocks):
+    assert rocks.describe()["sheets"] == []
 
 
 # ── Liste des diagrammes ──────────────────────────────────────────────────────
@@ -226,7 +305,7 @@ def test_the_published_python_runs_on_its_own(tmp_path):
     subprocess.run(["sh", "web/build.sh", str(tmp_path)], cwd=ROOT, check=True)
     subprocess.run(["tar", "xzf", "app.tar.gz"], cwd=tmp_path, check=True)
     code = ("import sys; sys.path.insert(0, 'web'); import studio;"
-            "print([studio.Studio.example(e).describe()['first'] for e in ('roches', 'zircons')], studio.ROOT)")
+            "print([studio.Studio.example(e).describe()['first'] for e in ('grand_canyon', 'arizona', 'oman', 'zircons')], studio.ROOT)")
     run = subprocess.run([sys.executable, "-I", "-X", "utf8", "-c", code], cwd=tmp_path, capture_output=True,
                          text=True, encoding="utf-8")
-    assert "TAS" in run.stdout and str(tmp_path) in run.stdout, run.stderr
+    assert run.stdout.count("TAS") == 3 and str(tmp_path) in run.stdout, run.stderr
