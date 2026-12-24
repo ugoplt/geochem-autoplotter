@@ -33,6 +33,8 @@ progress { width: min(320px, 100%); height: 10px; accent-color: #000 }
 .try p { font-weight: 600; margin-bottom: .55rem }
 .try div { display: flex; gap: 8px; flex-wrap: wrap }
 .try button { padding-inline: .8em }
+.try .link { padding: 0 .3em }
+.try small { display: block; margin-top: .45rem; color: var(--quiet) }
 @media (min-width: 961px) and (max-width: 1200px) { .try div { gap: 6px } .try button { padding-inline: .5em; font-size: .92rem } }
 .show { margin: 0 }
 .show img { width: 100%; height: auto; max-height: 68vh; object-fit: contain; display: block }
