@@ -119,6 +119,10 @@ class RecognizedDataset:
                      for r in raws}
             data[canon] = found[_best_column(found)].reset_index(drop=True)
 
+        for ratio in ISOCHRON_RATIOS:
+            if ratio in data:
+                data |= self._companions(ratio, canon_to_raws[ratio], data[ratio], file_comma)
+
         # an unused "Ba" in % must not take the place of the Ba in ppm
         labels = [c for c in keep if c in self.unknown and c not in data]
         for c in labels:
@@ -131,6 +135,38 @@ class RecognizedDataset:
         numeric_cols = [c for c in out.columns if c not in text_meta and c not in labels]
         if numeric_cols:
             out = out.dropna(axis=0, how="all", subset=numeric_cols).reset_index(drop=True)
+        return out
+
+    def _companions(self, ratio, raws, used, file_comma) -> dict[str, pd.Series]:
+        """The measured ratio when `used` is the initial one, its error at 2σ and its correlation."""
+        measured = {r: self._numbers(r, file_comma) for r in raws if not _INITIAL_RE.search(clean_text(r))}
+        if not measured:
+            return {}
+        raw = _best_column(measured)
+        values, out = measured[raw].reset_index(drop=True), {}
+        if not values.equals(used):
+            out[ratio + MEASURED] = values
+
+        def beside(name, pattern):
+            """The next column, when its header fits."""
+            position = self.df.columns.get_loc(name) + 1
+            if position >= len(self.df.columns):
+                return None, None
+            header = self.df.columns[position]
+            return header, pattern.search(re.sub(r"\.\d+$", "", clean_text(header)))
+
+        header, found = beside(raw, _ERROR_RE)
+        if not found:
+            return out
+        error = self._numbers(header, file_comma).reset_index(drop=True) * 2 / int(found[1])
+        if "%" in header:
+            error *= values.abs() / 100
+        # "7" for 0.000007: the header does not always say it
+        if (error / values).abs().median() < (1 if ratio in ("87Rb/86Sr", "147Sm/144Nd") else 0.05):
+            out[ratio + ERROR] = error
+            header, found = beside(header, _CORRELATION_RE)
+            if found:
+                out[ratio + CORRELATION] = self._numbers(header, file_comma).reset_index(drop=True)
         return out
 
     def _numbers(self, raw_name: str, file_comma: str = "thousands") -> pd.Series:
@@ -168,6 +204,16 @@ def _best_column(found: dict[str, pd.Series]) -> str:
     initial = [raw for raw in counts if _INITIAL_RE.search(clean_text(raw))
                and 2 * counts[raw] >= max(counts.values())]
     return max(initial or counts, key=counts.get)
+
+
+# Ratios that make isochrons. canonical_df() adds what goes with them, under these names
+ISOCHRON_RATIOS = ("87Rb/86Sr", "87Sr/86Sr", "147Sm/144Nd", "143Nd/144Nd")
+MEASURED, ERROR, CORRELATION = " measured", " 2σ", " ρ"
+COMPANIONS = {ratio + suffix for ratio in ISOCHRON_RATIOS for suffix in (MEASURED, ERROR, CORRELATION)}
+
+# "2SE", "±2σ", "87Sr/86Sr 1s". Without 1 or 2, "error" does not say what it is worth
+_ERROR_RE = re.compile(r"(?:^|[\s_(±-])([12])\s?(?:σ|sigma|se|sem|sd|s)(?![a-z])")
+_CORRELATION_RE = re.compile(r"[\s(]*(?:ρ|⍴|rho)\b")
 
 
 # Tokens meaning "no value" → NaN

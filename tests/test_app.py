@@ -7,7 +7,7 @@ pytest.importorskip("streamlit")
 from streamlit.testing.v1 import AppTest
 
 # figures que permet examples/sample_data.csv (pas de rapports Pb-Pb)
-FIGURES = {"Majeurs": 6, "Terres rares": 4, "Multi-éléments": 2, "Traces": 6, "Isotopes": 1,
+FIGURES = {"Majeurs": 6, "Terres rares": 4, "Multi-éléments": 2, "Traces": 6, "Isotopes": 3,
            "Fertilité": 3, "Statistiques": 8}
 
 
@@ -81,8 +81,8 @@ def test_all_figures_in_one_zip():
     assert not app.exception
     [z] = [b for b in app.get("download_button") if "ZIP" in b.proto.label]
     assert z.proto.url and not z.proto.deferred_file_id
-    # 30 figures possibles avec l'exemple de roches totales, moins les 2 du zircon
-    assert any("30 figures" in s.value for s in app.success)
+    # les roches totales donnent tout sauf les figures du zircon
+    assert any("32 figures" in s.value for s in app.success)
 
 
 def widget(app, kind, label):
@@ -189,3 +189,13 @@ def test_initial_ratios_in_the_app():
     app.number_input(key="age_ma").set_value(1750.0).run()
     app.radio[0].set_value("Isotopes").run()
     assert not app.exception and "Sr-Nd" in [h.value for h in app.subheader]
+
+
+def test_isochrons_in_the_app():
+    app = AppTest.from_file("../app.py", default_timeout=120).run()
+    app.selectbox(key="example").set_value("Isochrones d'Arizona").run()
+    assert not app.exception and "Isochrone Rb-Sr" in [h.value for h in app.subheader]
+    box = next(b for b in app.checkbox if b.label == "Une isochrone par groupe")
+    assert box.value is True
+    box.uncheck().run()
+    assert not app.exception and "Isochrone Rb-Sr" in [h.value for h in app.subheader]

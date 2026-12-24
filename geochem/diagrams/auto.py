@@ -12,7 +12,7 @@ from . import (
     ree_pattern, la_yb_yb, eu_anomaly,
     spider_pm, spider_morb,
     nb_y_zr_y, zr_ti, th_yb_nb_yb, la_yb_nb_yb, cr_ni, zr_nb,
-    sr_nd, pb_pb,
+    sr_nd, pb_pb, rb_sr_isochron, sm_nd_isochron,
     sr_y, la_yb, fertility_crossplot, zircon_fertility, zircon_redox,
     boxplot, violin, histogram, correlation_heatmap,
     scatter_matrix, pca_biplot, dendrogram, density_scatter,
@@ -97,6 +97,8 @@ def auto_plot_all(dataset: RecognizedDataset,
     # ── Isotopes
     _try("sr_nd_isotopes",  sr_nd, age=age, initial=dataset.initial)
     _try("pb_pb_isotopes",  pb_pb)
+    _try("rb_sr_isochron",  rb_sr_isochron, initial=dataset.initial)
+    _try("sm_nd_isochron",  sm_nd_isochron, initial=dataset.initial)
 
     # ── Fertility
     _try("fertility_sr_y",        sr_y)

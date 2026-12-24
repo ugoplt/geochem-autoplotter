@@ -23,6 +23,12 @@ Licence CC BY 4.0. Compilation : la source de chaque analyse est dans la colonne
 `Description and source`. Changements : rapports et indices recalculés par l'auteur retirés,
 colonne `Sample/Descrip/Ref` coupée en deux, deux lignes sans analyse retirées.
 
+## `arizona_micas.csv` : 254 analyses Rb-Sr in situ, cinq roches d'Arizona
+
+Même dépôt que `arizona_granites.csv`, Table S6. Licence CC BY 4.0. Changements :
+standards, âges calculés et colonne du facteur de correction retirés (les âges publiés se retrouvent
+sans l'appliquer aux rapports), rapports arrondis à 7 chiffres, erreurs à 4 et corrélations à 3.
+
 ## `oman_ophiolite.csv` : 33 gabbros et 33 filons de l'ophiolite de Samail
 
 > VanTongeren, J., Kelemen, P., Garrido, C., Godard, M., Hanghoj, K., Braun, M., Pearce, J.,

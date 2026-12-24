@@ -72,7 +72,7 @@ const actions = {
   sheet: ({ sheet }) => JSON.parse(call("change_sheet")(sheet)),
   update: ({ settings }) => JSON.parse(call("update")(settings)),
   async draw({ name, settings, fmt, dpi }) {
-    if (name === "Dendrogramme") await scipy();
+    if (name === "Dendrogramme" || name.startsWith("Isochrone")) await scipy();
     return bytes(call("draw")(name, settings, fmt, dpi));
   },
   async archive({ settings }) {

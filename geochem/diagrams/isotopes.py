@@ -7,6 +7,7 @@ import matplotlib.pyplot as plt
 import pandas as pd
 
 from ..initial import CHUR_143ND_144ND, initial_ratios
+from ..isochron import SYSTEMS, fit_isochron, isochron_data
 from ..style import mark_reference
 
 
@@ -116,6 +117,102 @@ def pb_pb(df: pd.DataFrame, group_col: str = None,
     fig.suptitle("Pb–Pb Isotopic Diagrams")
     fig.tight_layout()
     return fig
+
+
+_MAX_RESULTS = 10     # isochrons written on a figure
+
+
+def _with_error(value, error) -> str:
+    """'45.3 ± 3.5': the error with two digits, the value as precise."""
+    digits = max(1 - int(np.floor(np.log10(error))), 0) if error > 0 else 5
+    return f"{value:.{digits}f} ± {error:.{digits}f}"
+
+
+def _describe(found, daughter, name=None) -> str:
+    age = "no age, negative slope" if np.isnan(found.age) else _with_error(found.age, found.age_error) + " Ma"
+    if found.age > 4567:
+        age += ", older than the Earth"
+    scatter = ("MSWD < 0.01" if found.mswd < 0.01 else
+               f"MSWD = {found.mswd:.2g}" if found.mswd < 100 else f"MSWD = {found.mswd:.0f}")
+    scatter += " (excess scatter)" if found.scattered else ""
+    if name is not None:
+        return f"{name}: {age}, {scatter}, n = {found.n}"
+    lines = [f"Age = {age}" if not np.isnan(found.age) else age.capitalize(),
+             f"({daughter})$_i$ = {_with_error(found.initial, found.initial_error)}"]
+    if found.epsilon is not None:
+        lines.append(f"εNd(t) = {found.epsilon:.1f}")
+    return "\n".join([*lines, f"{scatter}, n = {found.n}"])
+
+
+def _isochron(df, system, group_col, by_group, x_error, y_error, initial, figsize):
+    parent, daughter = ("$^{87}$Rb/$^{86}$Sr", "$^{87}$Sr/$^{86}$Sr") if system == "Rb-Sr" else \
+                       ("$^{147}$Sm/$^{144}$Nd", "$^{143}$Nd/$^{144}$Nd")
+    data = isochron_data(df, system, initial, x_error, y_error)
+    data.loc[data[["x", "y"]].isna().any(axis=1), ["x", "y"]] = np.nan
+    grouped = bool(group_col) and group_col in df.columns
+    if grouped:                      # a sample without a group is not drawn: it must not count either
+        data = data[df[group_col].notna()]
+    groups = list(data.groupby(df[group_col])) if grouped else [(None, data)]
+    fits = [(name, fit_isochron(points, system)) for name, points in (groups if by_group else [(None, data)])]
+    fits = [(name, found) for name, found in fits if found]
+    if not fits:
+        raise ValueError("Need at least 3 samples for an isochron, with different "
+                         + SYSTEMS[system][0] + (" in a group" if by_group and grouped else ""))
+
+    fig, ax = plt.subplots(figsize=figsize)
+    ax.errorbar(data["x"], data["y"], xerr=2 * data["sx"], yerr=2 * data["sy"],
+                fmt="none", ecolor="0.65", elinewidth=0.8, zorder=2)
+    mark_reference(ax)
+    colors = {}
+    for name, points in groups:
+        style = {"label": name} if grouped else {"color": "#0072B2"}
+        dots = ax.scatter(points["x"], points["y"], s=40, zorder=5, **style)
+        colors[name] = dots.get_facecolor()[0]
+    for name, found in fits:
+        x = np.array([0, data["x"].max() if name is None else dict(groups)[name]["x"].max()])
+        line, = ax.plot(x, found.line.intercept + found.line.slope * x, lw=1.2, zorder=3,
+                        color="black" if name is None else colors[name])
+        line.set_gid("reference" if name is None else f"group:{name}")
+    results = [_describe(found, daughter, name) for name, found in fits[:_MAX_RESULTS]]
+    if len(fits) > _MAX_RESULTS:
+        results.append(f"and {len(fits) - _MAX_RESULTS} more")
+    text = "\n".join(results)
+    ax.text(0.02, 0.98, text, transform=ax.transAxes, va="top", fontsize=9, zorder=6,
+            bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.8, "pad": 1.5})
+    # around the points, not their error bars, with room for the text above
+    starts = [found.line.intercept for _, found in fits]
+    low, high = min(data["y"].min(), *starts), max(data["y"].max(), *starts)
+    high = max(high, low + 1e-4)
+    share = 0.06 + 0.032 * (text.count("\n") + 1)
+    ax.set(xlim=(0, 1.06 * data["x"].max()),
+           ylim=(low - 0.05 * (high - low), low + (high - low) / (1 - share)))
+    if grouped:
+        ax.legend(frameon=False)
+    ax.set_xlabel(parent)
+    ax.set_ylabel(daughter)
+    ax.set_title(f"{system.replace('-', '–')} Isochron" + ("s" if len(fits) > 1 else ""))
+    fig.tight_layout()
+    return fig
+
+
+def rb_sr_isochron(df: pd.DataFrame, group_col: str = None, by_group: bool = False,
+                   x_error: float = 1.0, y_error: float = 0.003, initial=(),
+                   figsize=(8, 6)) -> plt.Figure:
+    """
+    Rb-Sr isochron: age, initial ⁸⁷Sr/⁸⁶Sr and MSWD, with 95 % intervals.
+
+    by_group : one line per group of group_col, instead of one for all the samples
+    x_error, y_error : errors in % at 2σ, for the samples whose table gives none
+    initial  : columns that already are initial (RecognizedDataset.initial)
+    """
+    return _isochron(df, "Rb-Sr", group_col, by_group, x_error, y_error, initial, figsize)
+
+
+def sm_nd_isochron(df: pd.DataFrame, group_col: str = None, by_group: bool = False,
+                   x_error: float = 1.0, y_error: float = 0.003, initial=(),
+                   figsize=(8, 6)) -> plt.Figure:
+    """Sm-Nd isochron, with εNd(t). Same arguments as rb_sr_isochron()."""
+    return _isochron(df, "Sm-Nd", group_col, by_group, x_error, y_error, initial, figsize)
 
 
 def sr_nd_mantle_array(df: pd.DataFrame, group_col: str = None,

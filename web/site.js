@@ -86,6 +86,7 @@ const EXAMPLES = {
   grand_canyon: "Roches du Grand Canyon (Cruz, 2025)",
   arizona: "Arizona, porphyres à cuivre (Lamont, 2024)",
   oman: "Ophiolite d’Oman (VanTongeren et al., 2021)",
+  arizona_micas: "Isochrones Rb-Sr d’Arizona (Lamont, 2024)",
   zircons: "Zircons d’Alaska (Kreiner & Vazquez, 2022)",
 };
 let opening = false;
@@ -521,11 +522,33 @@ function ownField() {
   if (current === "ACP (biplot)") return check("Log-ratios centrés (clr)", "clr", undefined,
     "Des concentrations somment à 100 % : quand l’une monte, les autres baissent. Les log-ratios évitent ces fausses corrélations.");
   if (current === "Sr-Nd") return ageField();
+  if (current.startsWith("Isochrone")) return isochronField();
   if (current === "Densité de points (2D)") {
     const axis = [["Automatique", null], ...info.numeric.map(c => [c, c])];
     return el("div", {}, selectField("Axe X", "density_x", axis), selectField("Axe Y", "density_y", axis));
   }
   return null;
+}
+
+/** One line or several, and the errors the table does not give. */
+function isochronField() {
+  const [x, y] = current.endsWith("Rb-Sr") ? ["⁸⁷Rb/⁸⁶Sr", "⁸⁷Sr/⁸⁶Sr"] : ["¹⁴⁷Sm/¹⁴⁴Nd", "¹⁴³Nd/¹⁴⁴Nd"];
+  const percent = (ratio, key, min, max) => {
+    const input = el("input", { type: "number", min, max, step: "any", value: settings[key], oninput: () =>
+      input.value !== "" && input.validity.valid && change({ [key]: +input.value }, 400) });
+    return field(`Incertitude sur ${ratio} (%, 2σ)`, input);
+  };
+  const given = el("p", { className: "note" }, "Incertitudes lues dans ton tableau.");
+  const assumed = el("div", {}, percent(x, "iso_x", 0.01, 20), percent(y, "iso_y", 0.0001, 1),
+    el("p", { className: "note" }, "Supposées là où ton tableau n’en donne pas (colonne 2σ ou 2SE à droite du rapport). L’âge et le MSWD en dépendent."));
+  sync.push(() => {
+    given.hidden = !info.errors_given[current];
+    assumed.hidden = !given.hidden;
+  });
+  return el("div", {},
+    settings.group ? check("Une isochrone par groupe", "iso_by_group", undefined,
+      "Une isochrone n’a de sens que pour des roches ou minéraux formés ensemble.") : null,
+    given, assumed);
 }
 
 /** Ratios brought back to the age of the rocks. */
@@ -598,7 +621,8 @@ function titleField() {
 
 // Kept out of the settings file: they belong to one table, not to a style
 const TABLE_ONLY = ["impossible", "totals", "total_min", "total_max", "outliers", "threshold", "per_group", "drop",
-                    "named", "names_col", "density_x", "density_y", "age", "age_column"];
+                    "named", "names_col", "density_x", "density_y", "age", "age_column",
+                    "iso_by_group", "iso_x", "iso_y"];
 
 function keepField() {
   const file = el("input", { type: "file", accept: ".json", hidden: true, onchange: async () => {
