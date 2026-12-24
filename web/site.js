@@ -161,6 +161,10 @@ if (location.hash) history.replaceState(null, "", location.pathname);
 
 function showTool() {
   current = info.first;
+  past = [];
+  future = [];
+  picked = [];
+  places = null;
   $("#home").hidden = true;
   $("#tool").hidden = false;
   if (location.hash !== "#outil") history.pushState(null, "", "#outil");
@@ -295,7 +299,10 @@ async function refresh() {
         syncPanel();
         const why = info.diagrams.find(d => d.name === name).why;
         if (why) showMessage(why + ".");
-        else showPicture(await ask("draw", { name, settings: sent, fmt: "png", dpi: DPI }), name);
+        else {
+          showPicture(await ask("show", { name, settings: sent, dpi: DPI }), name);
+          if (picked.length) syncPanel();
+        }
       }
     } catch (e) {
       showMessage(`Cette figure n’a pas pu être tracée : ${e.message}`);
@@ -307,13 +314,62 @@ async function refresh() {
 }
 
 let pause;
-function change(patch, wait = 0) {
+function change(patch, wait = 0, what = Object.keys(patch).join()) {
+  remember(what);
   Object.assign(settings, patch);
   clearTimeout(pause);
   pause = setTimeout(refresh, wait);
 }
 
-function showPicture(png, name) {
+// Undo and redo. A slider being moved is one step.
+let past = [], future = [], lastStep = { what: null, at: 0 };
+
+function remember(what) {
+  if (what === null || what !== lastStep.what || Date.now() - lastStep.at > 1000) past.push(JSON.stringify(settings));
+  lastStep = { what, at: Date.now() };
+  future = [];
+  showHistory();
+}
+
+function travel(from, to) {
+  if (!from.length) return;
+  to.push(JSON.stringify(settings));
+  lastStep = { what: null, at: 0 };
+  replaceSettings(JSON.parse(from.pop()));
+}
+const undo = () => travel(past, future), redo = () => travel(future, past);
+
+function replaceSettings(next) {
+  const focused = document.activeElement?.id;
+  clearTimeout(pause);
+  settings = next;
+  picked = picked.filter(row => !settings.points[row]?.removed);
+  buildPanel();
+  refresh();
+  if (["undo", "redo"].includes(focused)) ($(`#${focused}:enabled`) || $("#undo:enabled, #redo:enabled"))?.focus();
+}
+
+function showHistory() {
+  $("#undo").disabled = !past.length;
+  $("#redo").disabled = !future.length;
+}
+
+addEventListener("keydown", e => {
+  const key = e.key.toLowerCase();
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || !["z", "y"].includes(key)) return;
+  // a text field has its own undo
+  if ($("#tool").hidden || $("#info").open || e.target.matches("input:not([type=range], [type=checkbox], [type=color])")) return;
+  e.preventDefault();
+  if (key === "y" || e.shiftKey) redo(); else undo();
+});
+addEventListener("keydown", e => {
+  if (e.key === "Escape" && picked.length && !$("#tool").hidden && !$("#info").open) pick([]);
+});
+
+function showPicture({ png, places: found }, name) {
+  places = found;
+  pointed = null;
+  $("#tip").hidden = true;
   URL.revokeObjectURL($("#picture").src);
   $("#picture").src = URL.createObjectURL(new Blob([png], { type: "image/png" }));
   $("#picture").alt = `Diagramme ${name}`;
@@ -326,8 +382,125 @@ function showMessage(text) {
   $("#message").textContent = text;
   $("#message").hidden = false;
   $("#picture").hidden = true;
+  places = null;
+  leavePoint();
   showDownloads(false);
 }
+
+// ── Points of the figure ─────────────────────────────────────────────────────
+// A sample is known by its row in the opened table: info.names[row], info.lines[row]…
+
+let places = null, pointed = null, picked = [], adding = false;
+const number = v => v.toLocaleString("fr", { maximumSignificantDigits: 6 });
+
+/** Column 28 of a sheet is AB. */
+const letters = n => (n > 26 ? letters(Math.floor((n - 1) / 26)) : "") + String.fromCharCode(65 + (n - 1) % 26);
+
+/** "ligne 14", or "colonne C" when the samples are in columns. */
+const whereIs = row => info.lines[row] === null ? ""
+  : info.across ? `colonne ${letters(info.lines[row])}` : `ligne ${info.lines[row]}`;
+const capital = text => text.replace(/^./, c => c.toUpperCase());
+const nameOf = row => (info.names_cols.length ? info.names[row] : capital(whereIs(row))) || "Sans nom";
+const fullName = row => nameOf(row) + (info.names_cols.length && whereIs(row) ? ` (${whereIs(row)})` : "");
+
+/** Where the picture really is in its frame, in px from #figure. */
+function pictureBox() {
+  const img = $("#picture"), box = img.getBoundingClientRect(), frame = $("#figure").getBoundingClientRect();
+  const scale = Math.min(box.width / img.naturalWidth, box.height / img.naturalHeight);
+  const width = img.naturalWidth * scale, height = img.naturalHeight * scale;
+  return { left: box.left - frame.left + (box.width - width) / 2, top: box.top - frame.top + (box.height - height) / 2,
+           width, height, frame };
+}
+
+function nearest(e, reach) {
+  const box = pictureBox();
+  const x = e.clientX - box.frame.left - box.left, y = e.clientY - box.frame.top - box.top;
+  let best = null, least = reach ** 2;
+  for (const p of places.points) {
+    const d = (p[0] * box.width - x) ** 2 + (p[1] * box.height - y) ** 2;
+    if (d < least) { least = d; best = p; }
+  }
+  return best;
+}
+
+/** Rings around the picked samples and the one under the mouse, in every panel. */
+function markPoints() {
+  const shown = places && !$("#picture").hidden && $("#picture").naturalWidth;
+  $("#marks").hidden = !shown;
+  if (!shown) return;
+  const box = pictureBox(), wanted = new Set(picked);
+  if (pointed) wanted.add(pointed[2]);
+  $("#marks").replaceChildren(...places.points.filter(p => wanted.has(p[2])).map(([x, y, row, panel]) => {
+    const curve = places.panels[panel]?.[2] ? " curve" : "";
+    const ring = el("i", { className: (picked.includes(row) ? "picked" : "") + curve });
+    ring.style.left = `${box.left + x * box.width}px`;
+    ring.style.top = `${box.top + y * box.height}px`;
+    return ring;
+  }));
+}
+
+function leavePoint() {
+  pointed = null;
+  $("#tip").hidden = true;
+  $("#picture").style.cursor = "";
+  markPoints();
+}
+
+/** [[name of the axis, value]] of one place of the figure. */
+function coordinates([, , , panel, x, y]) {
+  const [across, up, elements] = places.panels[panel] || [];
+  if (elements) return [[`${elements[x]} normalisé`, number(y)]];
+  return [[across, number(x)], [up, number(y)]].filter(([label]) => label);
+}
+
+function showPoint(p) {
+  if (p === pointed) return;
+  if (!p) return leavePoint();
+  pointed = p;
+  const [x, y, row] = p, box = pictureBox(), tip = $("#tip");
+  tip.replaceChildren(...[
+    el("b", {}, nameOf(row)),
+    info.names_cols.length && whereIs(row) ? el("span", {}, capital(whereIs(row))) : null,
+    info.group_of[row] && info.group_of[row] !== nameOf(row) && el("span", {}, info.group_of[row]),
+    ...coordinates(p).map(([label, value]) => el("span", {}, `${label} : ${value}`)),
+    el("small", {}, picked.includes(row) ? "Clique pour le lâcher" : "Clique pour voir ses valeurs et le modifier"),
+  ].filter(Boolean));
+  tip.hidden = false;
+  $("#picture").style.cursor = "pointer";
+  markPoints();
+  const left = box.left + x * box.width, top = box.top + y * box.height, gap = 16;
+  tip.style.left = `${left + gap + tip.offsetWidth < box.frame.width ? left + gap : Math.max(0, left - gap - tip.offsetWidth)}px`;
+  tip.style.top = `${Math.max(0, Math.min(top - tip.offsetHeight / 2, box.frame.height - tip.offsetHeight))}px`;
+}
+
+/** The panel becomes the card of the picked samples, or the settings again. */
+function pick(rows) {
+  const first = !picked.length;
+  picked = rows;
+  if (!rows.length) adding = false;
+  buildPanel();
+  $("#set").scrollTop = 0;
+  leavePoint();
+  if (!first) return;
+  // on a small screen the panel is under the figure
+  if (rows.length && getComputedStyle($("#tool")).display === "block") {
+    const top = $("#set").getBoundingClientRect().top - $("#figure").getBoundingClientRect().height;
+    if (top > innerHeight * 0.6 || top < 0) scrollBy({ top });
+  }
+}
+
+const drawn = () => places && !$("#figure").classList.contains("late");
+$("#picture").onpointermove = e => { if (e.pointerType !== "touch" && drawn()) showPoint(nearest(e, 14)); };
+$("#picture").onpointerleave = leavePoint;
+$("#picture").onclick = e => {
+  if (!drawn()) return;
+  const p = nearest(e, e.pointerType === "touch" ? 24 : 14), row = p?.[2];
+  if (!p) { if (picked.length && !adding) pick([]); return; }
+  if (adding || e.shiftKey || e.ctrlKey || e.metaKey) return pick(toggled(picked, row, !picked.includes(row)));
+  pick(picked.length === 1 && picked[0] === row ? [] : [row]);
+};
+$("#picture").onload = markPoints;
+new ResizeObserver(markPoints).observe($("#figure"));
 
 // ── Files ────────────────────────────────────────────────────────────────────
 
@@ -351,8 +524,21 @@ async function whileBusy(button, text, work) {
   button.textContent = label;
 }
 
+const canCopy = Boolean(window.ClipboardItem && navigator.clipboard?.write);
+
+function copyButton() {
+  return el("button", { className: "plain", title: "Copier la figure, pour la coller dans un document", onclick: e =>
+    whileBusy(e.currentTarget, "…", async () => {
+      // Safari wants the promise, not its result
+      const png = ask("draw", { name: current, settings: JSON.stringify(settings), fmt: "png", dpi: settings.dpi })
+        .then(content => new Blob([content], { type: "image/png" }));
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+      say("Figure copiée : colle-la dans ton document.");
+    }) }, "Copier");
+}
+
 function showDownloads(possible) {
-  $("#downloads").replaceChildren(...(possible ? settings.formats : []).map(fmt =>
+  $("#downloads").replaceChildren(...(possible && canCopy ? [copyButton()] : []), ...(possible ? settings.formats : []).map(fmt =>
     el("button", { className: "plain", title: `Télécharger en ${fmt.toUpperCase()}`, onclick: e =>
       whileBusy(e.currentTarget, "…", async () => {
         const name = current;
@@ -486,6 +672,141 @@ function groupsField() {
   return box;
 }
 
+// ── One sample ──
+
+const ownStyle = row => settings.points[row] || {};
+const removedRows = () => Object.keys(settings.points).map(Number).filter(row => settings.points[row].removed);
+
+/** Give the picked samples these choices; an undefined one goes back to the group. */
+function changePoints(rows, patch, wait) {
+  const points = { ...settings.points };
+  for (const row of rows) {
+    const own = Object.fromEntries(Object.entries({ ...points[row], ...patch }).filter(([, v]) => v !== undefined));
+    if (Object.keys(own).length) points[row] = own; else delete points[row];
+  }
+  change({ points }, wait, `points ${rows} ${Object.keys(patch)}`);
+}
+
+function removePoints(rows) {
+  changePoints(rows, { removed: true });
+  pick([]);
+  say(rows.length > 1 ? `${rows.length} analyses retirées des figures et des calculs.`
+    : `${nameOf(rows[0])} retiré des figures et des calculs.`);
+}
+
+/** What a sample looks like when nothing was chosen for it alone. */
+function lookOf(row) {
+  const group = info.groups.find(g => g.name === info.group_of[row]);
+  return { ...(group || { color: settings.color, shape: settings.shape === "varied" ? "o" : settings.shape,
+                          fill: settings.fill === "varied" ? "full" : settings.fill, size: settings.size,
+                          alpha: settings.alpha }), ...ownStyle(row) };
+}
+
+function nameWritten(row) {
+  const every = settings.names && (settings.named.length ? settings.named.includes(info.names[row])
+    : info.rows - removedRows().length <= info.max_names);
+  return Boolean(info.names[row]) && (ownStyle(row).label ?? every);
+}
+
+/** The card of the picked samples: who they are, their look, their values. */
+function pointCard() {
+  const rows = picked, one = rows.length === 1, look = lookOf(rows[0]);
+  const own = (patch, wait = 80) => changePoints(rows, patch, wait);
+  const label = el("input", { type: "checkbox", checked: rows.every(nameWritten), disabled: rows.every(r => !info.names[r]),
+    onchange: () => own({ label: label.checked }, 0) });
+  const noName = el("p", {}, "Ce diagramme n’écrit pas les noms.");
+  const reset = el("button", { className: "link", onclick: () => {
+    own({ color: undefined, shape: undefined, fill: undefined, size: undefined, alpha: undefined }, 0);
+    buildPanel();
+  } }, !settings.group ? "Comme les autres" : one ? "Comme son groupe" : "Comme leur groupe");
+  const more = el("button", { className: "link", "aria-pressed": adding, title: "Ou Maj + clic", onclick: () => {
+    adding = !adding;
+    more.setAttribute("aria-pressed", adding);
+    if (adding) say("Choisis les autres points sur la figure.");
+    more.textContent = adding ? "Terminer la sélection" : "En choisir d’autres";
+  } }, adding ? "Terminer la sélection" : "En choisir d’autres");
+  const here = el("div", { className: "values" });
+  sync.push(() => {
+    noName.hidden = !places || places.named;
+    if (one) here.replaceChildren(...coordinatesOf(rows[0]));
+    reset.hidden = rows.every(row => !["color", "shape", "fill", "size", "alpha"].some(k => k in ownStyle(row)));
+  });
+  return [
+    el("div", { className: "who" },
+      el("div", {}, el("h3", {}, one ? nameOf(rows[0]) : `${rows.length} échantillons`),
+        el("button", { className: "link", onclick: () => pick([]) }, "Fermer")),
+      one ? (info.names_cols.length || info.sheet ? el("p", {}, whereInFile(rows[0])) : null) : el("ul", {}, ...rows.map(row => el("li", {}, fullName(row)))),
+      one && info.group_of[rows[0]] && info.group_of[rows[0]] !== nameOf(rows[0]) ? el("p", {}, info.group_of[rows[0]]) : null,
+      more, here),
+    el("div", { className: "field" }, el("label", { className: "check" }, label, one ? "Écrire son nom" : "Écrire leurs noms"), noName),
+    el("div", { className: "field look" },
+      field("Couleur", el("input", { type: "color", value: look.color, oninput: e => own({ color: e.target.value }) })),
+      field("Forme", select(labels(options.shapes), look.shape, v => own({ shape: v }))),
+      field("Intérieur", select(labels(options.fills), look.fill, v => own({ fill: v })))),
+    range("Taille", look.size, SIZE, v => own({ size: v })),
+    range("Opacité", look.alpha, ALPHA, v => own({ alpha: v }), percent),
+    el("div", { className: "field" },
+      el("div", { className: "both" }, el("button", { className: "plain", onclick: () => removePoints(rows) },
+        one ? "Retirer ce point" : "Retirer ces points"), reset),
+      el("p", {}, "De toutes les figures et des calculs. Ton fichier ne change pas.")),
+    one ? valuesOf(rows[0]) : el("p", { className: "note" }, "Leurs valeurs s’affichent quand un seul est choisi."),
+  ];
+}
+
+function whereInFile(row) {
+  const where = whereIs(row);
+  if (!where) return info.sheet ? `Absent de la feuille « ${info.sheet} »` : "Ligne inconnue";
+  return info.sheet ? `Feuille « ${info.sheet} », ${where}` : `${capital(where)} du fichier`;
+}
+
+const valueTable = rows => el("table", {}, el("tbody", {}, ...rows.map(([name, value, unit]) =>
+  el("tr", {}, el("th", { scope: "row" }, name), el("td", {}, value, unit ? el("small", {}, ` ${unit}`) : null)))));
+
+/** Its values on this diagram, except on the curves, where they are too many. */
+function coordinatesOf(row) {
+  const mine = places ? places.points.filter(p => p[2] === row) : [];
+  if (!mine.length) return [el("p", {}, places?.points.length ? "Il lui manque une valeur pour ce diagramme."
+    : "Ce diagramme ne montre pas les échantillons un par un.")];
+  return places.panels[mine[0][3]]?.[2] ? [] : [valueTable([...new Map(mine.flatMap(coordinates))])];
+}
+
+/** As written in the file. */
+function valuesOf(row) {
+  const all = el("div", {}, el("p", {}, "Lecture…"));
+  ask("sample", { row }).then(found => all.replaceChildren(valueTable(found)), e => all.replaceChildren(el("p", {}, e.message)));
+  return el("div", { className: "values" }, el("h3", {}, "Dans le fichier"), all);
+}
+
+/** Finds a sample by its name or its line, also when it is hidden under others. */
+function findField() {
+  const found = el("div", { className: "found" });
+  const search = el("input", { type: "search", placeholder: info.across ? "Nom" : "Nom ou numéro de ligne", oninput: () => {
+    const text = search.value.trim().toLowerCase();
+    const rows = !text ? [] : info.names.map((_, row) => row).filter(row => !ownStyle(row).removed
+      && (info.names[row].toLowerCase().includes(text) || (!info.across && String(info.lines[row]) === text)));
+    const exact = row => info.names[row].toLowerCase() === text || String(info.lines[row]) === text;
+    rows.sort((a, b) => exact(b) - exact(a));
+    found.replaceChildren(...rows.slice(0, 6).map(row => el("button", { onclick: () => pick([row]) },
+      el("span", {}, nameOf(row)), el("small", {}, whereIs(row)))),
+      !text || rows.length <= 6 ? (text && !rows.length ? el("p", {}, "Aucun échantillon.") : "")
+        : el("p", {}, `${rows.length - 6} de plus : précise la recherche.`));
+  }, onkeydown: e => { if (e.key === "Enter") found.querySelector("button")?.click(); } });
+  const box = field("Trouver un échantillon", search, { hint: "Ou clique un point de la figure." });
+  search.after(found);
+  return box;
+}
+
+function removedField() {
+  const rows = removedRows();
+  if (!rows.length) return null;
+  const back = list => { changePoints(list, { removed: undefined }, 0); buildPanel(); $("#say").hidden = true; };
+  return el("div", { className: "field removed" },
+    el("div", { className: "label" }, plural(rows.length, "analyse") + ` retirée${rows.length > 1 ? "s" : ""}`),
+    el("ul", {}, ...rows.map(row => el("li", {}, fullName(row), el("button", { className: "link", onclick: () => back([row]),
+      "aria-label": `Remettre ${nameOf(row)}` }, "Remettre")))),
+    rows.length > 1 ? el("button", { className: "link", onclick: () => back(rows) }, "Tout remettre") : null);
+}
+
 function namesField() {
   const box = el("div", { hidden: !settings.names });
   const list = el("div"), limit = 150;
@@ -596,7 +917,7 @@ function cleaningFold() {
         + `${plural(c.rows, "analyse")} retirée${c.rows > 1 ? "s" : ""}. ` : "Rien à retirer.");
     if (c.flags.length) report.append(el("button", { className: "link", onclick: () => dialog(
       el("h2", {}, "Valeurs hors norme"),
-      el("table", {}, el("thead", {}, el("tr", {}, ...["Échantillon", "Colonne", "Valeur", "Raison"].map(t => el("th", {}, t)))),
+      el("table", {}, el("thead", {}, el("tr", {}, ...["Échantillon", "Ligne", "Colonne", "Valeur", "Raison"].map(t => el("th", {}, t)))),
         el("tbody", {}, ...c.flags.slice(0, 500).map(row => el("tr", {}, ...row.map(v => el("td", {}, v)))))),
       c.flags.length > 500 ? el("p", {}, `Les 500 premières sur ${c.flags.length}.`) : null) }, "Voir la liste"));
   });
@@ -621,7 +942,7 @@ function titleField() {
 
 // Kept out of the settings file: they belong to one table, not to a style
 const TABLE_ONLY = ["impossible", "totals", "total_min", "total_max", "outliers", "threshold", "per_group", "drop",
-                    "named", "names_col", "density_x", "density_y", "age", "age_column",
+                    "points", "named", "names_col", "density_x", "density_y", "age", "age_column",
                     "iso_by_group", "iso_x", "iso_y"];
 
 function keepField() {
@@ -630,10 +951,9 @@ function keepField() {
     try { given = JSON.parse(await file.files[0].text()); } catch { given = null; }
     if (!given || !Object.keys(settings).some(k => k in given)) return say("Ce fichier ne contient pas de réglages de ce site.");
     const answer = await ask("update", { settings: JSON.stringify({ ...settings, ...given }) });
-    settings = answer.settings;
+    remember(null);
     info = answer;
-    buildPanel();
-    refresh();
+    replaceSettings(answer.settings);
     say("Réglages repris.");
   } });
   return el("div", { className: "keep" },
@@ -643,9 +963,9 @@ function keepField() {
     } }, "Enregistrer ces réglages"),
     el("button", { className: "link", onclick: () => file.click() }, "Reprendre des réglages"),
     el("button", { className: "link", onclick: async () => {
-      settings = (await ask("update", { settings: "{}" })).settings;
-      buildPanel();
-      refresh();
+      const start = (await ask("update", { settings: "{}" })).settings;
+      remember(null);
+      replaceSettings(start);
     } }, "Revenir au départ"),
     file);
 }
@@ -671,7 +991,13 @@ function buildPanel() {
   const scroll = $("#set").scrollTop, grouped = settings.group !== null;
   const sizes = [["size", "Taille", SIZE], ["alpha", "Opacité", ALPHA, percent]].map(([key, label, limits, show]) =>
     range(label, settings[key], limits, v => change({ [key]: v, groups: forAll(key) }, 120), show));
-  $("#set").replaceChildren(...[
+  const history = el("div", { className: "history" }, el("h2", {}, picked.length ? "Sélection" : "Réglages"),
+    el("button", { className: "link", id: "undo", title: "Ctrl+Z", onclick: undo }, "Annuler"),
+    el("button", { className: "link", id: "redo", title: "Ctrl+Maj+Z", onclick: redo }, "Rétablir"));
+  $("#set").replaceChildren(...(picked.length ? [history, ...pointCard()] : [
+    history,
+    findField(),
+    removedField(),
     ownField(),
     field("Colorer par", select([["Une seule couleur", null], ...info.group_options.map(c => [c === "Rock_type" ? "Lithologie" : c, c])],
       settings.group, v => { change({ group: v }); buildPanel(); })),
@@ -713,7 +1039,8 @@ function buildPanel() {
         el("p", {}, "Le format EPS ne connaît pas la transparence.")),
       rangeField("Résolution du PNG (points par pouce)", "dpi", [72, 600, 1])),
     keepField(),
-  ].filter(Boolean));
+  ]).filter(Boolean));
   syncPanel();
+  showHistory();
   $("#set").scrollTop = scroll;
 }

@@ -455,15 +455,15 @@ def pca_biplot(df, group_col=None, transform="none", figsize=(8, 7)) -> plt.Figu
     var = (S ** 2) / np.sum(S ** 2) * 100
 
     fig, ax = plt.subplots(figsize=figsize)
+    # one place per row of the table, empty when incomplete: customize() names them in order
+    places = pd.DataFrame(scores[:, :2], index=sub.index).reindex(df.index)
     if group_col and group_col in df.columns:
-        labels = df.loc[sub.index, group_col]
         for g, c in group_colors(df, group_col).items():
-            m = labels == g
-            ax.scatter(scores[m.values, 0], scores[m.values, 1], s=40,
-                       color=c, label=str(g), zorder=5)
+            rows = places[df[group_col] == g]
+            ax.scatter(rows[0], rows[1], s=40, color=c, label=str(g), zorder=5)
         ax.legend(frameon=False)
     else:
-        ax.scatter(scores[:, 0], scores[:, 1], s=40, color="#0072B2", zorder=5)
+        ax.scatter(places[0], places[1], s=40, color="#0072B2", zorder=5)
 
     # variable loadings (arrows)
     load = Vt.T[:, :2]

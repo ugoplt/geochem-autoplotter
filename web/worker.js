@@ -24,6 +24,13 @@ def update(settings):
 def draw(name, settings, fmt, dpi):
     return current.draw(name, json.loads(settings), fmt, dpi)
 
+def show(name, settings, dpi):
+    png, places = current.show(name, json.loads(settings), dpi)
+    return png, json.dumps(places)
+
+def sample(row):
+    return json.dumps(current.sample(row))
+
 def archive(settings, progress):
     return current.archive(json.loads(settings), progress)
 
@@ -75,6 +82,14 @@ const actions = {
     if (name === "Dendrogramme" || name.startsWith("Isochrone")) await scipy();
     return bytes(call("draw")(name, settings, fmt, dpi));
   },
+  async show({ name, settings, dpi }) {
+    if (name === "Dendrogramme" || name.startsWith("Isochrone")) await scipy();
+    const found = call("show")(name, settings, dpi);
+    const answer = { png: bytes(found.get(0)), places: JSON.parse(found.get(1)) };
+    found.destroy();
+    return answer;
+  },
+  sample: ({ row }) => JSON.parse(call("sample")(row)),
   async archive({ settings }) {
     await scipy();
     return bytes(call("archive")(settings, (done, total) => postMessage({ done, total })));

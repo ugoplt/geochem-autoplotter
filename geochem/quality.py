@@ -53,6 +53,7 @@ class QualityReport:
     n_cells_nulled: int = 0
     flags: list[dict] = field(default_factory=list)   # {row, column, value, reason}
     action: str = "nan"
+    kept: list = field(default_factory=list)          # rows of the given table still there, in order
 
     def by_reason(self) -> dict[str, int]:
         out: dict[str, int] = {}
@@ -198,15 +199,18 @@ def clean(df: pd.DataFrame, *,
     if action == "drop":
         drop_rows = drop_rows | cell_mask.any(axis=1)
         kept = ~drop_rows
-        out = out.loc[kept].reset_index(drop=True)
+        out = out.loc[kept]
         rep.n_rows_dropped = int(drop_rows.sum())
     else:  # nan
         for col in cols:
             out.loc[cell_mask[col], col] = np.nan
             rep.n_cells_nulled += int(cell_mask[col].sum())
         if drop_rows.any():                    # totals always drop
-            out = out.loc[~drop_rows].reset_index(drop=True)
+            out = out.loc[~drop_rows]
             rep.n_rows_dropped = int(drop_rows.sum())
 
+    rep.kept = list(out.index)
+    if len(rep.kept) < len(df):
+        out = out.reset_index(drop=True)
     rep.n_rows_out = len(out)
     return out, rep

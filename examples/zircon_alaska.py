@@ -30,10 +30,10 @@ def load_grains() -> geochem.RecognizedDataset:
     return geochem.load(DATA / "geochronology_SHRIMP-RG_yukonTananaUpland_kreiner.csv")
 
 
-def load_zircons(grains=None) -> pd.DataFrame:
-    """Un grain par ligne, avec l'âge et la période de son échantillon."""
+def load_zircons(grains=None, reset=True) -> pd.DataFrame:
+    """Un grain par ligne, avec l'âge et la période de son échantillon. reset : voir canonical_df."""
     grains = grains or load_grains()
-    df = grains.canonical_df(keep=["Excluded_median"])
+    df = grains.canonical_df(keep=["Excluded_median"], reset=False)
     df = df[df["Excluded_median"].isna()].drop(columns="Excluded_median")
 
     samples = geochem.load(DATA / "geochronology_sampleSummary_yukonTananaUpland_kreiner.csv")
@@ -44,7 +44,7 @@ def load_zircons(grains=None) -> pd.DataFrame:
     df["Période"] = None
     for name, (low, high) in PERIODS.items():
         df.loc[age.between(low, high), "Période"] = name
-    return df.reset_index(drop=True)
+    return df.reset_index(drop=True) if reset else df
 
 
 def share_of_fertile_grains(df: pd.DataFrame) -> pd.DataFrame:

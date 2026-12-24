@@ -434,3 +434,14 @@ def test_pca_leaves_out_a_constant_column():
     with np.errstate(all="raise"):
         names = {t.get_text() for t in pca_biplot(df).axes[0].texts}
     assert names == {"SiO2", "MgO", "K2O"}
+
+
+def test_samples_keep_their_names_in_a_pca_with_gaps():
+    from geochem.customize import customize
+    rng = np.random.default_rng(1)
+    df = pd.DataFrame(rng.lognormal(3, 0.4, (8, 4)), columns=["Rb", "Sr", "Zr", "Y"])
+    df.loc[[1, 4], "Rb"] = np.nan
+    fig = pca_biplot(df)
+    customize(fig, point_names={"": [f"n{i}" for i in range(8)]})
+    written = {t.get_text() for t in fig.axes[0].texts} & {f"n{i}" for i in range(8)}
+    assert written == {f"n{i}" for i in (0, 2, 3, 5, 6, 7)}

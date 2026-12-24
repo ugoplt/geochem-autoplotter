@@ -117,6 +117,10 @@ class PlotConfig:
     #                                             "alpha","edgecolor"}}
     group_styles: dict[str, dict] = field(default_factory=dict)
 
+    # samples drawn their own way: {group_label: {place in the group: {"color","marker",
+    # "fill","size","alpha"}}}; "" as below
+    point_styles: dict[str, dict[int, dict]] = field(default_factory=dict)
+
     # names written next to the points: {group_label: [name or None, ...]}, in the order
     # of the table; "" stands for the points of a figure without groups
     point_names: dict[str, list] = field(default_factory=dict)
@@ -262,6 +266,56 @@ def _group(artist) -> str:
     return gid.removeprefix("group:") if gid.startswith("group:") else str(artist.get_label())
 
 
+def all_offsets(points) -> np.ndarray:
+    """One place per sample of the group, those drawn apart by point_styles included."""
+    return getattr(points, "_all_offsets", np.ma.filled(points.get_offsets(), np.nan))
+
+
+def _point_apart(ax: Axes, group, i: int, style: dict, cfg: PlotConfig, looks: dict):
+    """Take one point out of its group and draw it with its own style."""
+    from matplotlib.collections import PathCollection
+    from matplotlib.transforms import IdentityTransform
+
+    place = group._all_offsets[i]
+    if not np.isfinite(place).all():
+        return
+    looks = {**looks, **style}
+    shape, fill = looks["marker"], looks["fill"]
+    if shape or fill:
+        path = marker_path(shape or "o", fill or "full")
+    else:
+        path = group.get_paths()[0]
+    color = looks["color"] or getattr(group, "_group_color", group.get_facecolor()[0])
+    inside, line, width = marker_colors(color, shape or "o", fill or "full",
+                                        looks["edgecolor"], cfg.marker_edgewidth)
+    size = style["size"] * looks["small"] if "size" in style else group.get_sizes()[0]
+    point = PathCollection([path], [size], offsets=[place], offset_transform=ax.transData,
+                           facecolors=[inside], edgecolors=[line], alpha=looks["alpha"],
+                           linewidths=group.get_linewidths() if width is None else [width],
+                           zorder=group.get_zorder() + 0.05, gid="point", label="_point")
+    point.set_transform(IdentityTransform())
+    ax.add_collection(point, autolim=False)
+    hidden = np.ma.getmaskarray(group.get_offsets()).copy()
+    hidden[i] = True
+    group.set_offsets(np.ma.array(group._all_offsets, mask=hidden))
+
+
+def _curve_apart(ax: Axes, line, i: int, style: dict):
+    """One of the curves that a group draws as a single line, broken between two samples."""
+    x, y = (np.asarray(v, float) for v in line.get_data())
+    ends = np.flatnonzero(np.isnan(x))
+    if i >= len(ends):
+        return
+    curve = slice(ends[i - 1] + 1 if i else 0, ends[i])
+    color = style.get("color") or line.get_color()
+    size = style.get("size", 25) ** 0.5
+    shape = "o" if style.get("marker") is None else style["marker"]
+    inside, edge, width = marker_colors(color, shape, style.get("fill") or "full", color, None)
+    ax.plot(x[curve], y[curve], color=color, lw=2.2, alpha=style.get("alpha"), zorder=6, gid="point",
+            label="_point", marker=marker_path(shape, style.get("fill") or "full"), ms=size, mfc=inside,
+            mec=edge, **({} if width is None else {"mew": width}), scalex=False, scaley=False)
+
+
 def _apply_markers(ax: Axes, cfg: PlotConfig):
     from matplotlib.collections import PathCollection
 
@@ -272,13 +326,13 @@ def _apply_markers(ax: Axes, cfg: PlotConfig):
         return own.get(key, default)
 
     # ── Scatter points ──────────────────────────────────────────────────────────
-    for coll in ax.collections:
+    for coll in list(ax.collections):
         if not isinstance(coll, PathCollection) or coll.get_gid() == "reference":
             continue
         size = pick(coll, "size", cfg.marker_size)
+        small = _SMALL if (coll.get_gid() or "").startswith("group:") else 1
         if size is not None:
-            small = (coll.get_gid() or "").startswith("group:")
-            coll.set_sizes([size * (_SMALL if small else 1)])
+            coll.set_sizes([size * small])
 
         shape = pick(coll, "marker", cfg.marker_shape)
         fill = pick(coll, "fill", cfg.marker_fill)
@@ -304,6 +358,14 @@ def _apply_markers(ax: Axes, cfg: PlotConfig):
         if alpha is not None:
             coll.set_alpha(alpha)
 
+        label = _group(coll)
+        for i, style in cfg.point_styles.get(label if _is_data_label(label) else "", {}).items():
+            if not hasattr(coll, "_all_offsets"):
+                coll._all_offsets = all_offsets(coll)
+            if i < len(coll._all_offsets):
+                _point_apart(ax, coll, i, style, cfg, {"marker": shape, "fill": fill, "color": color,
+                                                       "edgecolor": edge, "alpha": alpha, "small": small})
+
     # ── Boxes, violins, bars: the group color only ──────────────────────────────
     for artist in (*ax.patches, *ax.collections):
         if (isinstance(artist, PathCollection)
@@ -314,6 +376,8 @@ def _apply_markers(ax: Axes, cfg: PlotConfig):
             artist.set_facecolor(color)
 
     # ── Line-based series (REE / spider patterns) ───────────────────────────────
+    curves = {gid.removeprefix("group:"): line for line in ax.lines
+              if (gid := line.get_gid() or "").startswith("group:")}
     for line in ax.lines:
         if line.get_gid() == "reference":
             continue
@@ -347,6 +411,11 @@ def _apply_markers(ax: Axes, cfg: PlotConfig):
         if width is not None:
             line.set_markeredgewidth(width)
 
+    alone = set(curves) == {"All samples"}
+    for label, line in curves.items():
+        for i, style in cfg.point_styles.get("" if alone else label, {}).items():
+            _curve_apart(ax, line, i, style)
+
 
 def _name_points(ax: Axes, cfg: PlotConfig):
     """Each name goes to the freest place around its point."""
@@ -373,7 +442,7 @@ def _name_points(ax: Axes, cfg: PlotConfig):
             continue                         # reference points, panels too small for names
         label = coll.get_label()
         names = cfg.point_names.get(label if _is_data_label(label) else "", [])
-        points = coll.get_offsets()
+        points = all_offsets(coll)
         if len(names) != len(points):
             continue                         # rows were left out: who is who is lost
         for name, (x, y) in zip(names, points):
@@ -500,7 +569,7 @@ def _merge_overrides(config: PlotConfig, ov: dict[str, Any]):
     direct = {"figsize", "facecolor", "dpi", "marker_size", "marker_shape", "marker_fill",
               "marker_color", "marker_edgecolor", "marker_edgewidth",
               "marker_alpha", "line_width", "group_styles",
-              "point_names", "point_names_fontsize"}
+              "point_styles", "point_names", "point_names_fontsize"}
 
     for key, val in ov.items():
         if key in mapping:
