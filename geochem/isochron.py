@@ -79,14 +79,14 @@ def isochron_data(df: pd.DataFrame, system: str, initial=(), x_error=1.0, y_erro
     measured = daughter + MEASURED
     if measured not in df:
         if daughter not in df or daughter in initial:
-            raise ValueError(f"The measured {daughter} is needed")
+            raise ValueError(f"The measured {daughter} is required")
         measured = daughter
     y = df[measured]
     x = df[parent] if parent in df else pd.Series(np.nan, index=df.index)
     if set(elements) <= set(df):
         x = x.fillna(from_elements(df, y))
     elif parent not in df:
-        raise ValueError(f"{parent}, or {' and '.join(elements)}, is needed")
+        raise ValueError(f"{parent}, or {' and '.join(elements)}, is required")
 
     def error(ratio, values, assumed):
         given = df[ratio + ERROR] if ratio + ERROR in df else pd.Series(np.nan, index=df.index)

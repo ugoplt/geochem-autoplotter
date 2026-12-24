@@ -132,7 +132,8 @@ def _describe(found, daughter, name=None) -> str:
     age = "no age, negative slope" if np.isnan(found.age) else _with_error(found.age, found.age_error) + " Ma"
     if found.age > 4567:
         age += ", older than the Earth"
-    scatter = f"MSWD = {found.mswd:.2g}" if found.mswd < 100 else f"MSWD = {found.mswd:.0f}"
+    scatter = ("MSWD < 0.01" if found.mswd < 0.01 else
+               f"MSWD = {found.mswd:.2g}" if found.mswd < 100 else f"MSWD = {found.mswd:.0f}")
     scatter += " (excess scatter)" if found.scattered else ""
     if name is not None:
         return f"{name}: {age}, {scatter}, n = {found.n}"
@@ -149,11 +150,13 @@ def _isochron(df, system, group_col, by_group, x_error, y_error, initial, figsiz
     data = isochron_data(df, system, initial, x_error, y_error)
     data.loc[data[["x", "y"]].isna().any(axis=1), ["x", "y"]] = np.nan
     grouped = bool(group_col) and group_col in df.columns
+    if grouped:                      # a sample without a group is not drawn: it must not count either
+        data = data[df[group_col].notna()]
     groups = list(data.groupby(df[group_col])) if grouped else [(None, data)]
     fits = [(name, fit_isochron(points, system)) for name, points in (groups if by_group else [(None, data)])]
     fits = [(name, found) for name, found in fits if found]
     if not fits:
-        raise ValueError("An isochron needs at least 3 samples with different "
+        raise ValueError("Need at least 3 samples for an isochron, with different "
                          + SYSTEMS[system][0] + (" in a group" if by_group and grouped else ""))
 
     fig, ax = plt.subplots(figsize=figsize)

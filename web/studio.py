@@ -289,6 +289,8 @@ class Studio:
                 return f"Il manque {parent}, ou {' et '.join(elements)}"
             return (f"Il faut le {daughter} mesuré, pas l'initial" if daughter in df
                     else f"Il manque {daughter}")
+        if s["group"]:
+            points = points[df[s["group"]].notna()]
         by = s["group"] if s["iso_by_group"] else None
         sets = [p for _, p in points.groupby(df[by])] if by else [points]
         if any(usable_points(p) is not None for p in sets):

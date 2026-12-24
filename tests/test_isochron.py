@@ -2,6 +2,7 @@
 from pathlib import Path
 
 import matplotlib.pyplot as plt
+from matplotlib.collections import PathCollection
 import numpy as np
 import pandas as pd
 import pytest
@@ -175,4 +176,13 @@ def test_a_mineral_without_rubidium_counts():
 def test_a_constant_ratio_draws_without_an_age():
     df = pd.DataFrame({"87Rb/86Sr": [1, 2, 3, 5], "87Sr/86Sr": [0.71] * 4})
     assert "No age" in words(rb_sr_isochron(df))
+    plt.close("all")
+
+
+def test_every_sample_of_the_line_is_drawn():
+    df = pd.DataFrame({"87Rb/86Sr": [1, 2, 3, 5], "87Sr/86Sr": [0.71925, 0.7335, 0.74775, 0.77625],
+                       "Unit": ["A", "A", "B", None]})
+    fig = rb_sr_isochron(df, group_col="Unit")
+    drawn = sum(len(c.get_offsets()) for c in fig.axes[0].collections if isinstance(c, PathCollection))
+    assert f"n = {drawn}" in words(fig)
     plt.close("all")

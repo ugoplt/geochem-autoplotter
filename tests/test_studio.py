@@ -156,6 +156,8 @@ def test_why_there_is_no_isochron():
     few = table("Sample,Unit,87Rb/86Sr,87Sr/86Sr\nA,X,1,0.705\nB,X,2,0.706\nC,Y,3,0.707\n")
     assert few.why_not("Isochrone Rb-Sr", few.usable({"group": "Unit"})) is None
     assert "3 analyses" in few.why_not("Isochrone Rb-Sr", few.usable({"group": "Unit", "iso_by_group": True}))
+    hidden = table("Sample,Unit,87Rb/86Sr,87Sr/86Sr\nA,X,1,0.705\nB,X,2,0.706\nC,,3,0.707\n")
+    assert "3 analyses" in hidden.why_not("Isochrone Rb-Sr", hidden.usable({"group": "Unit"}))
 
 
 def test_a_group_column_colors_the_points_at_once():
