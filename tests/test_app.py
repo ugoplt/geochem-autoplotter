@@ -178,3 +178,14 @@ def test_the_app_says_what_was_left_out_of_the_file():
     assert not app.exception
     shown = " ".join(i.value for i in app.info)
     assert "Detection Limit" in shown and "limite de détection" in shown
+
+
+def test_initial_ratios_in_the_app():
+    app = AppTest.from_file("../app.py", default_timeout=120).run()
+    app.selectbox(key="example").set_value("Grand Canyon").run()
+    way = app.selectbox(key="age_way")
+    assert way.options == ["Tels quels", "À un âge donné"]          # no Age column
+    way.set_value("À un âge donné").run()
+    app.number_input(key="age_ma").set_value(1750.0).run()
+    app.radio[0].set_value("Isotopes").run()
+    assert not app.exception and "Sr-Nd" in [h.value for h in app.subheader]

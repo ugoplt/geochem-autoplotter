@@ -36,6 +36,7 @@ from geochem.diagrams.stats import (
     _auto_xy, _chemistry_cols, _numeric_cols, _pick_elements, group_colors,
 )
 from geochem.diagrams.zircon import delta_fmq, ti_in_zircon
+from geochem.initial import BABI, EARTH_AGE, ND, SR, initial_ratios, missing_for_age
 from geochem.markers import symbol_chart
 from geochem.recognizer import TITLES
 from geochem.style import palette_colors
@@ -113,7 +114,7 @@ def _rules(df) -> dict:
         "title_size": _within(8, 24), "title_bold": _flag, "font": _one_of(*FONTS),
         "font_size": _within(6, 18), "label_size": _within(6, 20), "tick_size": _within(6, 18),
         "grid": _flag, "legend_loc": _one_of(*LEGEND_PLACES), "legend_size": _within(6, 16),
-        "clr": _flag,
+        "clr": _flag, "age": lambda v: v is None or _within(0, EARTH_AGE)(v), "age_column": _flag,
         "density_x": _one_of(None, *numeric), "density_y": _one_of(None, *numeric),
         "dpi": _within(72, 600),
         "impossible": _flag, "totals": _flag, "total_min": _within(80, 120),
@@ -132,7 +133,7 @@ def default_settings(df, group=None) -> dict:
         "titles": {}, "title_size": 12, "title_bold": True, "font": "sans-serif",
         "font_size": 10, "label_size": 11, "tick_size": 9, "grid": False,
         "legend_loc": "best", "legend_size": 9,
-        "elements": [], "clr": False, "density_x": None, "density_y": None,
+        "elements": [], "clr": False, "age": None, "age_column": False, "density_x": None, "density_y": None,
         "formats": ["pdf", "png"], "dpi": 300,
         "impossible": False, "totals": False, "total_min": 95, "total_max": 105,
         "outliers": None, "threshold": 3.5, "per_group": False, "drop": False,
@@ -166,6 +167,7 @@ def name_columns(df) -> list:
 class Studio:
     def __init__(self, dataset, df, group=None):
         self.dataset, self.df = dataset, df
+        self.initial = dataset.initial           # isotope columns already at the age of the rocks
         self.source = None                       # (name, bytes) of a file, to read another sheet
         found = group_columns(df)
         self.settings = default_settings(
@@ -231,11 +233,38 @@ class Studio:
             "samples": [n for n in self._names(self.df, settings).unique() if n],
             "max_names": MAX_NAMES,
             "cleaning": report,
+            "initial": self._initial(df, settings),
             "settings": settings,
         }
 
     def usable(self, settings) -> dict:
-        return clean_settings(settings, self.settings, self.df)
+        s = clean_settings(settings, self.settings, self.df)
+        if missing_for_age(self.df, 0, self.initial):
+            s["age"] = None
+        if missing_for_age(self.df, "Age", self.initial):
+            s["age_column"] = False
+        return s
+
+    # ── Initial isotope ratios ──
+
+    def _age(self, s):
+        """What sr_nd takes: the column of the ages, an age in Ma, or None for the ratios as given."""
+        return "Age" if s["age_column"] else s["age"]
+
+    def _initial(self, df, s) -> dict:
+        """Why each way to give the age is closed, the ratios already initial, and what was corrected."""
+        def why(age):
+            gone = missing_for_age(self.df, age, self.initial)
+            return "Il manque " + ", ".join(gone) if gone else None
+
+        report = None
+        if (age := self._age(s)) is not None:
+            drawn = df[SR].notna() & df[[c for c in (ND, "eNd") if c in df]].notna().any(axis=1)
+            found = initial_ratios(df, age, self.initial)
+            done = found[[SR, "eNd"]].notna().all(axis=1)
+            report = {"done": int(done.sum()), "total": int(drawn.sum()),
+                      "low": int((found[SR][done] < BABI).sum())}
+        return {"value": why(0), "column": why("Age"), "given": sorted(self.initial), "report": report}
 
     # ── Table after the quality filter ──
 
@@ -289,7 +318,11 @@ class Studio:
         if name == "Sr-Nd":
             gone = [] if "87Sr/86Sr" in df.columns else ["87Sr/86Sr"]
             gone += [] if {"143Nd/144Nd", "eNd"} & set(df.columns) else ["143Nd/144Nd ou εNd"]
-            return "Il manque " + ", ".join(gone) if gone else None
+            if gone:
+                return "Il manque " + ", ".join(gone)
+            if self._age(settings) is not None and not self._initial(df, settings)["report"]["done"]:
+                return "Aucune analyse n'a l'âge et les teneurs qu'il faut aux rapports initiaux"
+            return None
         if name.startswith("Zircon"):
             if gone := missing(*NEEDS[name]):
                 return gone
@@ -402,6 +435,8 @@ class Studio:
             kw["elements"] = s["elements"][:6]
         if name == "ACP (biplot)":
             kw["transform"] = "clr" if s["clr"] else "none"
+        if name == "Sr-Nd":
+            kw |= {"age": self._age(s), "initial": self.initial}
         if name == "Densité de points (2D)":
             kw |= {"x": s["density_x"], "y": s["density_y"]}
         return kw
