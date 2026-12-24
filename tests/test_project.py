@@ -3,6 +3,7 @@ import os
 import re
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 from matplotlib.text import Text
@@ -45,3 +46,9 @@ def test_command_line_runs_as_a_module():
                          env={**os.environ, "PYTHONIOENCODING": "utf-8"})
     assert run.returncode == 0, run.stderr
     assert "SiO2" in run.stdout
+
+
+def test_no_author_name_on_the_page():
+    page = Path("web/index.html").read_text(encoding="utf-8")
+    author = re.search(r"family-names: (\S+)", Path("CITATION.cff").read_text(encoding="utf-8")).group(1)
+    assert author not in page
