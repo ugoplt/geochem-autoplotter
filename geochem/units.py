@@ -31,7 +31,8 @@ _LEADING = re.compile(r"^(wt\.?\s*%|%)\s*(?=\S)")
 def clean_text(text) -> str:
     """Lowercase, plain digits for ₂ and ⁸⁷, one single way to write "µ"."""
     s = unicodedata.normalize("NFKC", str(text)).strip().lower()
-    return s.replace("\u03bc", "u").replace("\u00b5", "u")
+    # "µ" and the open "ɛ" of phonetics, typed for the Greek "ε"
+    return s.replace("\u03bc", "u").replace("\u00b5", "u").replace("\u025b", "\u03b5")
 
 
 def parse_unit(text) -> str | None:

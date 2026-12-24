@@ -105,14 +105,15 @@ class RecognizedDataset:
 
         data = {}
         for canon, raws in canon_to_raws.items():
-            found = {r: self.df[r] if canon in text_meta else self._numbers(r, file_comma)
+            found = {r: _clean_labels(self.df[r]) if canon in text_meta else self._numbers(r, file_comma)
                      for r in raws}
             data[canon] = found[_best_column(found)].reset_index(drop=True)
 
-        labels = [c for c in keep if c in self.unknown]
+        # an unused "Ba" in % must not take the place of the Ba in ppm
+        labels = [c for c in keep if c in self.unknown and c not in data]
         for c in labels:
             values = self.df[c].reset_index(drop=True)
-            data[c] = values.astype(str).where(values.notna())
+            data[c] = _clean_labels(values.astype(str).where(values.notna()))
 
         out = pd.DataFrame(data)
 
@@ -139,7 +140,12 @@ class RecognizedDataset:
         return "\n".join(lines)
 
 
-_INITIAL_RE = re.compile(r"(?:[)\]_\s(](?:initial|init|i|t)|(?<=sr|nd|pb)(?:initial|i|t))[)\]]?$")
+_INITIAL_RE = re.compile(r"(?:[)\]_\s(](?:initial|init|i|t)|(?<=sr|nd|pb)(?:initial|i|t))[)\]]?[a-g]?$")
+
+
+def _clean_labels(values: pd.Series) -> pd.Series:
+    """Tabs, double spaces and full-width brackets would show as squares, or split a group."""
+    return values.map(lambda v: " ".join(v.translate(_FULL_WIDTH).split()) if isinstance(v, str) else v)
 
 
 def _best_column(found: dict[str, pd.Series]) -> str:
@@ -412,6 +418,7 @@ def _unique_names(df: pd.DataFrame) -> pd.DataFrame:
 
 
 TITLES = "Titre de section"
+_FULL_WIDTH = {code: code - 0xFEE0 for code in range(0xFF01, 0xFF5F)}
 
 
 def _titles_to_column(df: pd.DataFrame) -> pd.DataFrame:
@@ -439,7 +446,7 @@ def _titles_to_column(df: pd.DataFrame) -> pd.DataFrame:
     rows = df[~lonely & (df.notna().sum(axis=1) > 0)].index
     if column[rows].nunique() < 2:
         return df
-    return df.assign(**{TITLES: column}).drop(index=titles.index).reset_index(drop=True)
+    return df.copy().assign(**{TITLES: column}).drop(index=titles.index).reset_index(drop=True)
 
 
 def _clean_frame(df: pd.DataFrame) -> pd.DataFrame:

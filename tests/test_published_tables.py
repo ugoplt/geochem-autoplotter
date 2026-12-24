@@ -1,4 +1,5 @@
 """What published data tables (Zenodo, CC-BY) do that tidy ones do not, in a few lines each."""
+import pandas as pd
 import pytest
 
 from geochem.aliases import recognize
@@ -19,7 +20,8 @@ def test_a_close_name_is_not_an_element(header):
 @pytest.mark.parametrize("header, expected", [
     ("SiO[2]", "SiO2"), ("Al[2]O[3]", "Al2O3"), ("Na_2O", "Na2O"), ("SiO2b", "SiO2"), ("K2O*", "K2O"),
     ("SR87_SR86", "87Sr/86Sr"), ("Nd143_Nd144", "143Nd/144Nd"), ("PB206_PB204", "206Pb/204Pb"),
-    ("epsilon_Nd_t", "eNd"), ("εNd(0)", "eNd"),
+    ("87Sr/86Sra", "87Sr/86Sr"), ("143Nd/144Nd(i)d", "143Nd/144Nd"), ("ƐNdc", "eNd"), ("ɛNd(t)", "eNd"),
+    ("Sample/Descrip/Ref", "Sample"), ("epsilon_Nd_t", "eNd"), ("εNd(0)", "eNd"),
     ("49Ti (ppm)", "Ti"), ("La139 ppm", "La"), ("238U [ppm]", "U"), ("177Hf (ppm)", "Hf"),
     ("Totoal", "Total"), ("SUM", "Total"), ("Lattitude", "Latitude"), ("Lithos Type", "Rock_type"),
     ("Loss on ignition (wt. %)", "LOI"), ("LOIb", "LOI"), ("[U]", "U"), ("Al2O3_wt_percent", "Al2O3"),
@@ -154,3 +156,41 @@ def test_many_other_sheets_make_one_remark(excel):
     others = {f"T{i}": [["Sample", "Y", "La"], [f"x{i}", 26, 15.2]] for i in range(6)}
     dataset = excel(Rocks=[["Sample", "SiO2", "MgO", "Sr"], ["A1", 55.1, 4.2, 410]], **others)
     assert len(dataset.notes) == 1 and all(name in dataset.notes[0] for name in others)
+
+
+# ── Which columns can color the points ────────────────────────────────────────
+
+def test_only_real_categories_color_the_points(csv):
+    from geochem.catalog import group_columns
+    dataset = csv("Sample,Pluton,Year,Station,SiO2,Sr err,Sb\n" + "".join(
+        f"A{i},P{i % 2},{2020 + i % 3},{i},{50 + i}.5,0.0{i % 2 + 1},{'<0.5' if i % 2 else 1.5}\n" for i in range(9)))
+    assert group_columns(dataset.canonical_df(keep=dataset.unknown)) == ["Sample", "Pluton", "Year"]
+
+
+def test_a_column_left_aside_never_replaces_the_one_used(csv):
+    dataset = csv("Sample,SiO2,Ba,Sr,Yb,Ba,Sr\n"
+                  "A1,55,0.06,0.067,2,600,670\nA2,56,0.09,0.046,2,900,460\nA3,57,0.08,0.05,2,800,500\n")
+    assert dataset.canonical_df(keep=dataset.unknown)["Ba"].tolist() == [600, 900, 800]
+
+
+def test_the_command_line_reads_the_sheet_asked_for(tmp_path, monkeypatch, capsys):
+    from geochem import cli
+    book = tmp_path / "t.xlsx"
+    with pd.ExcelWriter(book) as writer:
+        pd.DataFrame({"Sample": ["A1", "A2"], "SiO2": [55, 56], "MgO": [5, 4]}).to_excel(writer, sheet_name="Roches", index=False)
+        pd.DataFrame({"Sample": ["o1"], "NiO": [0.3]}).to_excel(writer, sheet_name="Olivine", index=False)
+    monkeypatch.setattr("sys.argv", ["geochem-autoplotter", str(book), "--summary", "--sheet", "Olivine"])
+    cli.main()
+    out = capsys.readouterr().out
+    assert "NiO" in out and "SiO2" not in out
+    monkeypatch.setattr("sys.argv", ["geochem-autoplotter", str(book), "--sheet", "Absente"])
+    with pytest.raises(SystemExit) as stop:
+        cli.main()
+    assert stop.value.code == 2
+
+
+def test_labels_are_clean_enough_for_a_legend(csv):
+    dataset = csv('Sample,Rock type,Pluton,SiO2\n"A\t1",Basalt ,Nord（a）,50\nA2,Basalt,"Nord  (a)",51\n')
+    df = dataset.canonical_df(keep=dataset.unknown)
+    assert df["Sample"].tolist() == ["A 1", "A2"] and set(df["Rock_type"]) == {"Basalt"}
+    assert df["Pluton"].tolist() == ["Nord(a)", "Nord (a)"]

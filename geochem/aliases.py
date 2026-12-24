@@ -241,6 +241,9 @@ _AGE_RE = re.compile(r"[aâ]ge[\s_]*(\(?ma\)?)?$")
 # "(87Sr/86Sr)i", "143Nd/144Nd initial"
 _RATIO_SUFFIX_RE = re.compile(r"(initial|init|measured|meas|i|m|t|0)$")
 
+# "SiO2b", "87Sr/86Sr(i)d", "K2O*": the note is under the table. Not h, FeOH is a formula
+_FOOTNOTE_RE = re.compile(r"[a-g*#†‡]$")
+
 
 def _recognize_laicpms(raw: str) -> str | None:
     """Recognize 'Mg24_ppm_mean'-style concentration headers → element symbol."""
@@ -262,9 +265,12 @@ def _recognize_mass(key: str) -> str | None:
 
 def _recognize_isotope_ratio(name: str) -> str | None:
     """Exact spellings only: 206Pb/238U or a ±2s column must not slip through."""
-    key = _RATIO_SUFFIX_RE.sub("", re.sub(r"[\s()\[\]_]", "", name))
-    hit = _REVERSE.get(key)
-    return hit if hit in ISOTOPE_RATIOS else None
+    key = re.sub(r"[\s()\[\]_]", "", name)
+    for spelling in (key, _FOOTNOTE_RE.sub("", key)):
+        hit = _REVERSE.get(spelling) or _REVERSE.get(_RATIO_SUFFIX_RE.sub("", spelling))
+        if hit in ISOTOPE_RATIOS:
+            return hit
+    return None
 
 
 def recognize(raw: str) -> str | None:
@@ -274,8 +280,9 @@ def recognize(raw: str) -> str | None:
     LA-ICP-MS pattern → typing errors in plain words.
     """
     name, unit = split_unit(raw)
-    if "/" in name:
-        return _recognize_isotope_ratio(name)
+    if "/" in name:                                              # "Sample/Spot"
+        first = _REVERSE.get(name.split("/")[0].strip())
+        return "Sample" if first == "Sample" else _recognize_isotope_ratio(name)
     if _AGE_RE.match(clean_text(raw)):
         return "Age"
     if any(tok in name for tok in _REJECT_SUBSTR):
@@ -291,10 +298,10 @@ def recognize(raw: str) -> str | None:
     hit = _recognize_laicpms(raw) or (_recognize_mass(key) if unit else None)
     if hit:
         return hit
-    # "SiO[2]", "SiO_2", and the mark of a footnote: "SiO2b", "K2O*"
+    # "SiO[2]", "SiO_2"
     formula = re.sub(r"(?<=[a-z])[\[_](\d)\]?", r"\1", key)
-    for oxide in (formula, re.sub(r"[a-d*#†‡]$", "", formula)):
-        if _REVERSE.get(oxide) in OXIDES | {"LOI"}:
+    for oxide in (formula, _FOOTNOTE_RE.sub("", formula)):
+        if _REVERSE.get(oxide) in OXIDES | {"LOI", "eNd"}:
             return _REVERSE[oxide]
     close = get_close_matches(key, _WORD_ALIASES, n=1, cutoff=0.82)
     return _REVERSE[close[0]] if close else None

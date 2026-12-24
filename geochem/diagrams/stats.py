@@ -16,6 +16,12 @@ from ..style import log_scale, no_minor_ticks, shared_legend, spans_orders
 _TEXT_META = {"Sample", "Rock_type"}
 
 
+def _short(name, longest=24) -> str:
+    """A name that fits under an axis: some groups are named by a whole sentence."""
+    name = str(name)
+    return name if len(name) <= longest else name[:longest - 1].rstrip(" ,;:-") + "…"
+
+
 def _numeric_cols(df: pd.DataFrame) -> list[str]:
     return [c for c in df.columns
             if c not in _TEXT_META and pd.api.types.is_numeric_dtype(df[c])]
@@ -97,7 +103,7 @@ def boxplot(df, group_col=None, elements=None, log="auto", figsize=None) -> plt.
             bp = ax.boxplot(data, patch_artist=True, showfliers=True, medianprops=median,
                             flierprops=fliers)
             # not the labels= argument: renamed in matplotlib 3.9, then removed
-            ax.set_xticks(range(1, len(groups) + 1), [str(g) for g in groups])
+            ax.set_xticks(range(1, len(groups) + 1), [_short(g) for g in groups])
             for patch, (g, c) in zip(bp["boxes"], groups.items()):
                 patch.set(facecolor=c, alpha=0.6, gid=f"group:{g}")
             ax.tick_params(axis="x", labelrotation=45, labelsize=7)
@@ -187,7 +193,7 @@ def violin(df, group_col=None, elements=None, show_points=True,
                 pc.set(facecolor=c, alpha=0.45, gid=f"group:{g}")
                 _jitter(ax, k, d, c, g)
             ax.set_xticks(range(1, len(present) + 1))
-            ax.set_xticklabels([str(g) for g in present], rotation=45, fontsize=7)
+            ax.set_xticklabels([_short(g) for g in present], rotation=45, fontsize=7)
         else:
             d = _prep(colvals, use_log)
             if len(d) > 1:
@@ -515,7 +521,7 @@ def dendrogram(df, group_col=None, figsize=(10, 5)) -> plt.Figure:
 
     fig, ax = plt.subplots(figsize=figsize)
     merged = {"truncate_mode": "lastp", "p": _MAX_LEAVES} if len(sub) > _MAX_LEAVES else {}
-    scipy_dendro(Z, labels=labels, ax=ax, leaf_rotation=90, leaf_font_size=7, **merged)
+    scipy_dendro(Z, labels=[_short(name) for name in labels], ax=ax, leaf_rotation=90, leaf_font_size=7, **merged)
     ax.set_ylabel("Distance (Ward)")
     ax.set_title(f"Hierarchical clustering (n = {len(sub)}/{len(df)})")
     fig.tight_layout()
