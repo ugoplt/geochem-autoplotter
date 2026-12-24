@@ -16,13 +16,14 @@ import pytest
 from matplotlib.colors import to_rgb
 
 import geochem
+from geochem.aliases import ALIASES
 from geochem.catalog import DIAGRAMS, FILL_LABELS, SHAPE_LABELS
 from geochem.diagrams.normalization import CHONDRITE_MCDONOUGH1995
 from geochem.markers import FILLS, SHAPES
 from stress_test import _load, gen_datasets
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "web"))
-from studio import EXAMPLES, Studio, clean_settings, symbols            # noqa: E402
+from studio import EXAMPLES, OPTIONS, Studio, clean_settings, symbols            # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -70,7 +71,7 @@ def test_the_reading_is_reported():
     d = table("Analyte Symbol,SiO2,Na2O,K2O,Truc\nDetection Limit,0.01,0.01,0.01,\n"
               "R1,55.1,3.2,<0.01,a\nR2,61.3,3.5,2.1,b\n").describe()
     assert d["rows"] == 2 and any("Detection Limit" in n for n in d["notes"])
-    assert {"raw": "Truc", "name": None, "unit": ""} in d["columns"]
+    assert [c["name"] for c in d["columns"]] == ["Sample", "SiO2", "Na2O", "K2O", None]
 
 
 @pytest.mark.parametrize("name, text", [("t.csv", "nom,lieu\nx,y\n"), ("t.xlsx", "pas un classeur"), ("t.csv", "")])
@@ -516,3 +517,71 @@ def test_samples_without_names_are_called_by_their_line():
     s = {"names": True, "points": {"0": {"removed": True}}}
     with studio._figure("TAS", s) as (fig, *_):
         assert {"4", "5"} <= {t.get_text() for t in fig.axes[0].texts}
+
+
+# ── Columns read otherwise ──────────────────────────────────────────────────────
+
+SPANISH = "Muestra,Tipo,SiO2,Sodio,Potasio,Zr\nA,x,50,2,1,9\nB,x,60,3,2,8\nC,y,70,4,3,7\nD,y,,,,\n"
+
+
+def column(studio, raw):
+    return next(c for c in studio.describe()["columns"] if c["raw"] == raw)
+
+
+def test_the_page_can_correct_a_column():
+    studio = table(SPANISH)
+    assert studio.why_not("TAS", studio.settings) == "Il manque Na2O, K2O"
+    assert column(studio, "Sodio") == {"raw": "Sodio", "name": None, "unit": "", "used": False,
+                                       "changed": False, "examples": ["2", "3", "4"]}
+    fixed, settings = studio.read_as({"Sodio": {"name": "Na2O"}, "Potasio": {"name": "K2O", "unit": "ppm"}}, {})
+    assert fixed.why_not("TAS", settings) is None
+    assert column(fixed, "Potasio") == {"raw": "Potasio", "name": "K2O", "unit": "ppm", "used": True,
+                                        "changed": True, "examples": ["1", "2", "3"]}
+    # a second correction starts again from the automatic reading
+    again, _ = fixed.read_as({"Sodio": {"name": "Na2O"}}, {})
+    assert column(again, "Potasio")["name"] is None and column(again, "Sodio")["name"] == "Na2O"
+
+
+def test_the_settings_and_the_points_survive_a_correction():
+    studio = table("Sample,Zircono,SiO2,MgO,CaO\nA,9,,,\nB,8,50,5,9\nC,7,60,3,8\nD,6,70,2,7\n")
+    assert studio.describe()["names"] == ["B", "C", "D"]
+    mine = {"title_size": 20, "points": {"1": {"color": "#ff0000"}}}
+    fixed, settings = studio.read_as({"Zircono": {"name": "Zr"}}, mine)
+    assert fixed.describe()["names"] == ["A", "B", "C", "D"]
+    assert settings["title_size"] == 20 and settings["points"] == {"2": {"color": "#ff0000"}}
+
+
+def test_a_table_that_nobody_recognizes_can_be_opened():
+    studio = table("Uno;Dos;Tres\n50;2;1\n60;3;2\n70;4;3\n")
+    about = studio.describe()
+    assert about["first"] is None and not any(c["name"] for c in about["columns"])
+    fixed, _ = studio.read_as({"Uno": {"name": "SiO2"}, "Dos": {"name": "Na2O"}, "Tres": {"name": "K2O"}}, {})
+    assert fixed.describe()["first"] and fixed.describe()["names"] == ["2", "3", "4"]
+
+
+def test_a_reading_without_any_diagram_is_refused():
+    studio = table(SPANISH)
+    with pytest.raises(ValueError, match="aucun diagramme"):
+        studio.read_as({raw: {"name": None} for raw in ("SiO2", "Zr")}, {})
+
+
+def test_every_example_can_be_corrected():
+    for name in [*EXAMPLES, "zircons"]:
+        studio = Studio.example(name)
+        raw = next(c["raw"] for c in studio.describe()["columns"] if c["name"] not in (None, "Sample", "Age"))
+        fixed, _ = studio.read_as({raw: {"name": None}}, studio.settings)
+        assert column(fixed, raw)["name"] is None
+        assert len(fixed.describe()["names"]) == len(studio.describe()["names"])
+        assert fixed.settings["iso_by_group"] == studio.settings["iso_by_group"]
+
+
+def test_the_archive_says_how_the_columns_were_read():
+    fixed, _ = table(SPANISH).read_as({"Sodio": {"name": "Na2O"}, "Zr": {"name": None}}, {})
+    with zipfile.ZipFile(io.BytesIO(fixed.archive({"formats": ["svg"]}))) as z:
+        assert z.read("lecture_corrigee.txt").decode().splitlines() == [
+            "« Sodio » : lue comme Na2O, en wt%", "« Zr » : pas lue"]
+
+
+def test_the_page_offers_every_name_once():
+    names = [code for _, choices in OPTIONS["names"] for _, code in choices]
+    assert len(names) == len(set(names)) and set(names) == set(ALIASES)

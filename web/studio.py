@@ -25,6 +25,7 @@ import pandas as pd
 from matplotlib.collections import PathCollection
 
 import geochem
+from geochem.aliases import ALIASES
 from geochem.catalog import (
     CROWDED, DIAGRAMS, EXPORT_FORMATS, FILL_LABELS, MAX_NAMES, OUTLINES, PALETTE_LABELS,
     SHAPE_LABELS, file_name, group_columns,
@@ -42,8 +43,11 @@ from geochem.diagrams.zircon import delta_fmq, ti_in_zircon
 from geochem.initial import BABI, EARTH_AGE, ND, SR, initial_ratios, missing_for_age
 from geochem.isochron import SYSTEMS, isochron_data, usable_points
 from geochem.markers import symbol_chart
-from geochem.recognizer import TITLES
+from geochem.recognizer import (
+    ISOTOPES, MAJOR_OXIDES, METADATA, REE, TITLES, TRACES, _coerce_numeric,
+)
 from geochem.style import palette_colors
+from geochem.units import TO_PPM
 
 SHAPES, FILLS = list(SHAPE_LABELS.values()), list(FILL_LABELS.values())
 FONTS = ["sans-serif", "serif"]          # the only ones a browser has for matplotlib
@@ -191,16 +195,28 @@ def plain_label(text: str) -> str:
                   if "$" in text else text).replace("\n", " ").strip()
 
 
+def _written(value) -> str:
+    """A cell as the file shows it."""
+    return f"{value:.12g}" if isinstance(value, (float, np.floating)) else str(value).strip()
+
+
 # ── One open table ──────────────────────────────────────────────────────────────
 
 class Studio:
-    def __init__(self, dataset, df, group=None):
-        """df : canonical_df(reset=False), its index says where each row is in the dataset"""
+    def __init__(self, dataset, df=None, group=None, build=None):
+        """
+        build : dataset → canonical_df(reset=False), whose index says where each row is in
+                the dataset; read_as() uses it again. df : its result, when already there.
+        """
+        self.build = build or (lambda data: data.canonical_df(keep=data.unknown, reset=False))
+        df = self.build(dataset) if df is None else df
+        self.automatic, self.changes, self.group = dataset, {}, group
         self.dataset, self.df, self.rows = dataset, df.reset_index(drop=True), list(df.index)
         df = self.df
         self.lines = [dataset.lines[i] if i < len(dataset.lines) else None for i in self.rows]
         self.initial = dataset.initial           # isotope columns already at the age of the rocks
         self.source = None                       # (name, bytes) of a file, to read another sheet
+        self.columns = self._columns()
         found = group_columns(df)
         self.settings = default_settings(
             df, next((g for g in (group, "Rock_type", "Group", TITLES) if g in found), None))
@@ -210,14 +226,14 @@ class Studio:
     def example(cls, name):
         if name == "zircons":
             from examples import zircon_alaska
-            grains = zircon_alaska.load_grains()
-            return cls(grains, zircon_alaska.load_zircons(grains, reset=False), "Période")
+            return cls(zircon_alaska.load_grains(), group="Période",
+                       build=lambda grains: zircon_alaska.load_zircons(grains, reset=False))
         rocks = geochem.load(ROOT / "examples" / "published" / EXAMPLES[name])
         if name == "arizona_micas":                  # five rocks, each with its own age
-            studio = cls(rocks, rocks.canonical_df(keep=["Mineral"], reset=False), "Sample")
+            studio = cls(rocks, group="Sample", build=lambda data: data.canonical_df(keep=["Mineral"], reset=False))
             studio.settings["iso_by_group"] = True
             return studio
-        return cls(rocks, rocks.canonical_df(keep=rocks.unknown, reset=False))
+        return cls(rocks)
 
     @classmethod
     def read(cls, name: str, data: bytes, sheet: str | None = None):
@@ -231,10 +247,11 @@ class Studio:
                                  "Ouvre-le dans ton tableur et enregistre-le en .xlsx ou en .csv.") from e
             except Exception as e:
                 raise ValueError(f"Impossible de lire ce fichier : {e}") from e
-        if all(c.group in ("metadata", "unknown") for c in dataset.columns):
+        numbers = sum(bool(_coerce_numeric(dataset.df[c.raw_name]).notna().any()) for c in dataset.columns)
+        if all(c.group in ("metadata", "unknown") for c in dataset.columns) and numbers < 2:
             raise ValueError("Aucune colonne reconnue : il faut une ligne d'en-têtes avec le nom "
                              "des oxydes ou des éléments (SiO2, La, Sr…).")
-        studio = cls(dataset, dataset.canonical_df(keep=dataset.unknown, reset=False))
+        studio = cls(dataset)
         studio.source = name, data
         return studio
 
@@ -244,6 +261,40 @@ class Studio:
         if studio.describe()["first"] is None:
             raise ValueError(f"Feuille « {sheet} » : aucun diagramme n'est possible")
         return studio
+
+    def read_as(self, changes: dict, settings: dict) -> tuple["Studio", dict]:
+        """
+        The table with these columns read otherwise than automatically, {header: {"name", "unit"}},
+        and the settings of the page for it: the rows of the chosen points may have moved.
+        """
+        def reading(dataset):
+            return {c.raw_name: (c.canonical, c.unit) for c in dataset.columns}
+
+        before = reading(self.automatic)
+        wanted = {raw: (c.get("name"), c.get("unit")) for raw, c in changes.items()}
+        after = reading(self.automatic.read_as(wanted))
+        real = {raw: after[raw] for raw in wanted if after[raw] != before[raw]}
+        try:
+            studio = Studio(self.automatic.read_as({raw: wanted[raw] for raw in real}), None, self.group, self.build)
+        except KeyError as e:
+            raise ValueError(f"Cet exemple a besoin de sa colonne {e}") from e
+        studio.automatic, studio.changes, studio.source = self.automatic, real, self.source
+        studio.columns = studio._columns()
+        studio.settings["iso_by_group"] = self.settings["iso_by_group"]
+        place = {row: i for i, row in enumerate(studio.rows)}
+        points = {str(place[self.rows[int(r)]]): own for r, own in self.usable(settings)["points"].items()
+                  if self.rows[int(r)] in place}
+        settings = studio.usable({**settings, "points": points})
+        if studio.describe(settings)["first"] is None:
+            raise ValueError("Avec cette lecture, aucun diagramme n'est possible")
+        return studio, settings
+
+    def _columns(self) -> list[dict]:
+        used = self.dataset.used
+        return [{"raw": str(c.raw_name), "name": c.canonical, "unit": c.unit or "", "used": c.raw_name in used,
+                 "changed": c.raw_name in self.changes,
+                 "examples": [_written(v) for v in self.dataset.df[c.raw_name].dropna().head(3)]}
+                for c in self.dataset.columns]
 
     def describe(self, settings=None) -> dict:
         """What the page shows around the figure, as plain JSON."""
@@ -256,8 +307,7 @@ class Studio:
         possible = [d["name"] for d in diagrams if d["why"] is None]
         return {
             "rows": len(self.df),
-            "columns": [{"raw": str(c.raw_name), "name": c.canonical, "unit": c.unit or ""}
-                        for c in self.dataset.columns],
+            "columns": self.columns,
             "notes": list(self.dataset.notes),
             "sheet": self.dataset.sheet,
             "sheets": self.dataset.sheets,
@@ -285,11 +335,8 @@ class Studio:
         cells = self.dataset.df.iloc[self.rows[row]]
         units = {c.raw_name: c.unit for c in self.dataset.columns}
 
-        def text(value):
-            return f"{value:.12g}" if isinstance(value, (float, np.floating)) else str(value).strip()
-
-        return [[str(name), text(value), "" if units.get(name) == "ratio" else units.get(name) or ""]
-                for name, value in cells.items() if pd.notna(value) and text(value)]
+        return [[str(name), _written(value), "" if units.get(name) == "ratio" else units.get(name) or ""]
+                for name, value in cells.items() if pd.notna(value) and _written(value)]
 
     def usable(self, settings) -> dict:
         s = clean_settings(settings, self.settings, self.df)
@@ -649,6 +696,11 @@ class Studio:
                 z.writestr("analyses_retirees.txt", "\n".join(
                     f"{names[r]} ({where} {self.lines[r]})" if self.lines[r] else names[r]
                     for r in sorted(removed)))
+            if self.changes:
+                z.writestr("lecture_corrigee.txt", "\n".join(
+                    f"« {raw} » : " + ("pas lue" if name is None else f"lue comme {name}"
+                                       + (f", en {unit}" if unit in TO_PPM else ""))
+                    for raw, (name, unit) in self.changes.items()))
             if failed:
                 z.writestr("figures_manquantes.txt", "\n".join(failed))
         return out.getvalue()
@@ -666,7 +718,18 @@ def symbols() -> bytes:
     return out.getvalue()
 
 
+def _name_choices() -> list:
+    """[[family, [[label, canonical name], …]], …] : what a column can be read as."""
+    labels = {"Sample": "Nom de l'échantillon", "Rock_type": "Lithologie", "Age": "Âge (Ma)", "LOI": "Perte au feu",
+              "FeOT": "FeO total", "Fe2O3T": "Fe2O3 total", "eNd": "εNd", "eSr": "εSr"}
+    families = {"Échantillon": METADATA, "Majeurs": MAJOR_OXIDES, "Terres rares": REE, "Traces": TRACES,
+                "Rapports isotopiques": ISOTOPES}
+    return [[family, [[labels.get(name, name), name] for name in (ALIASES if family != "Traces" else sorted(names))
+                      if name in names]] for family, names in families.items()]
+
+
 OPTIONS = {
+    "names": _name_choices(), "units": list(TO_PPM),
     "palettes": [[label, name, [matplotlib.colors.to_hex(c) for c in palette_colors(name, 6)]]
                  for name, label in PALETTE_LABELS.items()],
     "shapes": [[label, code] for label, code in SHAPE_LABELS.items()],

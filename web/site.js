@@ -77,8 +77,8 @@ function showStage() {
 
 let info, settings, current, fileName;
 
-function openError(text) {
-  $("#open-error").textContent = text || "";
+function openError(text, button) {
+  $("#open-error").replaceChildren(...[text, button].filter(Boolean));
   $("#open-error").hidden = !text;
 }
 
@@ -104,9 +104,10 @@ async function open(request, label) {
     info = await ask("open", request);
     settings = info.settings;
     fileName = label;
-    if (!info.first) throw Error("Ce tableau est lu, mais aucun diagramme n’est possible : "
-      + "il faut au moins deux éléments ou oxydes, avec des valeurs.");
-    showTool();
+    if (info.first) showTool();
+    else openError(info.columns.some(c => c.name) ? "Ce tableau est lu, mais aucun diagramme n’est possible : "
+      + "il faut au moins deux éléments ou oxydes, avec des valeurs. "
+      : "Aucune colonne reconnue. ", el("button", { className: "link", onclick: showReading }, "Indiquer ce que sont les colonnes"));
   } catch (e) {
     openError(e.message);
   } finally {
@@ -201,7 +202,8 @@ $("#sheet select").onchange = async e => {
 function showNotes() {
   const known = info.columns.filter(c => c.name).length, all = info.columns.length;
   $("#file-summary").textContent = `${info.rows} analyses, `
-    + (known === all ? `${all} colonnes reconnues` : `${known} colonnes reconnues sur ${all}`);
+    + `${known} colonne${known > 1 ? "s reconnues" : " reconnue"}${known === all ? "" : ` sur ${all}`}`;
+  $("#file-summary").title = "Voir ou corriger la lecture des colonnes";
   $("#file-summary").onclick = showReading;
   $("#notes").hidden = !info.notes.length;
   $("#notes").replaceChildren(
@@ -211,14 +213,77 @@ function showNotes() {
     el("button", { className: "link", onclick: () => { $("#notes").hidden = true; } }, "Masquer"));
 }
 
+/** How each column was read, and the means to correct it. */
 function showReading() {
-  dialog(
+  const changes = new Map(info.columns.filter(c => c.changed).map(c => [c.raw, { name: c.name, unit: options.units.includes(c.unit) ? c.unit : null }]));
+  const wrong = el("p", { className: "error", role: "alert", hidden: true });
+  const apply = async (wanted, button) => {
+    button.disabled = true;
+    wrong.hidden = true;
+    try {
+      info = await ask("read_as", { changes: JSON.stringify(Object.fromEntries(wanted)), settings: JSON.stringify(settings) });
+      const opened = !$("#tool").hidden;
+      settings = info.settings;
+      $("#info").close();
+      if (opened) afterReading(); else { openError(); showTool(); }
+      say(wanted.size ? "Colonnes corrigées." : "Lecture automatique reprise.");
+    } catch (e) {
+      wrong.textContent = `${e.message.replace(/\.$/, "")}.`;
+      wrong.hidden = false;
+      button.disabled = false;
+    }
+  };
+  const main = el("button", { className: "main", disabled: true, onclick: () => apply(changes, main) }, "Appliquer");
+
+  const row = c => {
+    const unit = select([["Automatique", null], ...options.units.map(u => [u, u])], c.unit || null, v => edit({ unit: v }),
+      { "aria-label": `Unité de ${c.raw}` });
+    const edit = patch => {
+      changes.set(c.raw, { name: name.value || null, unit: unit.hidden ? null : options.units[unit.selectedIndex - 1] ?? null, ...patch });
+      main.disabled = false;
+    };
+    const measured = code => options.names.some(([family, names]) =>
+      ["Majeurs", "Terres rares", "Traces"].includes(family) && names.some(([, n]) => n === code) && code !== "Total");
+    const name = el("select", { "aria-label": `Lue comme, pour ${c.raw}`, onchange: () => {
+      unit.selectedIndex = 0;                     // the unit of another name means nothing here
+      unit.hidden = !measured(name.value);
+      edit({});
+    } }, el("option", { value: "" }, "Pas lue"),
+      ...options.names.map(([family, names]) => el("optgroup", { label: family },
+        ...names.map(([label, code]) => el("option", { value: code }, label)))));
+    name.value = c.name || "";
+    unit.hidden = !measured(c.name);
+    return el("tr", { className: c.changed ? "changed" : "" },
+      el("td", {}, el("b", {}, c.raw), el("small", {}, c.examples.join(" ; "))),
+      el("td", {}, name, c.name && !c.used ? el("small", {}, "Pas utilisée : une autre colonne l’est à sa place.") : null),
+      el("td", {}, unit));
+  };
+  const table = (title, columns) => columns.length ? [el("h3", {}, `${title} (${columns.length})`), el("table", { className: "reading" },
+    el("thead", {}, el("tr", {}, ...["Colonne du fichier", "Lue comme", "Unité"].map(t => el("th", {}, t)))),
+    el("tbody", {}, ...columns.map(row)))] : [];
+  dialog(...[
     el("h2", {}, "Lecture du fichier"),
-    info.notes.length ? el("ul", {}, ...info.notes.map(n => el("li", {}, n))) : el("p", {}, "Rien n’a été retiré."),
-    el("table", {},
-      el("thead", {}, el("tr", {}, ...["Colonne", "Lue comme", "Unité"].map(t => el("th", {}, t)))),
-      el("tbody", {}, ...info.columns.map(c =>
-        el("tr", {}, el("td", {}, c.raw), el("td", {}, c.name || "non reconnue"), el("td", {}, c.unit))))));
+    info.notes.length ? el("ul", {}, ...info.notes.map(n => el("li", {}, n))) : null,
+    el("p", {}, "Une colonne est mal lue ? Choisis ce qu’elle contient, et son unité. Ton fichier ne change pas. "
+      + "Une colonne « Pas lue » peut quand même servir à colorer les points."),
+    ...table("Pas reconnues", info.columns.filter(c => !c.name)),
+    ...table("Reconnues", info.columns.filter(c => c.name)),
+    el("div", { className: "apply" }, wrong, main,
+      info.columns.some(c => c.changed) ? el("button", { className: "link", onclick: e => apply(new Map(), e.currentTarget) },
+        "Reprendre la lecture automatique") : null),
+  ].filter(Boolean));
+}
+
+/** Same table, other columns: the diagram, the settings and the chosen points stay when they can. */
+function afterReading() {
+  if (info.diagrams.find(d => d.name === current).why) current = info.first;
+  past = [];                                      // their rows and columns may no longer exist
+  future = [];
+  picked = [];
+  adding = false;
+  showNotes();
+  buildPanel();
+  refresh();
 }
 
 // ── List of diagrams ─────────────────────────────────────────────────────────

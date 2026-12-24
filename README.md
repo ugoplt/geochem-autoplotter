@@ -14,6 +14,8 @@ Un clic sur un point ouvre sa fiche : nom, ligne dans le fichier, valeurs telles
 qu'écrites. Le point y change de couleur, de forme, d'intérieur ou de taille, ou sort des
 figures et des calculs (médianes, isochrones, ACP). Maj + clic en choisit plusieurs, et un
 échantillon se cherche aussi par son nom ou son numéro de ligne.
+Une colonne mal reconnue se corrige d'un clic sur le résumé du fichier : ce qu'elle
+contient et son unité.
 
 ## Fonctionnalités
 
@@ -57,7 +59,7 @@ streamlit run app.py
 ```
 
 L'application locale offre les diagrammes et les réglages du site, sauf le choix d'un
-point sur la figure.
+point sur la figure et la correction des colonnes.
 Upload d'un tableur → reconnaissance des colonnes → aperçu des diagrammes
 disponibles, par catégorie (Majeurs, Terres rares, Multi-éléments, Traces, Isotopes,
 Fertilité, Statistiques). Contrôles de mise en forme dans la barre latérale (titre, police,
@@ -93,6 +95,9 @@ import geochem
 
 ds = geochem.load("data.xlsx")
 print(ds.summary())                      # rapport de reconnaissance
+
+# Une colonne mal lue ? Dire ce qu'elle contient, et son unité si l'en-tête ne la donne pas
+ds = ds.read_as({"Zirconio": "Zr", "Ba": ("Ba", "wt%"), "Total": None})   # None : pas lue
 
 # Auto : tous les diagrammes
 geochem.diagrams.auto_plot_all(ds, output_dir="figures", group_col="Lithologie")

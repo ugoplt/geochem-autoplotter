@@ -153,6 +153,16 @@ dialog ul { padding-left: 1.1em; margin: .4rem 0 }
 dialog img { width: 100% }
 dialog table { border-collapse: collapse; width: 100%; font-size: .95rem }
 dialog th, dialog td { text-align: left; padding: .28em .6em .28em 0; border-bottom: 1px solid var(--rule); overflow-wrap: anywhere }
+dialog table.reading { table-layout: fixed }
+.reading th:nth-child(2) { width: 38% }
+.reading th:last-child { width: 24% }
+.reading td { vertical-align: top; padding-block: .45em }
+.reading td b { display: block; font-weight: 550 }
+.reading small { display: block; color: var(--quiet); font-size: .9rem; line-height: 1.3 }
+.reading select { width: 100%; padding: .35em .3em; border: 1.5px solid var(--line); border-radius: 6px; background: #fff }
+.reading .changed td:first-child { box-shadow: inset 4px 0 var(--pick); padding-left: .7em }
+.apply { position: sticky; bottom: -26px; background: #fff; border-top: 1px solid var(--rule); padding: 14px 0; margin-top: 1rem; display: flex; align-items: center; flex-wrap: wrap; gap: 12px 20px }
+.apply .error { flex-basis: 100%; margin: 0 }
 #info-close { margin-top: 1.2rem }
 
 @media (max-width: 960px) {
