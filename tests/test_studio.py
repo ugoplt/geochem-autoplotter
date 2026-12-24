@@ -175,10 +175,10 @@ def test_every_example_is_credited():
     page = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
     credits = (ROOT / "examples" / "published" / "README.md").read_text(encoding="utf-8")
     dois = re.findall(r"https://doi.org/(10\.\S+)", credits)
-    assert len(dois) == 5 and all(f"https://doi.org/{doi}" in page for doi in dois)
+    assert len(dois) == 6 and all(f"https://doi.org/{doi}" in page for doi in dois)
     assert set(re.findall(r'data-example="(\w+)"', page)) == {
-        "grand_canyon", "arizona", "oman", "arizona_micas", "zircons", "stockholm"}
-    for name in ("grand_canyon", "arizona", "oman", "arizona_micas", "zircons", "stockholm"):
+        "grand_canyon", "arizona", "oman", "arizona_micas", "zircons", "stockholm", "yucatan"}
+    for name in ("grand_canyon", "arizona", "oman", "arizona_micas", "zircons", "stockholm", "yucatan"):
         assert name in (ROOT / "web" / "site.js").read_text(encoding="utf-8")
 
 
@@ -331,19 +331,19 @@ def test_all_figures_in_one_zip(rocks):
     seen = []
     data = rocks.archive({**rocks.settings, "formats": ["png"], "dpi": 72}, lambda i, n: seen.append((i, n)))
     names = zipfile.ZipFile(io.BytesIO(data)).namelist()
-    assert len(names) == 34 == len(set(names)) and "Majeurs/TAS.png" in names
-    assert all(n.isascii() for n in names) and seen[-1] == (34, 34)
+    assert len(names) == 37 == len(set(names)) and "Majeurs/TAS.png" in names
+    assert all(n.isascii() for n in names) and seen[-1] == (37, 37)
 
 
 def test_the_symbols_can_be_seen():
     assert symbols().startswith(b"\x89PNG")
 
 
-def test_scipy_is_only_needed_by_the_dendrogram(rocks):
-    """The page loads scipy (the heaviest package) for this diagram alone."""
+def test_scipy_is_only_needed_by_the_dendrogram_and_the_isochrons(rocks):
+    """The page loads scipy (the heaviest package) for these diagrams alone."""
     with patch.dict(sys.modules, {"scipy": None, "scipy.cluster.hierarchy": None}):
         for name in DIAGRAMS:
-            if rocks.why_not(name, rocks.settings) is None and name != "Dendrogramme":
+            if rocks.why_not(name, rocks.settings) is None and name != "Dendrogramme" and not name.startswith("Isochrone"):
                 with patch("matplotlib.figure.Figure.savefig"):
                     rocks.draw(name, rocks.settings)
 
@@ -751,3 +751,60 @@ def test_the_titles_go_in_a_band_on_demand(rocks, name):
     bands = lambda fig: [a for a in fig.findobj(plt.Rectangle) if a.get_gid() == "band"]
     assert not bands(drawn(rocks, name))
     assert bands(drawn(rocks, name, look="band", band_color="#aabbcc"))
+
+
+# ── Environnement ─────────────────────────────────────────────────────────────
+
+POLLUTION = ["Facteur d'enrichissement", "Géoaccumulation (Igeo)", "Contamination (CF, PLI)"]
+WATER = ["Piper", "Schoeller", "Gibbs", "Balance ionique"]
+
+
+@pytest.fixture(scope="module")
+def waters():
+    return Studio.example("yucatan")
+
+
+def test_the_waters_open_on_piper(waters):
+    info = waters.describe()
+    assert info["first"] == "Piper" and info["settings"]["group"] == "Zone" and info["rows"] == 359
+    why = {d["name"]: d["why"] for d in info["diagrams"]}
+    assert not any(why[name] for name in WATER) and all("sols" in why[name] for name in POLLUTION)
+    for name in WATER:
+        assert waters.draw(name, waters.settings)[:4] == b"\x89PNG"
+
+
+def test_a_water_is_clicked_in_piper(waters):
+    _, places = waters.show("Piper", waters.settings)
+    assert {p[2] for p in places["points"]} == set(range(359)) and len(places["points"]) == 3 * 359
+
+
+def test_the_pollution_of_cores(cores):
+    for name in POLLUTION:
+        for change in ({}, {"background": "deepest"}, {"metals": ["Pb", "Zn"]}, {"reference": "Fe"}, {"look": "simple"}):
+            settings = cores.usable({**cores.settings, **change})
+            assert cores.why_not(name, settings) is None
+            _, places = cores.show(name, settings)
+            assert {p[2] for p in places["points"]} == set(range(201))
+    info = cores.describe()
+    assert info["references"] == ["Al", "Fe"] and "Pb" in info["metals"] and info["levels"]
+    assert "ions" not in str(info["diagrams"]) and "HCO3" in cores.why_not("Piper", cores.settings)
+
+
+@pytest.mark.parametrize("table, settings, expected", [
+    ("Sample,Pb,Zn\nA,12,50\nB,30,80\n", {}, "taille des grains"),
+    ("Sample,Pb,Al\nA,12,7.5\nB,30,8.1\n", {}, "unité"),
+    ("Sample,Pb (ppm),Al (wt%)\nA,12,7.5\nB,30,8.1\n", {"background": "deepest"}, "profondeur"),
+    ("Sample,SiO2,Al2O3\nA,52,15\nB,60,16\n", {}, "métal"),
+    ("Sample,Pb (ppm),Al (wt%)\nA,12,7.5\nB,30,8.1\n", {"reference": "Fe"}, "Fe"),
+    ("Sample,Pb (ppm),Al (wt%)\nA,0,7.5\nB,0,8.1\n", {}, "métal")])
+def test_why_no_enrichment(table, settings, expected):
+    studio = Studio.read("t.csv", table.encode())
+    settings = studio.usable({**studio.settings, **settings})
+    assert expected in studio.why_not(POLLUTION[0], settings)
+    with pytest.raises(ValueError):
+        studio.draw(POLLUTION[0], settings)
+
+
+def test_piper_with_an_empty_ion():
+    studio = Studio.read("t.csv", b"Sample,Ca (mg/L),Mg (mg/L),Na (mg/L),HCO3 (mg/L),SO4 (mg/L),Cl (mg/L)\nA,40,5,9,120,,8\nB,50,6,3,130,,4\n")
+    assert "SO4" in studio.why_not("Piper", studio.settings) and studio.why_not("Gibbs", studio.settings) is None

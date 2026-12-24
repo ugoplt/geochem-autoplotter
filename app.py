@@ -25,9 +25,10 @@ from geochem.catalog import (
     OUTLINES, PALETTE_LABELS, SHAPE_LABELS, file_name, group_columns,
 )
 from geochem.diagrams import (
-    boxplot, density_scatter, depth_profile, histogram, measured_vs_recommended, pca_biplot, rb_sr_isochron,
+    boxplot, contamination, density_scatter, depth_profile, enrichment_factor, geoaccumulation, histogram, measured_vs_recommended, pca_biplot, rb_sr_isochron,
     ree_normalized, scatter_matrix, sm_nd_isochron, spider_normalized, sr_nd, violin,
 )
+from geochem.diagrams.environment import BACKGROUNDS, DEEPEST, metals_of, references_of
 from geochem.diagrams.profile import BAND, profile_columns
 from geochem.diagrams.standards import REE_STANDARDS, SPIDER_STANDARDS, STANDARDS
 from geochem.customize import customize, PlotConfig
@@ -52,6 +53,7 @@ EXAMPLES = {"Roches totales": ("Rock_type", "Majeurs"),
             "Ophiolite d'Oman": ("Rock_type", "Majeurs"),
             "Isochrones d'Arizona": ("Sample", "Isotopes"),
             "Carottes de sédiments": ("Site", "Coupes et carottes"),
+            "Eaux du Yucatán": ("Zone", "Environnement : eaux"),
             "Zircons d'Alaska (USGS)": ("Période", "Fertilité")}
 
 # Published tables, credited in examples/published/README.md: (file, credit)
@@ -66,6 +68,8 @@ PUBLISHED = {
                              "(https://doi.org/10.5281/zenodo.13763104)"),
     "Carottes de sédiments": ("stockholm_sediments.csv", "9 carottes côtières : Paul et al. (2024), CC BY 4.0, "
                               "[doi:10.5281/zenodo.12759164](https://doi.org/10.5281/zenodo.12759164)"),
+    "Eaux du Yucatán": ("yucatan_groundwater.csv", "359 eaux : Narvaez-Montoya et al. (2025), CC BY 4.0, "
+                        "[doi:10.5281/zenodo.15604505](https://doi.org/10.5281/zenodo.15604505)"),
     "Ophiolite d'Oman": ("oman_ophiolite.csv", "66 roches : VanTongeren et al. (2021), CC0, "
                          "[doi:10.5061/dryad.c59zw3r6v](https://doi.org/10.5061/dryad.c59zw3r6v)"),
 }
@@ -428,6 +432,17 @@ with st.sidebar:
                                  help="Une profondeur ou un intervalle, puis son nom.")
             options[depth_profile] = {"unit": dataset.level_unit, "only": core, "elements": columns,
                                       "marks": marks, "band": band_color}
+    if metals_of(df) and "HCO3" not in df:
+        with st.expander("Pollution des sols et sédiments"):
+            background = st.selectbox(
+                "Fond géochimique", [*BACKGROUNDS, *([DEEPEST] if {"Depth", "Height"} & set(df) else [])], key="background",
+                format_func=lambda b: "Fond de chaque carotte" if b == DEEPEST else BACKGROUNDS[b].label)
+            reference = st.selectbox("Élément de référence", [None, *references_of(df)], key="reference",
+                                     format_func=lambda e: e or "Automatique",
+                                     help="Pour le facteur d'enrichissement : corrige de la taille des grains.")
+            metals = st.multiselect("Métaux (vide : tous)", metals_of(df, background), key="metals")
+            shared = {"background": background, "elements": metals}
+            options |= {enrichment_factor: {**shared, "reference": reference}, geoaccumulation: shared, contamination: shared}
     with st.expander("Légende"):
         legend_loc = kept_choice("Position de la légende", "legend_loc",
                                  ["best", "upper right", "upper left",
