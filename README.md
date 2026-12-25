@@ -1,8 +1,10 @@
-# geochem-autoplotter
+<img src="web/logo.svg" width="96" alt="">
+
+# GeoChem
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25570552.svg)](https://doi.org/10.5281/zenodo.25570552)
 
-Génère automatiquement des diagrammes géochimiques de qualité publication à partir
+`geochem-autoplotter` génère automatiquement des diagrammes géochimiques de qualité publication à partir
 de n'importe quel tableur (CSV ou Excel), quels que soient les noms de colonnes.
 
 **[Ouvrir le site](https://geochem-autoplotter.vercel.app)**, sans installation : dépose

@@ -3,9 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Geochem Autoplotter</title>
+  <title>GeoChem</title>
   <meta name="description" content="Du tableau du labo aux diagrammes géochimiques, dans le navigateur. Le fichier reste sur ton ordinateur.">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6'/><circle cx='11' cy='20' r='5' fill='%23ffd76a'/><path d='M22 6l6 10H16z' fill='%23fff'/></svg>">
+  <link rel="icon" href="logo.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="logo.png">
   <link rel="preload" href="archivo.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="site.css">
 </head>
@@ -14,7 +15,7 @@
 
 <div id="home">
   <header>
-    <span class="name">Geochem Autoplotter</span>
+    <span class="name"><img src="logo.svg" width="72" height="72" alt="">GeoChem</span>
     <nav>
       <button class="link" data-info="sources">Sources</button>
       <button class="link" data-info="cite">Citer</button>
@@ -71,6 +72,7 @@
 
 <div id="tool" hidden>
   <header>
+    <img class="logo" src="logo.svg" width="40" height="40" alt="GeoChem">
     <button class="plain" id="back">Changer de fichier</button>
     <div class="file"><b id="file-name"></b><button class="link" id="file-summary"></button></div>
     <label id="sheet" hidden>Feuille <select></select></label>
