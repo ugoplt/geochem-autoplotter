@@ -1,39 +1,49 @@
 """Rocks and fossils of a log: the words that name them, and how each one is drawn."""
 from __future__ import annotations
 import re
-import unicodedata
 from dataclasses import dataclass, field
+from typing import NamedTuple
 
 import numpy as np
 from matplotlib.colors import to_rgb
 from matplotlib.patches import Rectangle
 
-# {name in the legend: (words, width of the bed)}: hard or coarse beds stick out
+from .pictos import PICTOS, WORDS, draw_picto, found_words, plain
+
+
+class Rock(NamedTuple):
+    french: str
+    words: str                      # what names it, besides its two names
+    width: float                    # of the bed: hard or coarse ones stick out
+
+
 ROCKS = {
-    "Gap": (r"gaps?|lacunes?|hiatus|no recovery|non recuperee?", 0.55),
-    "Black shale": (r"black shales?|schistes? noirs?|argiles? noires?", 0.5),
-    "Lignite": (r"lignites?", 0.55), "Coal": (r"coals?|charbons?|houilles?|tourbes?|peats?", 0.55),
-    "Clay": (r"clays?|claystones?|argiles?|argilites?|muds?|mudstones?|vases?", 0.55),
-    "Shale": (r"shales?|schistes?", 0.55), "Silt": (r"silts?|siltstones?|siltites?|limons?", 0.62),
-    "Marl": (r"marls?|marlstones?|marnes?", 0.62), "Sand": (r"sands?|sables?", 0.75),
-    "Sandstone": (r"sandstones?|gres", 0.85), "Chalk": (r"chalks?|craies?", 0.8),
-    "Limestone": (r"limestones?|calcaires?", 0.9), "Dolostone": (r"dolostones?|dolomites?|dolomies?", 0.9),
-    "Conglomerate": (r"conglomerats?|conglomerates?|gravels?|graviers?|galets?|breccias?|breches?", 1.0),
-    "Evaporite": (r"evaporites?|gypsum|gypses?|anhydrites?|halite|salt|sel", 0.7),
-    "Volcanic ash": (r"ash|ashes|cendres?|tuffs?|tufs?|tephras?|bentonites?", 0.6),
-    "Lava": (r"lavas?|laves?|basalts?|basaltes?|andesites?|rhyolites?", 0.95),
-    "Granite": (r"granites?|granitoids?|granitoides?|gneiss", 1.0),
+    "Gap": Rock("Lacune", r"gaps?|lacunes?|hiatus|no recovery|non recuperee?", 0.55),
+    "Black shale": Rock("Argile noire", r"black shales?|schistes? noirs?|argiles? noires?", 0.5),
+    "Lignite": Rock("Lignite", r"lignites?", 0.55), "Coal": Rock("Charbon", r"coals?|charbons?|houilles?|tourbes?|peats?", 0.55),
+    "Clay": Rock("Argile", r"clays?|claystones?|argiles?|argilites?|muds?|mudstones?|vases?", 0.55),
+    "Shale": Rock("Schiste argileux", r"shales?|schistes?", 0.55), "Silt": Rock("Silt", r"silts?|siltstones?|siltites?|limons?", 0.62),
+    "Marl": Rock("Marne", r"marls?|marlstones?|marnes?", 0.62), "Sand": Rock("Sable", r"sands?|sables?", 0.75),
+    "Sandstone": Rock("Grès", r"sandstones?|gres", 0.85), "Chalk": Rock("Craie", r"chalks?|craies?", 0.8),
+    "Limestone": Rock("Calcaire", r"limestones?|calcaires?", 0.9), "Dolostone": Rock("Dolomie", r"dolostones?|dolomites?|dolomies?", 0.9),
+    # Textures of limestones: Dunham (1962), with Embry & Klovan (1971)
+    "Lime mudstone": Rock("Mudstone calcaire", r"(?:lime|carbonate) mudstones?|mudstones? (?:calcaires?|carbonates?)|micrites?", 0.7),
+    "Wackestone": Rock("Wackestone", r"wackestones?", 0.75), "Packstone": Rock("Packstone", r"packstones?", 0.85),
+    "Grainstone": Rock("Grainstone", r"grainstones?", 0.95),
+    "Rudstone": Rock("Rudstone", r"rudstones?|floatstones?", 1.0),
+    "Boundstone": Rock("Boundstone", r"boundstones?|framestones?|bindstones?|bafflestones?", 1.0),
+    "Conglomerate": Rock("Conglomérat", r"conglomerats?|conglomerates?|gravels?|graviers?|galets?|breccias?|breches?", 1.0),
+    "Diamictite": Rock("Diamictite", r"diamict\w*|tills?|tillites?", 0.95),
+    "Chert": Rock("Radiolarite", r"cherts?|radiolarites?|diatomites?|jaspes?|jaspers?", 0.85),
+    "Evaporite": Rock("Évaporite", r"evaporites?|gypsum|gypses?|anhydrites?|halite|salt|sel", 0.7),
+    "Volcanic ash": Rock("Cendre volcanique", r"(?:volcanic )?ash(?:es)?|cendres?(?: volcaniques?)?|tuffs?|tufs?|tephras?|bentonites?", 0.6),
+    "Lava": Rock("Lave", r"lavas?|laves?|basalts?|basaltes?|andesites?|rhyolites?", 0.95),
+    "Granite": Rock("Granite", r"granites?|granitoids?|granitoides?|gneiss", 1.0),
 }
-SYMBOLS = {
-    "Laminated deposits": r"lamin\w+", "Cross-bedding": r"cross[- ]?bed\w*|obliques?|entrecroise\w*",
-    "Shell debris": r"shell debris|debris (?:de )?coquill\w+|bioclast\w*",
-    "Shells": r"shells?|coquill\w+|fossil\w*|lumachell\w*|bivalves?|unio",
-    "Roots": r"roots?|rootlets?|racin\w+|radicell\w*|rhizo\w+", "Burrows": r"burrow\w*|terriers?|bioturb\w+",
-    "Plant debris": r"plants?|vegeta\w+|debris vegeta\w+", "Glauconite": r"glaucon\w+", "Siderite": r"sider\w+",
-    "Pyrite": r"pyrit\w*", "Nodules": r"nodul\w*|concretions?",
-}
+_ROCK_WORDS = {name: rf"\b(?:{rock.words}|{re.escape(plain(rock.french))})\b" for name, rock in ROCKS.items()}
 _BLACK = {"Lignite", "Coal"}
 _SHELL_WIDTH = 1.0
+_TEXTURES = {"Lime mudstone": (0.1, 0), "Wackestone": (0.17, 1.6), "Packstone": (0.1, 2), "Grainstone": (0.075, 2.6), "Rudstone": (0.15, 5)}  # grains: spacing, size
 
 
 @dataclass
@@ -47,10 +57,6 @@ class Bed:
     color: str | None = None
 
 
-def _plain(text: str) -> str:
-    return "".join(c for c in unicodedata.normalize("NFD", text.lower()) if not unicodedata.combining(c))
-
-
 def read_bed(start: float, end: float, text: str) -> Bed:
     """'sable glauconieux, coquilles, 80 %, level 1 #F4E3B0': what is not a known word is written beside."""
     bed, width, others = Bed(start, end), None, []
@@ -60,19 +66,16 @@ def read_bed(start: float, end: float, text: str) -> Bed:
         if share := re.fullmatch(r"(\d{1,3})\s*%", part):
             width = min(max(int(share[1]) / 100, 0.2), 1)
             continue
-        words = _plain(part)
-        rocks = [(found.start(), -len(found[0]), name) for name, (pattern, _) in ROCKS.items()
-                 if (found := re.search(rf"\b(?:{pattern})\b", words))]
-        symbols = [name for name, pattern in SYMBOLS.items() if re.search(rf"\b(?:{pattern})\b", words)]
-        if "Shell debris" in symbols and "Shells" in symbols:
-            symbols.remove("Shells")
+        found = found_words(plain(part), {**_ROCK_WORDS, **WORDS})      # 'galets mous' is not a conglomerate
+        rocks = [name for name in found if name in ROCKS]
+        symbols = [name for name in found if name in PICTOS]
         if rocks and bed.rock is None:
-            bed.rock = min(rocks)[2]
+            bed.rock = rocks[0]
         bed.symbols += [name for name in symbols if name not in bed.symbols]
         if not rocks and not symbols:
             others.append(part)
     bed.label = ", ".join(others)
-    bed.width = width or (ROCKS[bed.rock][1] if bed.rock else _SHELL_WIDTH if "Shells" in bed.symbols else 0.55)
+    bed.width = width or (ROCKS[bed.rock].width if bed.rock else _SHELL_WIDTH if "Shells" in bed.symbols else 0.55)
     return bed
 
 
@@ -146,6 +149,22 @@ def draw_bed(ax, x0, y0, x1, y1, rock=None, symbols=(), color=None, inks=None):
     elif rock == "Chalk":
         bricks(0.16, 0.32)
         shapes(grid(0.16, 0.16), [-0.02, 0.02], [0, 0])
+    elif rock in _TEXTURES:
+        step, size = _TEXTURES[rock]
+        bricks(0.16, 0.32)
+        if size:
+            dots(grid(step, 0.8 * step), size, **({"mfc": color, "mec": ink["color"], "mew": 0.6} if size > 3 else {}))
+    elif rock == "Boundstone":
+        bricks(0.16, 0.32)
+        shapes(grid(0.16, 0.16), 0.03 * np.cos(np.linspace(0, np.pi, 9)), 0.045 * np.sin(np.linspace(0, np.pi, 9)) - 0.02)
+        shapes(grid(0.16, 0.16), [0, 0], [-0.02, 0.02])
+    elif rock == "Diamictite":
+        shapes(grid(0.1, 0.07), [-0.02, 0.02], [0, 0])
+        places = grid(0.2, 0.15)
+        shapes(places, [-0.03, 0.01, 0.035, -0.01, -0.03], [-0.01, 0.03, 0.0, -0.03, -0.01], lw=0.8)
+    elif rock == "Chert":
+        rows(0.09)
+        shapes(grid(0.15, 0.09), [-0.03, 0, 0.03, 0, -0.03], [0, 0.018, 0, -0.018, 0])
     elif rock == "Conglomerate":
         dots(grid(0.15, 0.11), 6, mfc="none", mew=0.7, mec=ink["color"])
     elif rock == "Evaporite":
@@ -166,39 +185,10 @@ def draw_bed(ax, x0, y0, x1, y1, rock=None, symbols=(), color=None, inks=None):
         shapes(grid(0.12, 0.12, shift=0), [-0.06, 0.06], [-0.05, 0.05], color=inks.get("Cross-bedding", ink["color"]))
     spread = [s for s in symbols if s not in ("Laminated deposits", "Cross-bedding")]
     places = grid(0.17, 0.16)
-    turn = np.linspace(0, np.pi, 9)
     for i, name in enumerate(spread):
         # as many as there are kinds of things: each one gets its share of the places
         at = places[i::len(spread)] if len(places) >= len(spread) else \
             np.array([[x0 + (i + 0.5) * (x1 - x0) / len(spread), (y0 + y1) / 2]])
         if rock not in (None, "Gap", *_BLACK):       # clear of the pattern of the rock
             dots(at, 9, color=color, zorder=3.15)
-        own = inks.get(name) or {"Glauconite": "#2E8B3D", "Siderite": "#A9822F", "Pyrite": "#C9A227"}.get(name, ink["color"])
-        kw = {"zorder": 3.2, "lw": 1.0, "color": own}
-        if name == "Shells":
-            shapes(at, 0.05 * np.cos(turn), 0.05 * np.sin(turn) - 0.02, **kw)
-        elif name == "Shell debris":
-            shapes(at, 0.03 * np.cos(turn[:6]), 0.03 * np.sin(turn[:6]), **kw)
-            shapes(at + [0.05, -0.03], 0.02 * np.cos(turn[3:]), 0.02 * np.sin(turn[3:]), **kw)
-        elif name == "Roots":
-            shapes(at, [0, 0], [0.055, -0.055], **kw)
-            shapes(at, [0, -0.035], [0.01, -0.035], **kw)
-            shapes(at, [0, 0.035], [-0.01, -0.05], **kw)
-        elif name == "Burrows":
-            shapes(at, 0.03 * np.cos(-turn), 0.05 * np.sin(-turn) + 0.02, **kw)
-        elif name == "Plant debris":
-            shapes(at, [-0.045, 0.045], [-0.015, 0.015], **kw)
-            shapes(at, [0, 0.02], [0, 0.04], **kw)
-        elif name == "Glauconite":
-            shapes(at, [-0.025, 0.005], [-0.035, 0.035], **{**kw, "lw": 1.2})
-            shapes(at, [0.015, 0.045], [-0.035, 0.035], **{**kw, "lw": 1.2})
-        elif name == "Siderite":
-            dots(at, 6, mfc=color, mec=own, mew=0.9, zorder=3.2)
-            for sign in (1, -1):
-                shapes(at, [-0.028, 0.028], [-0.028 * sign, 0.028 * sign], **{**kw, "lw": 0.8})
-        elif name == "Pyrite":
-            drawn, = ax.plot(at[:, 0], at[:, 1], ls="", marker="s", ms=4, mfc=own, mec=ink["color"], mew=0.6,
-                             zorder=3.2, gid="reference")
-            drawn.set_clip_path(frame)
-        elif name == "Nodules":
-            shapes(at, 0.06 * np.cos(2 * turn), 0.03 * np.sin(2 * turn), **kw)
+        draw_picto(ax, name, at, inks.get(name) or PICTOS[name].color or ink["color"], color, clip=frame)

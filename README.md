@@ -378,8 +378,38 @@ Une couleur peut finir n'importe quelle ligne : une subdivision, un banc, un rep
 Pour les repères, un intervalle fait un bandeau (gris sans nom), un niveau une ligne ;
 `Courbe | niveau : nom` écrit sur la courbe et `Courbe | de - à : nom` trace une flèche, en tirets si le nom
 finit par `?`. Les bancs se collent aussi depuis Excel (haut, bas, roche). Les roches et leur contenu
-se tapent en français ou en anglais ; la liste est dans `geochem/diagrams/lithology.py`. Les motifs sont
+se tapent en français ou en anglais ; la liste est dans `geochem/diagrams/lithology.py` et `pictos.py`. Les motifs sont
 simplifiés, ce ne sont pas les figurés normalisés du FGDC. Une `lacune` coupe les courbes.
+
+#### Faciès et milieux de dépôt
+
+![Log avec milieux, faciès et pictos, données inventées](docs/facies.png)
+
+Une ligne par faciès : l'intervalle, le faciès, puis les pictos à dessiner à côté du log.
+
+```python
+strat_log(df, unit="m", facies="""0 - 3 : plaine d'inondation, racines, fentes de dessiccation
+3 - 7 : barre de méandre, base érosive, stratifications en auge
+7 - 9 : St, fluviatile
+9 - 12 : mon faciès (X1) #CFE3B4, terriers""")
+```
+
+La bibliothèque range 111 faciès dans 18 milieux : cône alluvial, fluviatile, sols et marais, lacustre, éolien, glaciaire,
+volcanique, deltaïque, estuarien, plaine de marée, lagune et cordon littoral, plage et plate-forme, plate-forme
+carbonatée, récif, évaporitique, talus, éventail sous-marin, pélagique. Chacun a sa couleur, et la légende se groupe
+par milieu. Un mot commun à plusieurs milieux suit celui qui est tapé (`chenal, deltaïque`), sinon celui de la ligne du dessus.
+Un nom qui n'est pas dans la bibliothèque est gardé tel quel.
+
+Les pictos rangés avec un faciès sont ceux qu'on y trouve souvent, pas un diagnostic : la figure ne montre que ceux que tu tapes.
+Les noms sont ceux des manuels de sédimentologie. Les codes publiés décrivent un banc sans dire son milieu :
+`Gmm` à `Fr` (Miall 1978, 1996, sans ses codes C et P), `Dmm` à `Dcg` (Eyles, Eyles & Miall 1983,
+[doi:10.1111/j.1365-3091.1983.tb00679.x](https://doi.org/10.1111/j.1365-3091.1983.tb00679.x)), `Ta` à `Te` (Bouma 1962).
+Ces listes ont été recoupées avec des articles qui les reproduisent, pas avec les originaux.
+
+![Les 90 pictos](docs/pictos.png)
+
+`facies_text` (`auto`, `name`, `code`), `facies_environment`, `facies_width` et `picto_size` règlent ces colonnes ;
+`language="fr"` écrit le log en français. La liste complète est dans `geochem/diagrams/facies.py` et `geochem/diagrams/pictos.py`.
 
 Le reste se règle par arguments : `window="12 - 14"` pour une partie de la coupe, `key="coquilles : Unio shells #1F6FB2"`
 pour renommer, recolorer ou retirer un motif de la légende, `key_place` (`bottom`, `right`, `none`), les dimensions en

@@ -38,6 +38,7 @@ from geochem.diagrams.normalization import (
     NMORB_SUN1989, PRIMITIVE_MANTLE_SUN1989, REE_ORDER, SPIDER_ORDER_PM,
 )
 from geochem.diagrams.profile import BAND, MAX_COLUMNS, profile_columns
+from geochem.diagrams.facies import library
 from geochem.diagrams.strat import ACCENT as LOG_ACCENT, BAND as LOG_BAND
 from geochem.diagrams.reference import comparable_materials
 from geochem.diagrams.standards import REE_STANDARDS, SPIDER_STANDARDS, STANDARDS
@@ -133,7 +134,8 @@ POINT_RULES = {**GROUP_RULES, "label": _flag, "removed": _flag}
 
 
 # Centimeters
-LOG_SIZES = {"log_height": (5, 60), "log_curve_width": (1.5, 12), "log_bed_width": (1, 8), "log_layer_width": (0.5, 5)}
+LOG_SIZES = {"log_height": (5, 60), "log_curve_width": (1.5, 12), "log_bed_width": (1, 8), "log_layer_width": (0.5, 5),
+             "log_facies_width": (0.5, 6)}
 
 
 def _rules(df) -> dict:
@@ -156,7 +158,9 @@ def _rules(df) -> dict:
         "density_x": _one_of(None, *numeric), "density_y": _one_of(None, *numeric),
         "look": _one_of("simple", "band"), "band_color": GROUP_RULES["color"],
         "core": _text, "marks": lambda v: _text(v) and len(v) <= 2000, "column_colors": _one_of(*PALETTE_LABELS),
-        **dict.fromkeys(("curves", "layers", "beds"), lambda v: _text(v) and len(v) <= 6000),
+        **dict.fromkeys(("curves", "layers", "beds", "facies"), lambda v: _text(v) and len(v) <= 6000),
+        "log_facies_text": _one_of("auto", "code", "name"), "log_facies_environment": _flag, "log_picto_size": _within(0.5, 3),
+        "log_language": _one_of("en", "fr"),
         "log_points": _flag, "log_colors": _one_of(None, *PALETTE_LABELS),
         "log_key": lambda v: _text(v) and len(v) <= 2000, "log_key_place": _one_of("bottom", "right", "none"),
         **dict.fromkeys(("log_window", "log_scale"), lambda v: _text(v) and len(v) <= 100),
@@ -185,7 +189,8 @@ def default_settings(df, group=None) -> dict:
         "norm_ree": "PAAS_McLennan1989", "norm_spider": "CI_Palme2014",
         "iso_by_group": False, "iso_x": 1.0, "iso_y": 0.003, "density_x": None, "density_y": None,
         "look": "simple", "band_color": BAND, "columns": [], "core": "", "marks": "", "column_colors": "Log",
-        "curves": "", "layers": "", "beds": "", "log_points": True, "log_colors": None,
+        "curves": "", "layers": "", "beds": "", "facies": "", "log_facies_text": "auto", "log_facies_environment": True,
+        "log_facies_width": 1.4, "log_picto_size": 1, "log_language": "en", "log_points": True, "log_colors": None,
         "log_key": "", "log_key_place": "bottom", "log_window": "", "log_scale": "", "log_step": None,
         "log_height": 16, "log_curve_width": 4.2, "log_bed_width": 2, "log_layer_width": 1.1, "log_line": 1.4,
         "log_band": LOG_BAND, "log_accent": LOG_ACCENT,
@@ -771,10 +776,12 @@ class Studio:
         if name == LOG:
             kw |= {"unit": self.dataset.level_unit, "only": self._core(s), "points": s["log_points"],
                    "colors": palette_colors(s["log_colors"], MAX_COLUMNS) if s["log_colors"] else None,
-                   **{k: s[k] for k in ("curves", "layers", "beds", "marks")},
-                   **{k: s[f"log_{k}"] for k in ("key", "key_place", "window", "scale", "step", "band", "accent")},
+                   **{k: s[k] for k in ("curves", "layers", "beds", "facies", "marks")},
+                   **{k: s[f"log_{k}"] for k in ("key", "key_place", "window", "scale", "step", "band", "accent",
+                                                 "facies_text", "facies_environment", "picto_size", "language")},
                    **{k: s[f"log_{of}"] / 2.54 for k, of in (("height", "height"), ("curve_width", "curve_width"),
-                                                             ("log_width", "bed_width"), ("layer_width", "layer_width"))},
+                                                             ("log_width", "bed_width"), ("layer_width", "layer_width"),
+                                                             ("facies_width", "facies_width"))},
                    "line_width": s["log_line"], "text": s["font_size"], "heading": s["label_size"], "key_size": s["legend_size"],
                    "tick_size": s["tick_size"], "names_size": s["names_size"],
                    "header": s["band_color"] if s["look"] == "band" else None}
@@ -840,7 +847,7 @@ class Studio:
             out = io.BytesIO()
             fig.savefig(out, format="png", dpi=dpi, bbox_inches=box)
         return out.getvalue(), {"panels": panels, "points": points, "named": named,
-                                "ignored": getattr(fig, "_ignored", []), "own_colors": getattr(fig, "_own_colors", False)}
+                                "ignored": getattr(fig, "_ignored", []), "unread": getattr(fig, "_unread", []), "own_colors": getattr(fig, "_own_colors", False)}
 
     @staticmethod
     def _places(fig, box, df, rows, s):
@@ -962,5 +969,5 @@ OPTIONS = {
                  for name, label in PALETTE_LABELS.items()],
     "shapes": [[label, code] for label, code in SHAPE_LABELS.items()],
     "fills": [[label, code] for label, code in FILL_LABELS.items()],
-    "outlines": list(OUTLINES), "formats": EXPORT_FORMATS,
+    "facies": library(), "outlines": list(OUTLINES), "formats": EXPORT_FORMATS,
 }

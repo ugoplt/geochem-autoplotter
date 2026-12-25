@@ -299,10 +299,10 @@ def _settle(fig):
             continue
         x0, y0, x1, y1 = text._cell
         width, height = (x1 - x0) * fig.bbox.width * 0.92, (y1 - y0) * fig.bbox.height * 0.94
-        words = " ".join(text.get_text().split())
+        words = text.get_text() if getattr(text, "_lines", False) else " ".join(text.get_text().split())
         text.set_text(words)
         box = text.get_window_extent(renderer)
-        if text.get_rotation() and box.height > height and " " in words:
+        if text.get_rotation() and box.height > height and " " in words and "\n" not in words:
             half = textwrap.fill(words, max(len(words) // 2 + 3, max(map(len, words.split()))))
             text.set_text(half)
             box = text.get_window_extent(renderer)
