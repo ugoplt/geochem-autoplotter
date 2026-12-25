@@ -602,6 +602,14 @@ def test_a_group_that_starts_with_an_underscore_is_in_the_legend():
         assert {"A", "B", "C"} <= {t.get_text() for t in ax.texts}
 
 
+@pytest.mark.parametrize("fmt", ["pdf", "eps"])
+def test_the_letters_stay_letters_for_the_journals(rocks, fmt):
+    """Many journals refuse the "Type 3" fonts matplotlib writes by default, and Illustrator cuts them."""
+    figure = rocks.draw("TAS", rocks.settings, fmt)
+    assert not re.search(rb"/(Subtype|FontType) ?/?(Type)?3\b", figure)
+    assert (b"/FontFile2" if fmt == "pdf" else b"/FontType 42") in figure
+
+
 def test_the_page_can_correct_a_column():
     studio = table(SPANISH)
     assert studio.why_not("TAS", studio.settings) == "Il manque Na2O, K2O"

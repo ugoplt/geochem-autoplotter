@@ -292,7 +292,7 @@ dialog table.reading { table-layout: fixed }
   #layer { inset: auto 0 0 !important; width: auto; max-height: 52svh; border-width: 1.5px 0 0; border-radius: 12px 12px 0 0 }
 }
 @media (min-width: 961px) and (max-width: 1200px) {
-  #tool { grid-template-columns: 205px minmax(0, 1fr) 276px }
+  #tool { grid-template-columns: 200px minmax(0, 1fr) 298px }
   #view { padding-inline: 14px }
 }
 /* a phone held sideways */
