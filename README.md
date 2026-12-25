@@ -387,6 +387,11 @@ simplifiés, ce ne sont pas les figurés normalisés du FGDC. Une `lacune` coupe
 `eon`, `era`, `period`, `epoch`, `age`, `layers` (colonnes de gauche), `environment` (milieu), `facies`, `beds` (lithologie) et `pictos`.
 Sans `shown`, tout ce qui est tapé est montré. Sur la page, ce sont les cases « Montrer » des onglets Âges, Roches et Faciès.
 
+#### Dessiner le log à la main
+
+Sur la page, un clic sur le log ouvre une petite fenêtre : roche, faciès, âge, autre colonne ou repère. La couche part de la
+fin de la précédente et va jusqu'au clic ; glisser choisit ses deux limites. Un clic sur une couche la modifie ou l'efface.
+
 #### Âges géologiques
 
 ![Log avec système, série et étage aux couleurs de la charte ICS, données inventées](docs/ages.png)

@@ -42,7 +42,7 @@ def accuracy(settings):
 def archive(settings, progress):
     return current.archive(json.loads(settings), progress)
 
-symbols, options = studio.symbols, json.dumps(studio.OPTIONS)
+symbols, rocks, options = studio.symbols, studio.rocks, json.dumps(studio.OPTIONS)
 `;
 
 let py;
@@ -105,6 +105,7 @@ const actions = {
     return bytes(call("archive")(settings, (done, total) => postMessage({ done, total })));
   },
   symbols: () => bytes(call("symbols")()),
+  rocks: () => bytes(call("rocks")()),
 };
 
 // One request at a time, in order

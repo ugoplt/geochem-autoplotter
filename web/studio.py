@@ -40,6 +40,7 @@ from geochem.diagrams.normalization import (
 from geochem.diagrams.profile import BAND, MAX_COLUMNS, profile_columns
 from geochem.diagrams.ages import chart
 from geochem.diagrams.facies import library
+from geochem.diagrams.lithology import ROCKS, draw_bed
 from geochem.diagrams.strat import COLUMNS as LOG_COLUMNS
 from geochem.diagrams.strat import ACCENT as LOG_ACCENT, BAND as LOG_BAND
 from geochem.diagrams.reference import comparable_materials
@@ -856,7 +857,29 @@ class Studio:
             out = io.BytesIO()
             fig.savefig(out, format="png", dpi=dpi, bbox_inches=box)
         return out.getvalue(), {"panels": panels, "points": points, "named": named,
-                                "ignored": getattr(fig, "_ignored", []), "unread": getattr(fig, "_unread", []), "not_ages": getattr(fig, "_not_ages", []), "hidden_ages": getattr(fig, "_hidden_ages", []), "own_colors": getattr(fig, "_own_colors", False)}
+                                "ignored": getattr(fig, "_ignored", []), "unread": getattr(fig, "_unread", []), "not_ages": getattr(fig, "_not_ages", []), "hidden_ages": getattr(fig, "_hidden_ages", []), "own_colors": getattr(fig, "_own_colors", False),
+                                "log": self._log(fig, box)}
+
+    @staticmethod
+    def _log(fig, box):
+        """
+        Where a click falls on the log: its columns [what they hold, left, right], the top and the bottom of
+        its scale, as shares of the picture, and the levels there; ends = the first and the last level drawn.
+        """
+        if not hasattr(fig, "_zones"):
+            return None
+        page, scale = ({ax.get_label(): ax for ax in fig.axes}[name] for name in ("page", "scale"))
+
+        def across(x):
+            return round(float((page.transData.transform((x, 0))[0] / fig.dpi - box.x0) / box.width), 5)
+
+        def down(y):
+            return round(float(1 - (y / fig.dpi - box.y0) / box.height), 5)
+
+        last, first = scale.get_ylim()
+        return {"zones": [[kind, across(a), across(b)] for kind, a, b in fig._zones["columns"]],
+                "top": down(scale.bbox.y1), "bottom": down(scale.bbox.y0),
+                "limits": [float(first), float(last)], "ends": [float(v) for v in fig._zones["ends"]]}
 
     @staticmethod
     def _places(fig, box, df, rows, s):
@@ -945,6 +968,21 @@ def symbols() -> bytes:
                                    for label, code in FILL_LABELS.items()})
     out = io.BytesIO()
     fig.savefig(out, format="png", dpi=160, bbox_inches="tight")
+    plt.close(fig)
+    return out.getvalue()
+
+
+def rocks() -> bytes:
+    """Picture of the pattern of each rock, one under the other, in the order of OPTIONS: 40 by 24 each."""
+    fig = plt.figure(figsize=(0.4, 0.24 * len(ROCKS)))
+    ax = fig.add_axes([0, 0, 1, 1])
+    ax.set(xlim=(0, 0.4), ylim=(0, 0.24 * len(ROCKS)))
+    ax.axis("off")
+    for i, name in enumerate(reversed(ROCKS)):
+        draw_bed(ax, 0.01, 0.24 * i + 0.01, 0.39, 0.24 * i + 0.23, name)
+    out = io.BytesIO()
+    with plt.rc_context({"savefig.bbox": None}):
+        fig.savefig(out, format="png", dpi=300)
     plt.close(fig)
     return out.getvalue()
 
