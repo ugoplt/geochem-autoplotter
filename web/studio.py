@@ -40,6 +40,7 @@ from geochem.diagrams.normalization import (
 from geochem.diagrams.profile import BAND, MAX_COLUMNS, profile_columns
 from geochem.diagrams.ages import chart
 from geochem.diagrams.facies import library
+from geochem.diagrams.strat import COLUMNS as LOG_COLUMNS
 from geochem.diagrams.strat import ACCENT as LOG_ACCENT, BAND as LOG_BAND
 from geochem.diagrams.reference import comparable_materials
 from geochem.diagrams.standards import REE_STANDARDS, SPIDER_STANDARDS, STANDARDS
@@ -160,9 +161,9 @@ def _rules(df) -> dict:
         "look": _one_of("simple", "band"), "band_color": GROUP_RULES["color"],
         "core": _text, "marks": lambda v: _text(v) and len(v) <= 2000, "column_colors": _one_of(*PALETTE_LABELS),
         **dict.fromkeys(("curves", "layers", "beds", "facies", "ages"), lambda v: _text(v) and len(v) <= 6000),
-        "log_facies_text": _one_of("auto", "code", "name"), "log_facies_environment": _flag, "log_picto_size": _within(0.5, 3),
+        "log_facies_text": _one_of("auto", "code", "name"), "log_picto_size": _within(0.5, 3),
         "log_language": _one_of("en", "fr"),
-        "log_age_ranks": _one_of("period epoch age", "epoch age", "period age", "era period epoch age", ""),
+        "log_columns": lambda v: v is None or isinstance(v, list) and all(isinstance(c, str) and c in LOG_COLUMNS for c in v),
         "log_points": _flag, "log_colors": _one_of(None, *PALETTE_LABELS),
         "log_key": lambda v: _text(v) and len(v) <= 2000, "log_key_place": _one_of("bottom", "right", "none"),
         **dict.fromkeys(("log_window", "log_scale"), lambda v: _text(v) and len(v) <= 100),
@@ -191,7 +192,7 @@ def default_settings(df, group=None) -> dict:
         "norm_ree": "PAAS_McLennan1989", "norm_spider": "CI_Palme2014",
         "iso_by_group": False, "iso_x": 1.0, "iso_y": 0.003, "density_x": None, "density_y": None,
         "look": "simple", "band_color": BAND, "columns": [], "core": "", "marks": "", "column_colors": "Log",
-        "curves": "", "layers": "", "beds": "", "facies": "", "ages": "", "log_age_ranks": "period epoch age", "log_facies_text": "auto", "log_facies_environment": True,
+        "curves": "", "layers": "", "beds": "", "facies": "", "ages": "", "log_columns": None, "log_facies_text": "auto", 
         "log_facies_width": 1.4, "log_picto_size": 1, "log_language": "en", "log_points": True, "log_colors": None,
         "log_key": "", "log_key_place": "bottom", "log_window": "", "log_scale": "", "log_step": None,
         "log_height": 16, "log_curve_width": 4.2, "log_bed_width": 2, "log_layer_width": 1.1, "log_line": 1.4,
@@ -780,7 +781,8 @@ class Studio:
                    "colors": palette_colors(s["log_colors"], MAX_COLUMNS) if s["log_colors"] else None,
                    **{k: s[k] for k in ("curves", "layers", "beds", "facies", "ages", "marks")},
                    **{k: s[f"log_{k}"] for k in ("key", "key_place", "window", "scale", "step", "band", "accent",
-                                                 "facies_text", "facies_environment", "picto_size", "language", "age_ranks")},
+                                                 "facies_text", "picto_size", "language")},
+                   "shown": s["log_columns"],
                    **{k: s[f"log_{of}"] / 2.54 for k, of in (("height", "height"), ("curve_width", "curve_width"),
                                                              ("log_width", "bed_width"), ("layer_width", "layer_width"),
                                                              ("facies_width", "facies_width"))},
@@ -849,7 +851,7 @@ class Studio:
             out = io.BytesIO()
             fig.savefig(out, format="png", dpi=dpi, bbox_inches=box)
         return out.getvalue(), {"panels": panels, "points": points, "named": named,
-                                "ignored": getattr(fig, "_ignored", []), "unread": getattr(fig, "_unread", []), "not_ages": getattr(fig, "_not_ages", []), "own_colors": getattr(fig, "_own_colors", False)}
+                                "ignored": getattr(fig, "_ignored", []), "unread": getattr(fig, "_unread", []), "not_ages": getattr(fig, "_not_ages", []), "hidden_ages": getattr(fig, "_hidden_ages", []), "own_colors": getattr(fig, "_own_colors", False)}
 
     @staticmethod
     def _places(fig, box, df, rows, s):

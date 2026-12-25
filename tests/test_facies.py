@@ -145,7 +145,7 @@ def test_a_code_of_ones_own_is_not_given_twice(core):
 
 
 def test_the_environment_can_be_left_out(core):
-    assert "Environment" not in words(strat_log(core, facies=TYPED, facies_environment=False))
+    assert "Environment" not in words(strat_log(core, facies=TYPED, shown=["facies", "pictos"]))
 
 
 def test_french_figure(core):
@@ -224,3 +224,31 @@ def test_a_code_that_was_typed_is_written_as_such(core):
 def test_an_environment_or_a_facies_can_leave_the_key(core):
     text = words(strat_log(core, facies=TYPED, key="fluviatile :\nprodelta :"))
     assert not {"Fluvial", "Prodelta"} & text and "Deltaic" in text
+
+
+@pytest.mark.parametrize("shown, there, absent", [
+    (["environment"], {"Environment", "Deltaic"}, {"Facies", "Prodelta", "Sand", "Stage", "Burrows"}),
+    (["facies"], {"Facies", "Prodelta"}, {"Environment", "Deltaic", "Sand", "Stage", "Burrows"}),
+    (["pictos"], {"Burrows"}, {"Environment", "Deltaic", "Facies", "Prodelta", "Sand", "Stage"}),
+    (["beds"], {"Sand"}, {"Environment", "Facies", "Prodelta", "Stage", "Burrows"}),
+    (["layers"], {"Stage", "One"}, {"Environment", "Facies", "Sand", "Burrows"}),
+    ([], {"Depth"}, {"Environment", "Facies", "Sand", "Stage", "Burrows"})])
+def test_each_column_can_be_shown_alone(core, shown, there, absent):
+    text = words(strat_log(core, facies="10 - 20 : prodelta, terriers", beds="10 - 20 : sable", layers="Stage\n10 - 20 : One", shown=shown))
+    assert there <= text and not absent & text
+
+
+def test_hiding_a_column_keeps_the_scale(core):
+    def ends(**kw):
+        return next(ax for ax in strat_log(core, facies="8 - 22 : prodelta", **kw).axes if ax.get_label() == "scale").get_ylim()
+    assert ends() == ends(shown=[])
+
+
+def test_groups_can_stay_out_of_the_left(core):
+    core["Unit"] = ["A"] * 10 + ["B"] * 11
+    assert "Unit" in words(strat_log(core, group_col="Unit")) and "Unit" not in words(strat_log(core, group_col="Unit", shown=["beds"]))
+
+
+def test_an_unknown_column_is_refused(core):
+    with pytest.raises(ValueError, match="need"):
+        strat_log(core, shown=["stage"])

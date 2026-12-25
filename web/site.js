@@ -1258,10 +1258,27 @@ function logField() {
     notAges.textContent = "Hors de la charte, sans couleur : " + words.join(", ");
   };
   const tellers = [told, toldToo, toldAges];
+  const outOfSight = el("p", { className: "note", hidden: true });
+  tellers.push(() => {
+    const words = current === "Log stratigraphique" && settings.ages.trim() ? places?.hidden_ages || [] : [];
+    outOfSight.hidden = !words.length;
+    outOfSight.textContent = `Pas dans les colonnes choisies : ${words.join(", ")}. ${words.length > 1 ? "Coche leurs colonnes pour les" : "Coche sa colonne pour le"} voir.`;
+  });
   sync.push(...tellers);
   tellers.forEach(tell => tell());
+  /** Each column of the log, shown or not; what is typed stays. */
+  const usual = ["period", "epoch", "age", "layers", "environment", "facies", "beds", "pictos"];
+  const picks = el("div", { className: "field", role: "group", ariaLabel: "Colonnes à montrer" }, el("div", { className: "label" }, "Colonnes à montrer"),
+    el("div", { className: "picks" }, ...[["eon", "Éonothème"], ["era", "Érathème"], ["period", "Système"], ["epoch", "Série"], ["age", "Étage"],
+      ["layers", "Colonnes de gauche"], ["environment", "Milieu"], ["facies", "Faciès"], ["beds", "Lithologie"], ["pictos", "Pictos"]].map(([id, name]) =>
+      el("label", { className: "check" }, el("input", { type: "checkbox", checked: (settings.log_columns || usual).includes(id), onchange: e => {
+        const kept = new Set(settings.log_columns || usual);
+        if (e.target.checked) kept.add(id); else kept.delete(id);
+        change({ log_columns: [...kept] });
+      } }), name))),
+    el("p", {}, "Décocher masque la colonne et sa légende. Ton texte reste."));
   const ages = box("Âges géologiques", "ages", 4, "10 - 13 : Turonien\n13 - 18 : Cénomanien",
-    "L’intervalle et l’étage : la série et le système s’ajoutent, avec les couleurs de la charte internationale. Une époque ou une période seule marche aussi.");
+    "L’intervalle et l’étage : la série et le système s’ajoutent, avec les couleurs de la charte internationale. Une série ou un système seul marche aussi.");
   const layers = box("Colonnes de gauche", "layers", 5, "Étage\n10 - 18 : Étage 1 #F4C27A\nFormation\n10 - 14 : Formation A",
     "Un titre, puis ses intervalles. Ici comme dans les autres cases, une couleur peut finir la ligne.");
   const beds = box("Lithologie", "beds", 5, "10 - 12 : sable, glauconie\n12 - 12.5 : lignite, niveau 1\n12.5 - 15 : argile, racines, 80 %",
@@ -1306,13 +1323,11 @@ function logField() {
         ["A si B > 0.5", "seulement les échantillons où B dépasse 0,5"], ["A #C4302B tirets", "la couleur et le trait, ou pointillés"],
         ["A [0 - 60]", "les bornes de l’axe, [60 - 0] l’inverse"], ["A \"Mercure (ppb)\"", "un autre nom"]].map(([typed, does]) =>
         el("li", {}, el("code", {}, typed), " : " + does)))),
-    ages.node, notAges,
+    picks, ages.node, notAges, outOfSight,
     fold("Charte des âges", el("p", { className: "note" }, "Tape l’intervalle, par exemple 10 - 12, puis clique sur un âge."),
       ...shelf("Système", "ages", options.ages, family => family.units.map(unit =>
         el("button", { type: "button", className: "facies", style: `border-left-color: ${unit.color}`, onclick: () => placed(ages.area, unit.french) },
           unit.french, el("small", {}, unit.rank)))),
-      selectField("Colonnes", "log_age_ranks", [["Système, série, étage", "period epoch age"], ["Série, étage", "epoch age"], ["Système, étage", "period age"],
-        ["Érathème, système, série, étage", "era period epoch age"], ["Seulement ce qui est tapé", ""]]),
       el("p", { className: "note" }, "Noms et couleurs : Commission internationale de stratigraphie, ",
         el("a", { href: "https://stratigraphy.org/chart", target: "_blank", rel: "noopener" }, "charte chronostratigraphique"), ", CC BY 4.0.")),
     layers.node, beds.node,
@@ -1331,7 +1346,6 @@ function logField() {
       selectField("Place", "log_key_place", [["En bas", "bottom"], ["À droite", "right"], ["Sans légende", "none"]]), key.node),
     fold("Affichage des faciès",
       selectField("Dans la colonne", "log_facies_text", [["Nom, ou code si trop petit", "auto"], ["Toujours le nom", "name"], ["Toujours le code", "code"]]),
-      check("Colonne des milieux", "log_facies_environment"),
       selectField("Langue du log", "log_language", [["Anglais", "en"], ["Français", "fr"]], {}, { hint: "Pour les âges, les roches, les pictos, les faciès et l’échelle." }),
       rangeField("Largeur de la colonne", "log_facies_width", [0.5, 6, 0.1], cm),
       rangeField("Taille des pictos", "log_picto_size", [0.5, 3, 0.1], v => `× ${String(v).replace(".", ",")}`)),

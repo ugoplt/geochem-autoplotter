@@ -20,6 +20,8 @@ from .profile import read_marks
 RANKS = {"eon": ("Eonothem", "Éonothème"), "era": ("Erathem", "Érathème"), "period": ("System", "Système"),
          "epoch": ("Series", "Série"), "age": ("Stage", "Étage")}
 
+USUAL_RANKS = ["period", "epoch", "age"]
+
 
 class Unit(NamedTuple):
     name: str
@@ -284,12 +286,14 @@ def read_ages(text: str) -> list[AgeBed]:
     return ages
 
 
-def age_columns(ages: list[AgeBed], ranks: str = "period epoch age", tints: dict[str, str] = {}) -> list[tuple[str, list]]:
+def age_columns(ages: list[AgeBed], ranks: list[str] | None = None, tints: dict[str, str] = {}) -> list[tuple[str, list]]:
     """
-    [(rank, [(start, end, name, color)])], the largest units first. Each unit brings the ones that hold it, for the
-    ranks asked; what was typed has the last word where both say something.
+    [(rank, [(start, end, name, color)])], the largest units first. Each unit brings the ones that hold it; what was
+    typed has the last word where both say something. ranks: these alone; None: the usual ones and those typed.
     """
     typed, deduced = {}, {}
+    if ranks is None:
+        ranks = USUAL_RANKS + [age.rank for age in ages]
     for age in ages:
         color = age.color or tints.get(age.unit.name if age.unit else age.name) or (age.unit.color if age.unit else None)
         typed.setdefault(age.rank, []).append((age.start, age.end, age.name, color))
@@ -297,18 +301,25 @@ def age_columns(ages: list[AgeBed], ranks: str = "period epoch age", tints: dict
         if above and age.whole:
             above = UNITS.get(above.parent)
         while above:
-            if above.rank in ranks.split() and above.rank not in seen:
+            if above.rank in ranks and above.rank not in seen:
                 deduced.setdefault(above.rank, []).append((age.start, age.end, above.name, tints.get(above.name, above.color)))
             seen.add(above.rank)
             above = UNITS.get(above.parent)
     columns = []
-    for rank in RANKS:
+    for rank in filter(ranks.__contains__, RANKS):
         cells = list(typed.get(rank, []))
         for start, end, *rest in deduced.get(rank, []):
             cells += [(a, b, *rest) for a, b in _without(start, end, typed.get(rank, []))]
         if cells:
             columns.append((rank, _merged(cells)))
     return columns
+
+
+def hidden_ages(ages: list[AgeBed], ranks: list[str] | None) -> list[str]:
+    """What was typed and that none of the columns asked can show; nothing when no column of ages is asked."""
+    if not any(rank in RANKS for rank in ranks or []):
+        return []
+    return list(dict.fromkeys(age.typed for age in ages if age.typed and not age_columns([age], ranks)))
 
 
 def _without(start: float, end: float, cells: list[tuple]) -> list[tuple[float, float]]:

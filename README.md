@@ -381,6 +381,12 @@ finit par `?`. Les bancs se collent aussi depuis Excel (haut, bas, roche). Les r
 se tapent en français ou en anglais ; la liste est dans `geochem/diagrams/lithology.py` et `pictos.py`. Les motifs sont
 simplifiés, ce ne sont pas les figurés normalisés du FGDC. Une `lacune` coupe les courbes.
 
+#### Choisir les colonnes
+
+`shown=["period"]` ne montre que le système, `shown=["age", "facies"]` que l'étage et les faciès. Les colonnes possibles :
+`eon`, `era`, `period`, `epoch`, `age`, `layers` (colonnes de gauche), `environment` (milieu), `facies`, `beds` (lithologie) et `pictos`.
+Sans `shown`, tout ce qui est tapé est montré. Sur la page, ce sont les cases « Colonnes à montrer ».
+
 #### Âges géologiques
 
 ![Log avec système, série et étage aux couleurs de la charte ICS, données inventées](docs/ages.png)
@@ -394,7 +400,7 @@ strat_log(df, unit="m", ages="""0 - 8 : Hettangien
 Un étage suffit : la série et le système qui le contiennent s'ajoutent, avec leurs noms et leurs couleurs officielles.
 Les 178 unités de la charte sont reconnues en français et en anglais, de l'éonothème à l'étage, ainsi qu'une partie
 d'unité (`Albien supérieur`) et un doute (`Albien ?`). Un nom hors de la charte est gardé sans couleur ; `#F4C27A` en fin de ligne
-en donne une. Les colonnes se choisissent avec `age_ranks` (`"period epoch age"` au départ). Un nom de la charte écrit dans
+en donne une. Un nom de la charte écrit dans
 `layers` prend aussi sa couleur.
 
 Noms, ordre et couleurs : Commission internationale de stratigraphie, [données de la charte](https://github.com/i-c-stratigraphy/chart),
@@ -429,7 +435,7 @@ Ces listes ont été recoupées avec des articles qui les reproduisent, pas avec
 
 ![Les 90 pictos](docs/pictos.png)
 
-`facies_text` (`auto`, `name`, `code`), `facies_environment`, `facies_width` et `picto_size` règlent ces colonnes ;
+`facies_text` (`auto`, `name`, `code`), `facies_width` et `picto_size` règlent ces colonnes ;
 `language="fr"` écrit le log en français. La liste complète est dans `geochem/diagrams/facies.py` et `geochem/diagrams/pictos.py`.
 
 Le reste se règle par arguments : `window="12 - 14"` pour une partie de la coupe, `key="coquilles : Unio shells #1F6FB2"`

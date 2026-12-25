@@ -956,7 +956,7 @@ def test_every_setting_of_the_log_changes_the_figure():
                    {"log_key": "coquilles : Unio shells"}, {"log_key_place": "right"}, {"log_window": "11 - 13"}, {"log_scale": "Level"},
                    {"log_step": 2}, {"log_height": 10}, {"log_curve_width": 6}, {"log_bed_width": 4}, {"log_layer_width": 2},
                    {"log_band": "#00FF00"}, {"log_accent": "#0000FF"}, {"log_line": 4}, {"facies": ""},
-                   {"log_facies_text": "code"}, {"log_facies_environment": False}, {"log_facies_width": 3}, {"log_picto_size": 2}, {"log_language": "fr"}, {"ages": ""}, {"log_age_ranks": "period age"}):
+                   {"log_facies_text": "code"}, {"log_columns": ["period"]}, {"log_columns": ["facies", "beds"]}, {"log_columns": []}, {"log_facies_width": 3}, {"log_picto_size": 2}, {"log_language": "fr"}, {"ages": ""}):
         assert picture(**change) != usual, change
 
 
@@ -975,3 +975,11 @@ def test_the_page_is_told_what_was_not_understood_in_the_facies():
 def test_the_page_is_told_which_ages_are_not_in_the_chart():
     studio = table(SECTION)
     assert studio.show(LOG, {"ages": "10 - 12 : Cénomanein"}, 50)[1]["not_ages"] == ["Cénomanein"]
+
+
+def test_the_columns_of_the_log_are_checked():
+    studio = table(SECTION)
+    assert studio.describe({})["settings"]["log_columns"] is None
+    assert studio.describe({"log_columns": ["age", "beds"]})["settings"]["log_columns"] == ["age", "beds"]
+    for wrong in (["stage"], "age", [1], {"age": 1}):
+        assert studio.describe({"log_columns": wrong})["settings"]["log_columns"] is None

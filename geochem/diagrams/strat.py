@@ -18,7 +18,7 @@ from matplotlib.ticker import AutoMinorLocator, MaxNLocator, MultipleLocator, Nu
 from ..aliases import ALIASES
 from ..recognizer import ISOTOPES, LEVELS, MAJOR_OXIDES
 from ..style import log_scale, shared_legend
-from .ages import RANKS, age_columns, in_french, match_age, read_ages
+from .ages import RANKS, age_columns, hidden_ages, in_french, match_age, read_ages
 from .facies import FRENCH, FaciesBed, color_of, environment_color, match_facies, read_facies
 from .lithology import Bed, draw_bed, read_bed
 from .pictos import PICTOS, draw_picto
@@ -28,6 +28,7 @@ from .stats import _pick_elements, group_colors
 BAND, THIN, ACCENT = "#E6DCCD", "#E8E8E8", "#C4302B"
 SERIES = ["#1C1D1A", "#7DC1E3", "#E08A1E", "#3C8D40", "#8A3F78"]
 MAX_CURVES = 10
+COLUMNS = [*RANKS, "layers", "environment", "facies", "beds", "pictos"]      # beside the curves, each can be hidden
 
 # Inches
 _SCALE, _SIDE, _NAMES, _ROW, _PICTO = 0.62, 0.42, 0.6, 0.19, 0.17
@@ -250,9 +251,9 @@ def strat_log(df: pd.DataFrame, group_col: str = None, curves: str = "", layers:
               layer_width: float = 0.42, line_width: float = 1.4, text: float = 10, heading: float = 10,
               key_size: float = 9, tick_size: float = 9, names_size: float = 7,
               band: str = BAND, accent: str = ACCENT, header: str = None,
-              facies: str = "", facies_text: str = "auto", facies_environment: bool = True, facies_width: float = 0.55,
+              facies: str = "", facies_text: str = "auto", facies_width: float = 0.55,
               picto_size: float = 1.0, language: str = "en",
-              ages: str = "", age_ranks: str = "period epoch age",
+              ages: str = "", shown: list[str] = None,
               figsize: tuple[float, float] = None) -> plt.Figure:
     """
     Every text holds one thing per line.
@@ -260,13 +261,13 @@ def strat_log(df: pd.DataFrame, group_col: str = None, curves: str = "", layers:
     curves : the columns, as read_curves() reads them; the usual ones when empty
     layers : epochs, formations, units…, as read_layers() reads them
     ages   : '10 - 18 : Cenomanian', as read_ages() reads them: columns with the names and the colors of the
-             International Chronostratigraphic Chart, each unit under the ones that hold it;
-             age_ranks : the columns wanted among eon, era, period, epoch and age, besides what is typed
+             International Chronostratigraphic Chart, with the series and the system of each stage
     beds   : the lithology, as read_beds() reads it
     facies : '10 - 12 : point bar, trough cross-bedding, roots', as read_facies() reads it: a column for the
-             environments (unless facies_environment is False), one for the facies, and their pictos beside the log
+             environments, one for the facies, and their pictos beside the log
     facies_text : "name", "code" (F1, F2… or the one typed in brackets), or "auto": the code when it was typed or when the name is too long
     facies_width in inches, picto_size : 1 for the usual size; language : "en" or "fr", of the names it writes
+    shown  : these columns alone, among COLUMNS: ["period"], ["facies", "pictos"]…; None: all that is typed
     marks  : '11 - 12 : Zone 1' is a band, one without a name is grey, '16 : Level 2' a dashed line;
              'Hg | 13 : Peak' is written on that curve, 'd13C | 15 - 14 : Drop' is an arrow
     unit   : of the levels ("cm", "m"); only : draw this group alone, one core among several
@@ -286,6 +287,8 @@ def strat_log(df: pd.DataFrame, group_col: str = None, curves: str = "", layers:
     level = next((c for c in LEVELS if c in df.columns and df[c].notna().any()), None)
     if level is None:
         raise ValueError("Depth or Height column required")
+    if wrong := [name for name in shown or [] if name not in COLUMNS]:
+        raise ValueError(f"The columns need to be among {', '.join(COLUMNS)}, not {', '.join(map(str, wrong))}")
     if names is not None:
         names = pd.Series(list(names), index=df.index, dtype=object)
     if only is not None and group_col in df.columns:
@@ -309,6 +312,9 @@ def strat_log(df: pd.DataFrame, group_col: str = None, curves: str = "", layers:
     low, high = float(df[level].min()), float(df[level].max())
     span = high - low
     ends = [v for _, cells in layers for a, b, *_ in cells for v in (a, b)] + [v for bed in [*beds, *facies, *ages] for v in (bed.start, bed.end)]
+    layers, beds = (some if shown is None or name in shown else [] for some, name in ((layers, "layers"), (beds, "beds")))
+    if shown is not None and "pictos" not in shown:
+        facies = [replace(bed, pictos=[]) for bed in facies]
     ends = [v for v in ends if low - span <= v <= high + span]
     low, high = min([low, *ends]), max([high, *ends])
     pad = 0.015 * (high - low)
@@ -338,7 +344,7 @@ def strat_log(df: pd.DataFrame, group_col: str = None, curves: str = "", layers:
 
     not_ages = list(dict.fromkeys(age.typed for age in ages if age.unit is None and not age.color))
     columns_of_ages, too_thin = [], {}
-    for rank, cells in age_columns(ages, age_ranks, tints):
+    for rank, cells in age_columns(ages, shown, tints):
         written = []
         for a, b, name, color in cells:
             fits = _name_that_fits(called_(name) or name, layer_width, tall_of(a, b), 0 if key_place == "none" else 5)
@@ -350,14 +356,14 @@ def strat_log(df: pd.DataFrame, group_col: str = None, curves: str = "", layers:
 
     # ── Facies: two more columns, and the pictos beside the section ──
     codes, unread = _codes(facies), list(dict.fromkeys(word for bed in facies for word in bed.unread))
-    environments = _merged(facies) if facies_environment else []
+    environments = _merged(facies) if shown is None or "environment" in shown else []
     columns_of_facies = []
     if environments:
         columns_of_facies.append(("Milieu" if french else "Environment", layer_width,
                                   [(a, b, _name_that_fits(called_(name), layer_width, tall_of(a, b),
                                                           0 if key_place == "none" else 5), environment_color(name, tints))
                                    for a, b, name in environments]))
-    if any(bed.name for bed in facies):
+    if (shown is None or "facies" in shown) and any(bed.name for bed in facies):
         written = {id(bed): _facies_words(bed, called_(bed.name), codes, facies_text, facies_width,
                                           tall_of(bed.start, bed.end), text)
                    for bed in facies if bed.name}
@@ -387,6 +393,7 @@ def strat_log(df: pd.DataFrame, group_col: str = None, curves: str = "", layers:
     drawn = list(dict.fromkeys(bed.rock for bed in beds if bed.rock)) + \
         list(dict.fromkeys([s for bed in beds for s in bed.symbols] + [s for bed in facies for s in bed.pictos]))
     entries = _key_entries(drawn, too_thin, facies, called_) if key_place != "none" else []
+    entries = [entry for entry in entries if shown is None or entry[1] not in ("environment", "facies") or entry[1] in shown]
     wide = [0.56 + 0.072 * key_size / 9 * len(called_(name)) for name, *_ in entries]
     line_of_key = 0.29 * max(key_size / 9, 1)
     width = left + curve_width * len(columns) + aside
@@ -599,6 +606,7 @@ def strat_log(df: pd.DataFrame, group_col: str = None, curves: str = "", layers:
         page.text(x0 + 0.44, y0 + 0.105, called_(name), va="center", fontsize=key_size, zorder=5)
 
     fig._settle, fig._ignored, fig._own_colors, fig._unread, fig._not_ages = _settle_log, ignored, not several, unread, not_ages
+    fig._hidden_ages = hidden_ages(ages, shown)
     _settle_log(fig)
     if several:
         shared_legend(fig)

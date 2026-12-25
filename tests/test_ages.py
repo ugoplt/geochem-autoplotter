@@ -70,7 +70,7 @@ def test_a_part_of_a_unit_keeps_its_color():
 
 # ── The columns ──
 
-def cells(text, ranks="period epoch age", **kw):
+def cells(text, ranks=None, **kw):
     return {rank: [c[:3] for c in found] for rank, found in age_columns(read_ages(text), ranks, **kw)}
 
 
@@ -80,11 +80,16 @@ def test_a_stage_brings_its_series_and_its_system():
         "age": [(10, 12, "Turonian"), (12, 15, "Cenomanian"), (15, 20, "Albian")]}
 
 
-def test_the_ranks_can_be_chosen_and_what_is_typed_stays():
-    assert list(cells("10 - 12 : Turonien", "period age")) == ["period", "age"]
-    assert list(cells("10 - 12 : Turonien", "")) == ["age"]
-    assert list(cells("10 - 12 : Crétacé", "")) == ["period"]
-    assert list(cells("10 - 12 : Turonien", "era period epoch age")) == ["era", "period", "epoch", "age"]
+def test_only_the_ranks_asked_are_shown():
+    for ranks in (["period"], ["epoch"], ["age"], ["period", "age"], ["era", "period", "epoch", "age"], []):
+        assert list(cells("10 - 12 : Turonien", ranks)) == ranks
+    assert cells("10 - 12 : Turonien\n12 - 15 : Albien", ["period"]) == {"period": [(10, 15, "Cretaceous")]}
+    assert cells("10 - 12 : Crétacé", ["age"]) == {}
+
+
+def test_without_a_choice_what_is_typed_is_always_shown():
+    assert list(cells("10 - 12 : Mésozoïque")) == ["era"]
+    assert list(cells("10 - 12 : Précambrien\n12 - 13 : Turonien")) == ["eon", "period", "epoch", "age"]
 
 
 def test_what_is_typed_comes_before_what_is_deduced():
@@ -141,6 +146,12 @@ def test_names_are_white_on_a_dark_color(core):
     fig = strat_log(core, ages="10 - 20 : Norien")
     colors = {t.get_text().replace("\n", " "): t.get_color() for t in fig.findobj(plt.Text)}
     assert colors["Triassic"] == "white" and colors["Norian"] == "black"
+
+
+def test_ages_that_no_column_shows_are_told(core):
+    typed = "10 - 12 : Mésozoïque\n12 - 20 : Turonien"
+    assert strat_log(core, ages=typed, shown=["age"])._hidden_ages == ["Mésozoïque"]
+    assert strat_log(core, ages=typed)._hidden_ages == strat_log(core, ages=typed, shown=[])._hidden_ages == []
 
 
 def test_the_columns_typed_by_hand_take_the_colors_too(core):

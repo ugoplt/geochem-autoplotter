@@ -44,6 +44,9 @@ from geochem.reference_materials import MATERIALS, materials_of
 from geochem.style import PALETTES, palette_colors
 from examples import zircon_alaska
 
+LOG_COLUMNS = {"eon": "Éonothème", "era": "Érathème", "period": "Système", "epoch": "Série", "age": "Étage", "layers": "Colonnes de gauche",
+               "environment": "Milieu", "facies": "Faciès", "beds": "Lithologie", "pictos": "Pictos"}
+
 
 SHAPE_NAMES, FILL_NAMES = list(SHAPE_LABELS), list(FILL_LABELS)
 VARIED = "Au choix par groupe"
@@ -465,12 +468,10 @@ with st.sidebar:
                                     help="Un motif, son nom, sa couleur. Rien après « : » le retire."),
                 "key_place": st.selectbox("Place de la légende", ["bottom", "right", "none"], key="log_key_place",
                                           format_func={"bottom": "En bas", "right": "À droite", "none": "Sans légende"}.get),
-                "age_ranks": st.selectbox("Colonnes des âges", ["period epoch age", "epoch age", "period age", "era period epoch age", ""], key="log_age_ranks",
-                                          format_func={"period epoch age": "Système, série, étage", "epoch age": "Série, étage", "period age": "Système, étage",
-                                                       "era period epoch age": "Érathème, système, série, étage", "": "Seulement ce qui est tapé"}.get),
+                "shown": st.multiselect("Colonnes à montrer", list(LOG_COLUMNS), key="log_columns", format_func=LOG_COLUMNS.get,
+                                        placeholder="Tout ce qui est tapé") or None,
                 "facies_text": st.selectbox("Colonne des faciès", ["auto", "name", "code"], key="log_facies_text", format_func={
                     "auto": "Nom, ou code si trop petit", "name": "Toujours le nom", "code": "Toujours le code"}.get),
-                "facies_environment": st.checkbox("Colonne des milieux", True, key="log_facies_environment"),
                 "language": st.selectbox("Langue du log", ["en", "fr"], key="log_language", format_func={"en": "Anglais", "fr": "Français"}.get),
                 "window": st.text_input("Montrer seulement", key="log_window", placeholder="12 - 14"),
                 "points": st.checkbox("Montrer les points", True, key="log_points"),
