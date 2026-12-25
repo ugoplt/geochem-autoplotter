@@ -446,8 +446,19 @@ with st.sidebar:
                 ("beds", "Lithologie", "10 - 12 : sable, glauconie\n12 - 12.5 : lignite, niveau 1", "Un banc par ligne."),
                 ("log_marks", "Repères", "11 - 12 : Zone 1\nHg | 13 : Pic 1\nd13C bulk | 15 - 14 : Baisse",
                  "Bandeau, repère sur une courbe, ou flèche."))}
-            options[strat_log] = {"unit": dataset.level_unit, "only": core, "marks": typed.pop("log_marks"), **typed,
-                                  "points": st.checkbox("Montrer les points", True, key="log_points")}
+            sizes = {name: st.slider(label, low, high, start, key=f"log_{name}") / 2.54 for name, label, low, high, start in (
+                ("height", "Hauteur de la coupe (cm)", 5.0, 60.0, 16.0), ("curve_width", "Largeur des courbes (cm)", 1.5, 12.0, 4.2),
+                ("log_width", "Largeur de la lithologie (cm)", 1.0, 8.0, 2.0),
+                ("layer_width", "Largeur des colonnes de gauche (cm)", 0.5, 5.0, 1.1))}
+            options[strat_log] = {
+                "unit": dataset.level_unit, "only": core, "marks": typed.pop("log_marks"), **typed, **sizes,
+                "key": st.text_area("Légende des motifs", key="log_key", placeholder="coquilles : Coquilles d'Unio #1F6FB2",
+                                    help="Un motif, son nom, sa couleur. Rien après « : » le retire."),
+                "key_place": st.selectbox("Place de la légende", ["bottom", "right", "none"], key="log_key_place",
+                                          format_func={"bottom": "En bas", "right": "À droite", "none": "Sans légende"}.get),
+                "window": st.text_input("Montrer seulement", key="log_window", placeholder="12 - 14"),
+                "points": st.checkbox("Montrer les points", True, key="log_points"),
+                "text": base_font, "heading": label_size, "tick_size": tick_size, "header": band_color if bands else None}
     if metals_of(df) and not is_water(df):
         with st.expander("Pollution des sols et sédiments"):
             background = st.selectbox(
@@ -469,6 +480,8 @@ with st.sidebar:
                                  ["best", "upper right", "upper left",
                                   "lower right", "lower left"])
         legend_size = kept_slider("Taille de la légende", "legend_size", 9, 6, 16)
+        if strat_log in options:
+            options[strat_log]["key_size"] = legend_size
     with st.expander("Export"):
         export_formats = kept(st.multiselect, "Formats de téléchargement", "formats",
                               ["pdf", "png"], EXPORT_FORMATS,

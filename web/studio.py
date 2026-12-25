@@ -38,6 +38,7 @@ from geochem.diagrams.normalization import (
     NMORB_SUN1989, PRIMITIVE_MANTLE_SUN1989, REE_ORDER, SPIDER_ORDER_PM,
 )
 from geochem.diagrams.profile import BAND, MAX_COLUMNS, profile_columns
+from geochem.diagrams.strat import ACCENT as LOG_ACCENT, BAND as LOG_BAND
 from geochem.diagrams.reference import comparable_materials
 from geochem.diagrams.standards import REE_STANDARDS, SPIDER_STANDARDS, STANDARDS
 from geochem.diagrams.stats import (
@@ -131,6 +132,10 @@ GROUP_RULES = {
 POINT_RULES = {**GROUP_RULES, "label": _flag, "removed": _flag}
 
 
+# Centimeters
+LOG_SIZES = {"log_height": (5, 60), "log_curve_width": (1.5, 12), "log_bed_width": (1, 8), "log_layer_width": (0.5, 5)}
+
+
 def _rules(df) -> dict:
     """{setting: test its value has to pass with this table}"""
     numeric = _numeric_cols(df)
@@ -153,6 +158,11 @@ def _rules(df) -> dict:
         "core": _text, "marks": lambda v: _text(v) and len(v) <= 2000, "column_colors": _one_of(*PALETTE_LABELS),
         **dict.fromkeys(("curves", "layers", "beds"), lambda v: _text(v) and len(v) <= 6000),
         "log_points": _flag, "log_colors": _one_of(None, *PALETTE_LABELS),
+        "log_key": lambda v: _text(v) and len(v) <= 2000, "log_key_place": _one_of("bottom", "right", "none"),
+        **dict.fromkeys(("log_window", "log_scale"), lambda v: _text(v) and len(v) <= 100),
+        "log_step": lambda v: v is None or _within(0.0001, 100000)(v),
+        **{key: _within(*limits) for key, limits in LOG_SIZES.items()}, "log_line": _within(0.2, 5),
+        "log_band": GROUP_RULES["color"], "log_accent": GROUP_RULES["color"],
         "background": _one_of(*BACKGROUNDS, DEEPEST), "reference": _one_of(None, *REFERENCES), "guideline": _one_of(*GUIDELINES),
         "dpi": _within(72, 600),
         "impossible": _flag, "totals": _flag, "total_min": _within(80, 120),
@@ -176,6 +186,9 @@ def default_settings(df, group=None) -> dict:
         "iso_by_group": False, "iso_x": 1.0, "iso_y": 0.003, "density_x": None, "density_y": None,
         "look": "simple", "band_color": BAND, "columns": [], "core": "", "marks": "", "column_colors": "Log",
         "curves": "", "layers": "", "beds": "", "log_points": True, "log_colors": None,
+        "log_key": "", "log_key_place": "bottom", "log_window": "", "log_scale": "", "log_step": None,
+        "log_height": 16, "log_curve_width": 4.2, "log_bed_width": 2, "log_layer_width": 1.1, "log_line": 1.4,
+        "log_band": LOG_BAND, "log_accent": LOG_ACCENT,
         "background": "UCC_Rudnick2003", "reference": None, "metals": [], "guideline": "EU_2020",
         "formats": ["pdf", "png"], "dpi": 300,
         "impossible": False, "totals": False, "total_min": 95, "total_max": 105,
@@ -692,7 +705,8 @@ class Studio:
             return {"": values}
         return {str(g): [values[i] for i in where] for g, where in df.groupby(s["group"]).indices.items()}
 
-    def _point_names(self, df, rows, s) -> dict:
+    def _written_names(self, df, rows, s) -> list:
+        """One per row of df, None when it is not to be written."""
         every = s["names"] and (s["named"] or len(df) <= MAX_NAMES)
         chosen = set(s["named"])
 
@@ -700,7 +714,10 @@ class Studio:
             asked = every and (not chosen or name in chosen)
             return name if name and s["points"].get(str(row), {}).get("label", asked) else None
 
-        names = [written(name, row) for name, row in zip(self._names(s).iloc[rows], rows)]
+        return [written(name, row) for name, row in zip(self._names(s).iloc[rows], rows)]
+
+    def _point_names(self, df, rows, s) -> dict:
+        names = self._written_names(df, rows, s)
         return self._by_group(df, s, names) if any(names) else {}
 
     def _point_styles(self, df, rows, s) -> dict:
@@ -754,7 +771,13 @@ class Studio:
         if name == LOG:
             kw |= {"unit": self.dataset.level_unit, "only": self._core(s), "points": s["log_points"],
                    "colors": palette_colors(s["log_colors"], MAX_COLUMNS) if s["log_colors"] else None,
-                   **{k: s[k] for k in ("curves", "layers", "beds", "marks")}}
+                   **{k: s[k] for k in ("curves", "layers", "beds", "marks")},
+                   **{k: s[f"log_{k}"] for k in ("key", "key_place", "window", "scale", "step", "band", "accent")},
+                   **{k: s[f"log_{of}"] / 2.54 for k, of in (("height", "height"), ("curve_width", "curve_width"),
+                                                             ("log_width", "bed_width"), ("layer_width", "layer_width"))},
+                   "line_width": s["log_line"], "text": s["font_size"], "heading": s["label_size"], "key_size": s["legend_size"],
+                   "tick_size": s["tick_size"], "names_size": s["names_size"],
+                   "header": s["band_color"] if s["look"] == "band" else None}
         if name in INDICES:
             kw |= {"background": s["background"], "elements": s["metals"]}
             if INDICES[name] == "EF":
@@ -784,7 +807,10 @@ class Studio:
         df, _, rows = self.table(s)
         geochem.apply_publication_style()
         plt.rcParams["font.size"] = s["font_size"]
-        fig = DIAGRAMS[name][0](df, group_col=s["group"], **self._arguments(name, s))
+        kw = self._arguments(name, s)
+        if name == LOG:
+            kw["names"] = self._written_names(df, rows, s)
+        fig = DIAGRAMS[name][0](df, group_col=s["group"], **kw)
         try:
             customize(fig, self._config(name, df, rows, s))
             yield fig, df, rows, s
@@ -809,12 +835,12 @@ class Studio:
             box = fig.get_tightbbox().padded(plt.rcParams["savefig.pad_inches"])
             panels, points = self._places(fig, box, df, rows, s)
             # names are only written in figures that are not small multiples
-            named = any(isinstance(c, PathCollection) and c.get_gid() is None
+            named = name == LOG or any(isinstance(c, PathCollection) and c.get_gid() is None
                         for ax in fig.axes for c in ax.collections)
             out = io.BytesIO()
             fig.savefig(out, format="png", dpi=dpi, bbox_inches=box)
         return out.getvalue(), {"panels": panels, "points": points, "named": named,
-                                "ignored": getattr(fig, "_ignored", [])}
+                                "ignored": getattr(fig, "_ignored", []), "own_colors": getattr(fig, "_own_colors", False)}
 
     @staticmethod
     def _places(fig, box, df, rows, s):

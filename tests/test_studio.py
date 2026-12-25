@@ -940,3 +940,27 @@ def test_the_log_needs_a_level(rocks):
 def test_the_texts_of_the_log_stay_short():
     studio = table(SECTION)
     assert studio.describe({"curves": "x" * 9000, "beds": 3})["settings"]["curves"] == ""
+
+
+def test_every_setting_of_the_log_changes_the_figure():
+    studio = table(SECTION)
+    typed = {"curves": "d13C bulk + d13C n-C27\nHg", "beds": "10 - 12 : sable, coquilles\n12 - 16 : argile", "layers": "Stage\n10 - 16 : One",
+             "marks": "11 - 12 : F\nHg | 13 : I", "group": None}
+
+    def picture(**more):
+        return studio.draw(LOG, {**studio.settings, **typed, **more}, "png", 50)
+
+    usual = picture()
+    assert usual == picture()
+    for change in ({"font_size": 14}, {"label_size": 7}, {"legend_size": 14}, {"tick_size": 14}, {"look": "band"}, {"names": True},
+                   {"log_key": "coquilles : Unio shells"}, {"log_key_place": "right"}, {"log_window": "11 - 13"}, {"log_scale": "Level"},
+                   {"log_step": 2}, {"log_height": 10}, {"log_curve_width": 6}, {"log_bed_width": 4}, {"log_layer_width": 2},
+                   {"log_band": "#00FF00"}, {"log_accent": "#0000FF"}, {"log_line": 4}):
+        assert picture(**change) != usual, change
+
+
+def test_the_page_knows_when_the_groups_color_the_log():
+    studio = table(SECTION)
+    assert studio.show(LOG, {"group": None}, 50)[1]["own_colors"] is True
+    both = table(SECTION + SECTION.split("\n", 1)[1].replace("haut", "x").replace("bas", "x"))
+    assert both.show(LOG, {"group": "Unit"}, 50)[1]["own_colors"] is False

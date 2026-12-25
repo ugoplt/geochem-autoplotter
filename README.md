@@ -369,12 +369,22 @@ strat_log(df, unit="m",
 | `A : 30`, `A : 0 à 1 nom` | une ligne, une bande grise |
 | `A log` | une échelle logarithmique |
 | `A si B > 0.5` | seulement les échantillons où B dépasse 0,5 |
+| `A #C4302B tirets` | la couleur et le trait (`tirets`, `pointillés`) |
+| `A [0 - 60]` | les bornes de l'axe ; `[60 - 0]` l'inverse |
+| `A "Mercure (ppb)"` | un autre nom |
+
+Une couleur peut finir n'importe quelle ligne : une subdivision, un banc, un repère.
 
 Pour les repères, un intervalle fait un bandeau (gris sans nom), un niveau une ligne ;
 `Courbe | niveau : nom` écrit sur la courbe et `Courbe | de - à : nom` trace une flèche, en tirets si le nom
 finit par `?`. Les bancs se collent aussi depuis Excel (haut, bas, roche). Les roches et leur contenu
 se tapent en français ou en anglais ; la liste est dans `geochem/diagrams/lithology.py`. Les motifs sont
 simplifiés, ce ne sont pas les figurés normalisés du FGDC. Une `lacune` coupe les courbes.
+
+Le reste se règle par arguments : `window="12 - 14"` pour une partie de la coupe, `key="coquilles : Unio shells #1F6FB2"`
+pour renommer, recolorer ou retirer un motif de la légende, `key_place` (`bottom`, `right`, `none`), les dimensions en
+pouces (`height`, `curve_width`, `log_width`, `layer_width`), l'échelle (`scale`, `step`), les tailles de texte,
+l'épaisseur des courbes, les couleurs des repères et les noms des échantillons.
 
 Les bandeaux et les cadres épais existent pour toutes les figures :
 `customize(fig, band_color="#FBBA95", font_family="Carlito")`. Carlito, de mêmes largeurs que

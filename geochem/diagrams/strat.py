@@ -4,20 +4,20 @@ same scale of depth or height, with bands, arrows and marks across them.
 """
 from __future__ import annotations
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from matplotlib.patches import Rectangle
 from matplotlib.patheffects import withStroke
-from matplotlib.ticker import AutoMinorLocator, MaxNLocator, NullLocator
+from matplotlib.ticker import AutoMinorLocator, MaxNLocator, MultipleLocator, NullLocator
 
 from ..aliases import ALIASES
 from ..recognizer import ISOTOPES, LEVELS, MAJOR_OXIDES
 from ..style import log_scale, shared_legend
 from .lithology import Bed, draw_bed, read_bed
-from .profile import _DELTA_RE, _MARK_RE, _OTHER_RE, _numbers, _settle, _title, _units, profile_columns, read_marks
+from .profile import _DELTA_RE, _MARK_RE, _NUMBER, _OTHER_RE, _numbers, _settle, _title, _units, profile_columns, read_marks
 from .stats import _pick_elements, group_colors
 
 BAND, THIN, ACCENT = "#E6DCCD", "#E8E8E8", "#C4302B"
@@ -25,11 +25,14 @@ SERIES = ["#1C1D1A", "#7DC1E3", "#E08A1E", "#3C8D40", "#8A3F78"]
 MAX_CURVES = 10
 
 # Inches
-_LAYER, _SCALE, _LOG, _SIDE, _CURVE, _NAMES, _BODY = 0.42, 0.62, 0.8, 0.42, 1.65, 0.6, 6.4
-_ROW = 0.19
+_SCALE, _SIDE, _NAMES, _ROW = 0.62, 0.42, 0.6, 0.19
 
 _BIG_DELTA_RE = re.compile(r"[DΔ](\d{2,3})\s*([A-Z][a-z]?)\b")
 _IF_RE = re.compile(r"(.+?)\s+(?:si|if|where)\s+(.+?)\s*([<>])=?\s*([-−]?\d+(?:[.,]\d+)?)\s*$", re.I)
+_TINT_RE = re.compile(r"\s*(#[0-9A-Fa-f]{6})\s*$")
+_ENDS_RE = re.compile(rf"\[\s*({_NUMBER})\s*(?:-|–|à|to|,)\s*({_NUMBER})\s*\]")
+_QUOTED_RE = re.compile(r"[\"“«]\s*(.*?)\s*[\"”»]")
+_DASHES = {"--": r"tirets?|dashed", ":": r"pointilles?|pointillés?|dotted"}
 
 
 @dataclass
@@ -37,6 +40,9 @@ class Series:
     title: str
     unit: str
     values: pd.Series
+    name: str = ""                  # written instead of the title and the unit
+    color: str | None = None
+    style: str = "-"
 
 
 @dataclass
@@ -44,6 +50,7 @@ class Column:
     series: list[Series]
     marks: list[tuple] = field(default_factory=list)
     log: bool = False
+    limits: tuple[float, float] | None = None
 
     @property
     def unit(self) -> str:
@@ -51,6 +58,16 @@ class Column:
 
 
 # ── Reading ─────────────────────────────────────────────────────────────────────
+
+def _tint(text: str) -> tuple[str, str | None]:
+    """A color ends what is typed: 'Zone 1 #F4C27A' → ('Zone 1', '#F4C27A')."""
+    color = _TINT_RE.search(text)
+    return (text[:color.start()], color[1]) if color else (text, None)
+
+
+def _value(number: str) -> float:
+    return float(number.replace(",", ".").replace("−", "-"))
+
 
 def _intervals(text: str) -> list[tuple[float, float, str]]:
     return [(min(a, b), max(a, b), name) for a, b, name in read_marks(text) if b is not None and a != b]
@@ -69,14 +86,34 @@ def read_layers(text: str) -> list[tuple[str, list]]:
         if not columns:
             columns.append(("", []))
         for start, end, name in _intervals(line):
-            color = re.search(r"\s*(#[0-9A-Fa-f]{6})$", name)
-            columns[-1][1].append((start, end, name[:color.start()] if color else name, color[1] if color else None))
+            columns[-1][1].append((start, end, *_tint(name)))
     return [(name, cells) for name, cells in columns if cells]
 
 
 def read_beds(text: str) -> list[Bed]:
     """'10 - 12 : sable, glauconie, 80 %' → beds. See lithology.py for the words."""
     return [read_bed(*bed) for bed in _intervals(text)]
+
+
+def read_key(text: str) -> tuple[dict[str, str], dict[str, str]]:
+    """
+    'coquilles : Unio shells #AA0000' → ({pattern: its name in the key}, {pattern: its color}).
+    Nothing after ':' takes the pattern out of the key.
+    """
+    names, colors = {}, {}
+    for line in filter(None, map(str.strip, re.split(r"[;\n]", text or ""))):
+        typed, colon, name = line.partition(":")
+        typed, first = _tint(typed)
+        name, last = _tint(name.strip())
+        bed = read_bed(0, 1, typed)
+        pattern = bed.rock or next(iter(bed.symbols), None)
+        if pattern is None:
+            continue
+        if colon and (name or not last):
+            names[pattern] = name
+        if first or last:
+            colors[pattern] = last or first
+    return names, colors
 
 
 def _key(name: str) -> str:
@@ -115,7 +152,7 @@ def _series(text: str, df: pd.DataFrame) -> Series | None:
         series, test = _series(condition[1], df), _series(condition[2], df)
         if series is None or test is None:
             return None
-        limit = float(condition[4].replace(",", ".").replace("−", "-"))
+        limit = _value(condition[4])
         return Series(series.title, series.unit,
                       series.values.where(test.values > limit if condition[3] == ">" else test.values < limit))
     if column := _find(text, df):
@@ -133,20 +170,38 @@ def read_curves(text: str, df: pd.DataFrame) -> tuple[list[Column], list[str]]:
     One column per line: 'd13C bulk + d13C n-C27', 'Hg : 50', 'Hg/TOC si TOC > 0.5',
     'D199Hg : -0.1 à 0.1 background', 'TOC log'. After ':', a value to draw as a dashed line
     or an interval as a grey band, in the unit of the axis. → (columns, names not found).
+    'Hg "Mercury (ppb)" #AA0000 tirets [0 - 60]' : its name, its color, its dashes and the ends of the axis.
     """
     columns, ignored = [], []
     for line in filter(None, map(str.strip, (text or "").splitlines())):
+        own = []                                    # what is between quotes can hold ':' and '+'
+        line = _QUOTED_RE.sub(lambda m: own.append(m[1]) or f"\0{len(own) - 1}\0", line)
         names, _, marks = line.partition(" :") if " :" in line else line.partition(":")
-        log = re.search(r"\s+log\s*$", names, re.I)
+        ends = _ENDS_RE.search(names)
+        names = _ENDS_RE.sub("", names)
+        names, log = re.subn(r"\s+log\b(?=[^+]*$)", "", names, count=1, flags=re.I)
         found = []
-        for name in filter(None, map(str.strip, re.split(r"\s\+\s", names[:log.start()] if log else names))):
+        for typed in filter(None, map(str.strip, re.split(r"\s\+\s", names))):
+            name, color, style, title = typed, None, "-", ""
+            if given := re.search(r"\0(\d+)\0", name):
+                name, title = name.replace(given[0], " ").strip(), own[int(given[1])]
+            while True:                             # the color and the dashes, in any order
+                name, tint = _tint(name)
+                dashes = next((s for s, words in _DASHES.items() if re.search(rf"\s(?:{words})$", name, re.I)), None)
+                if not tint and not dashes:
+                    break
+                color = color or tint
+                if dashes:
+                    name, style = re.sub(r"\s+\S+$", "", name), dashes
             series = _series(name, df)
             if series is None or not series.values.notna().any():
                 ignored.append(name)
             else:
-                found.append(series)
+                found.append(replace(series, name=title, color=color, style=style))
         if found:
-            columns.append(Column(found, read_marks(marks), bool(log)))
+            limits = (_value(ends[1]), _value(ends[2])) if ends else None
+            columns.append(Column(found, read_marks(re.sub(r"\0(\d+)\0", lambda m: own[int(m[1])], marks)), bool(log),
+                                  limits if limits and limits[0] != limits[1] else None))
     return columns[:MAX_CURVES], ignored
 
 
@@ -179,7 +234,12 @@ def _curve_marks(text: str) -> list[tuple]:
 
 def strat_log(df: pd.DataFrame, group_col: str = None, curves: str = "", layers: str = "", beds: str = "",
               marks: str = "", unit: str = "", only: str = None, colors: list[str] = None, points: bool = True,
-              band: str = BAND, accent: str = ACCENT, figsize: tuple[float, float] = None) -> plt.Figure:
+              key: str = "", key_place: str = "bottom", window: str = "", scale: str = "", step: float = None,
+              names: list = None, height: float = 6.4, curve_width: float = 1.65, log_width: float = 0.8,
+              layer_width: float = 0.42, line_width: float = 1.4, text: float = 10, heading: float = 10,
+              key_size: float = 9, tick_size: float = 9, names_size: float = 7,
+              band: str = BAND, accent: str = ACCENT, header: str = None,
+              figsize: tuple[float, float] = None) -> plt.Figure:
     """
     Every text holds one thing per line.
 
@@ -190,6 +250,14 @@ def strat_log(df: pd.DataFrame, group_col: str = None, curves: str = "", layers:
              'Hg | 13 : Peak' is written on that curve, 'd13C | 15 - 14 : Drop' is an arrow
     unit   : of the levels ("cm", "m"); only : draw this group alone, one core among several
     colors : of the first curve of each column; points : draw the samples too
+    key    : other names and colors for the patterns, as read_key() reads them; key_place : "bottom", "right" or "none"
+    window : '12 - 14' draws this part alone; scale, step : name of the scale and what separates its graduations
+    names  : one per row, written beside the curves (None: not written)
+    height, curve_width, log_width, layer_width : in inches, of the section and of its columns
+    text, heading, key_size, tick_size, names_size : of the letters, in points
+    band, accent : colors of the bands and of the marks; header : color behind the headings, with thicker frames
+
+    A color can end each line: 'Zone 1 #F4C27A'.
 
     Groups one above the other are a column of subdivisions, unless `layers` says otherwise;
     groups that overlap are several cores, one color each.
@@ -197,6 +265,8 @@ def strat_log(df: pd.DataFrame, group_col: str = None, curves: str = "", layers:
     level = next((c for c in LEVELS if c in df.columns and df[c].notna().any()), None)
     if level is None:
         raise ValueError("Depth or Height column required")
+    if names is not None:
+        names = pd.Series(list(names), index=df.index, dtype=object)
     if only is not None and group_col in df.columns:
         df = df[df[group_col].astype(str) == str(only)]
     if df[level].nunique() < 2:
@@ -222,67 +292,102 @@ def strat_log(df: pd.DataFrame, group_col: str = None, curves: str = "", layers:
     low, high = min([low, *ends]), max([high, *ends])
     pad = 0.015 * (high - low)
     limits = (high + pad, low - pad) if level == "Depth" else (low - pad, high + pad)
+    seen = df[level].notna()
+    if part := next(iter(_intervals(window)), None):
+        inside = df[level].between(*part[:2])
+        if inside.any():
+            limits, seen = (part[1::-1] if level == "Depth" else part[:2]), inside
+        else:
+            ignored = [*ignored, window.strip()]
     top, bottom = max(limits), min(limits)
+    layers = [(name, [c for c in cells if c[1] > bottom and c[0] < top]) for name, cells in layers]
+    beds = [bed for bed in beds if bed.end > bottom and bed.start < top]
 
-    bands = [(max(a, bottom), min(b, top), name) for a, b, name in _intervals(marks) if b > bottom and a < top]
-    levels = [(a, name) for a, b, name in read_marks(marks) if b is None and bottom <= a <= top]
+    bands = [(max(a, bottom), min(b, top), *_tint(name)) for a, b, name in _intervals(marks) if b > bottom and a < top]
+    levels = [(a, *_tint(name)) for a, b, name in read_marks(marks) if b is None and bottom <= a <= top]
+    called, tints = read_key(key)
 
     # ── Widths and heights, in inches ──
     side = _SIDE * any(bed.label for bed in beds)
-    left = _LAYER * len(layers) + _SCALE + (_LOG + side) * bool(beds) + 0.08
-    aside = _NAMES * any(name for *_, name in bands + levels)
-    width = left + _CURVE * len(columns) + aside
+    tags = names[seen & names.notna()] if names is not None else pd.Series(dtype=object)
+    named = min(0.3 + 0.6 * names_size / 72 * max(map(len, map(str, tags))), 2) if len(tags) else 0
+    left = layer_width * len(layers) + _SCALE + (log_width + side) * bool(beds) + named + 0.08
+    longest = max((len(name) for _, *_, name, _ in bands + levels), default=0)
+    aside = max(_NAMES, 0.2 + 0.6 * 1.1 * text / 72 * longest) if longest else 0
+    row = _ROW * max(key_size / 9, 1)
     rows = max(len(c.series) if len(c.series) > 1 else 0 for c in columns)
-    head = max(0.62 + _ROW * rows, 0.95 if layers else 0.7)
+    ticks, line = 0.3 * max(tick_size / 9, 1), 0.25 * max(heading / 10, 1)
+    named_scale = scale or (f"{level} ({unit})" if unit else level)
+    tall = 0.15 + 0.6 * heading / 72 * max(map(len, [named_scale, *(name for name, _ in layers)]))
+    head = max(ticks + line + 0.07 + row * rows, 0.95 if layers else 0.7, min(tall, 1.8))
     drawn = list(dict.fromkeys(bed.rock for bed in beds if bed.rock)) + \
         list(dict.fromkeys(s for bed in beds for s in bed.symbols))
-    per_row = max(int((width - 0.08) // (0.62 + 0.085 * max(map(len, drawn), default=1))), 1)
-    foot = 0.12 + (0.16 + 0.29 * -(-len(drawn) // per_row) if drawn else 0)
-    height = head + _BODY + foot
+    drawn = [name for name in drawn if called.get(name, name)] if key_place != "none" else []
+    spread = 0.62 + 0.085 * key_size / 9 * max((len(called.get(name, name)) for name in drawn), default=1)
+    line_of_key = 0.29 * max(key_size / 9, 1)
+    width = left + curve_width * len(columns) + aside
+    if beside := key_place == "right" and bool(drawn):
+        per_row = -(-len(drawn) // max(int((head + height) // line_of_key), 1))
+        key_left, key_width = width + 0.15, spread * per_row
+        width, foot = key_left + key_width, 0.12
+    else:
+        per_row = max(int((width - 0.08) // spread), 1)
+        key_left, key_width = 0.08, width - 0.08
+        foot = 0.12 + (0.16 + line_of_key * -(-len(drawn) // per_row) if drawn else 0)
+    whole = head + height + foot
 
-    fig = plt.figure(figsize=figsize or (width, height))
+    fig = plt.figure(figsize=figsize or (width, whole))
     page = fig.add_axes([0, 0, 1, 1], label="page")
-    page.set(xlim=(0, width), ylim=(0, height))
+    page.set(xlim=(0, width), ylim=(0, whole))
     page.axis("off")
-    base, roof = foot, foot + _BODY
+    base, roof = foot, foot + height
+    frame = 1.6 if header else 1.0
 
     def at(value):
-        return base + _BODY * (value - limits[0]) / (limits[1] - limits[0])
+        return base + height * (value - limits[0]) / (limits[1] - limits[0])
+
+    def behind(x0, y0, x1, y1):
+        """The heading of a column, in the look of a poster."""
+        if header:
+            page.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, facecolor=header, edgecolor="black", lw=frame, zorder=0.4))
 
     def rule(xs, ys, **kw):
-        page.plot(xs, ys, **{"color": "black", "lw": 1.0, "gid": "reference", "zorder": 4, "solid_capstyle": "butt", **kw})
+        page.plot(xs, ys, **{"color": "black", "lw": frame, "gid": "reference", "zorder": 4, "solid_capstyle": "butt", **kw})
 
-    def cell(x0, y0, x1, y1, text, turned=False, **kw):
+    def cell(x0, y0, x1, y1, words, turned=False, **kw):
         """A text that shrinks to stay inside."""
-        if not text:
+        if not words:
             return
-        written = fig.text((x0 + x1) / 2 / width, (y0 + y1) / 2 / height, text, ha="center", va="center",
-                           rotation=90 if turned else 0, multialignment="center", **{"fontsize": 10, **kw})
-        written._cell = (x0 / width, y0 / height, x1 / width, y1 / height)
+        written = fig.text((x0 + x1) / 2 / width, (y0 + y1) / 2 / whole, words, ha="center", va="center",
+                           rotation=90 if turned else 0, multialignment="center", **{"fontsize": heading, **kw})
+        written._cell = (x0 / width, y0 / whole, x1 / width, y1 / whole)
 
     # ── Subdivisions ──
     x = 0.0
     for name, cells in layers:
-        cell(x, roof, x + _LAYER, roof + 0.95, name, turned=True)
-        for a, b, text, color in cells:
+        behind(x, roof, x + layer_width, roof + head)
+        cell(x, roof, x + layer_width, roof + head, name, turned=True)
+        for a, b, words, color in cells:
             y0, y1 = sorted((at(max(a, bottom)), at(min(b, top))))
             if y1 <= y0:
                 continue
             if color:
-                page.add_patch(Rectangle((x, y0), _LAYER, y1 - y0, facecolor=color, lw=0, zorder=1))
-            rule([x, x + _LAYER, x + _LAYER, x, x], [y0, y0, y1, y1, y0], lw=0.8)
-            if text:
-                cell(x, y0, x + _LAYER, y1, text, turned=y1 - y0 > _LAYER)
+                page.add_patch(Rectangle((x, y0), layer_width, y1 - y0, facecolor=color, lw=0, zorder=1))
+            rule([x, x + layer_width, x + layer_width, x, x], [y0, y0, y1, y1, y0], lw=0.8)
+            cell(x, y0, x + layer_width, y1, words, turned=y1 - y0 > layer_width, fontsize=text)
         rule([x, x], [base, roof])
-        x += _LAYER
+        x += layer_width
         rule([x, x], [base, roof])
 
     # ── Scale ──
-    cell(x, roof, x + _SCALE - 0.1, roof + 0.95 if layers else height, f"{level} ({unit})" if unit else level, turned=True)
-    scale = fig.add_axes([x / width, base / height, _SCALE / width, _BODY / height], label="scale")
+    cell(x, roof, x + _SCALE - 0.1, roof + head, named_scale, turned=True)
+    scale = fig.add_axes([x / width, base / whole, _SCALE / width, height / whole], label="scale")
     scale.set(ylim=limits, xticks=[], facecolor="none")
     scale.spines[["top", "bottom", "left"]].set_visible(False)
-    scale.yaxis.set_major_locator(MaxNLocator(14, steps=[1, 2, 5, 10]))
+    if step and step > 0 and (top - bottom) / step <= 80:
+        scale.yaxis.set_major_locator(MultipleLocator(step))
+    else:
+        scale.yaxis.set_major_locator(MaxNLocator(max(round(2.2 * height), 3), steps=[1, 2, 5, 10]))
     scale.yaxis.set_minor_locator(AutoMinorLocator(5))
     scale.yaxis.tick_right()
     scale.tick_params(axis="y", which="both", direction="in", left=False, right=True, labelright=False, labelleft=False)
@@ -300,24 +405,34 @@ def strat_log(df: pd.DataFrame, group_col: str = None, curves: str = "", layers:
             y0, y1 = sorted((at(max(bed.start, bottom)), at(min(bed.end, top))))
             if y1 <= y0:
                 continue
-            draw_bed(page, x, y0, x + _LOG * bed.width, y1, bed.rock, bed.symbols)
+            draw_bed(page, x, y0, x + log_width * bed.width, y1, bed.rock, bed.symbols, bed.color or tints.get(bed.rock), tints)
             if bed.rock == "Gap":
                 gaps.append((bed.start, bed.end))
             if bed.label:
-                page.text(x + _LOG + 0.05, (y0 + y1) / 2, bed.label, va="center", fontsize=9, fontweight="bold", zorder=5)
-        x += _LOG + side
+                page.text(x + log_width + 0.05, (y0 + y1) / 2, bed.label, va="center", fontsize=0.9 * text, fontweight="bold", zorder=5)
+        x += log_width + side
     x = left
-    right = left + _CURVE * len(columns)
+    right = left + curve_width * len(columns)
+
+    # ── Names of the samples ──
+    if len(tags):
+        order = df[level][tags.index].map(at).to_numpy(float).argsort(kind="stable")
+        places = np.asarray([at(v) for v in df[level][tags.index]])[order]
+        size = min(names_size, height * 72 / 1.2 / len(tags))
+        for name, y, free in zip(tags.to_numpy()[order], places, _apart(places, 1.2 * size / 72, base, roof)):
+            page.text(left - 0.2, free, str(name), ha="right", va="center", fontsize=size, zorder=5)
+            rule([left - 0.18, left - 0.04, left], [free, y, y], lw=0.4, color="0.4")
 
     # ── Bands and levels, across the curves ──
-    for a, b, name in bands:
+    for a, b, name, color in bands:
         y0, y1 = sorted((at(a), at(b)))
-        page.add_patch(Rectangle((left, y0), right - left, y1 - y0, facecolor=band if name else THIN, lw=0, zorder=0.5 if name else 0.6))
+        page.add_patch(Rectangle((left, y0), right - left, y1 - y0, facecolor=color or (band if name else THIN), lw=0,
+                                 zorder=0.5 if name else 0.6))
         if name:
-            page.text(right + 0.1, (y0 + y1) / 2, name, color=accent, va="center", fontsize=11, zorder=5)
-    for value, name in levels:
-        rule([left, right], [at(value)] * 2, color=accent, ls=(0, (6, 3)))
-        page.text(right + 0.1, at(value), name, color=accent, va="center", fontsize=11, zorder=5)
+            page.text(right + 0.1, (y0 + y1) / 2, name, color=accent, va="center", fontsize=1.1 * text, zorder=5)
+    for value, name, color in levels:
+        rule([left, right], [at(value)] * 2, color=color or accent, ls=(0, (6, 3)), lw=1.0)
+        page.text(right + 0.1, at(value), name, color=color or accent, va="center", fontsize=1.1 * text, zorder=5)
     rule([left, right], [roof, roof])
     rule([left, right], [base, base])
 
@@ -325,35 +440,38 @@ def strat_log(df: pd.DataFrame, group_col: str = None, curves: str = "", layers:
     group_color = group_colors(df, group_col) if several else {}
     asked = _curve_marks(marks)
     for i, column in enumerate(columns):
-        x0 = left + i * _CURVE
+        x0 = left + i * curve_width
         rule([x0, x0], [base, roof])
-        ax = fig.add_axes([x0 / width, base / height, _CURVE / width, _BODY / height], label=f"curves {i}")
+        ax = fig.add_axes([x0 / width, base / whole, curve_width / width, height / whole], label=f"curves {i}")
         ax.set(ylim=limits, facecolor="none", yticks=[])
         ax.yaxis.set_minor_locator(NullLocator())
         for spine in ax.spines.values():
             spine.set_visible(False)
-        every = pd.concat([s.values for s in column.series])
-        _scale(ax, every, column)
+        every = pd.concat([s.values[seen] for s in column.series])
+        _scale(ax, every if every.notna().any() else pd.concat([s.values for s in column.series]), column, curve_width)
         common = _common([s.title for s in column.series])
-        cell(x0 + 0.05, roof + 0.3 + _ROW * (len(column.series) if len(column.series) > 1 else 0), x0 + _CURVE - 0.05,
-             roof + 0.55 + _ROW * (len(column.series) if len(column.series) > 1 else 0),
-             (common or column.series[0].title if len(column.series) == 1 or common else "") + (f" ({column.unit})" if column.unit else ""))
+        under = roof + ticks + row * (len(column.series) if len(column.series) > 1 else 0)
+        behind(x0, roof + ticks - 0.04, x0 + curve_width, roof + head)
+        alone = column.series[0] if len(column.series) == 1 else None
+        cell(x0 + 0.05, under, x0 + curve_width - 0.05, under + line, alone.name if alone and alone.name else
+             (alone.title if alone else common) + (f" ({column.unit})" if column.unit else ""))
 
         lines = []
         for j, series in enumerate(column.series):
-            color = colors[i % len(colors)] if colors and not j else SERIES[j % len(SERIES)]
+            color = series.color or (colors[i % len(colors)] if colors and not j else SERIES[j % len(SERIES)])
             if len(column.series) > 1:
-                y = roof + 0.3 + _ROW * (len(column.series) - j - 0.5)
-                rule([x0 + 0.12, x0 + 0.38], [y, y], color=color, lw=1.8)
-                name = series.title.removeprefix(common).strip() if common else series.title
-                page.text(x0 + 0.45, y, name or series.title, va="center", fontsize=9, zorder=5)
+                y = roof + ticks + row * (len(column.series) - j - 0.5)
+                rule([x0 + 0.12, x0 + 0.38], [y, y], color=color, lw=1.8, ls=series.style)
+                name = series.name or (series.title.removeprefix(common).strip() if common else series.title)
+                page.text(x0 + 0.45, y, name or series.title, va="center", fontsize=key_size, zorder=5)
             table = pd.DataFrame({"level": df[level], "value": series.values if not column.log else series.values.where(series.values > 0)})
             for group, places in df.groupby(group_col).groups.items() if several else [(None, df.index)]:
                 ink = group_color.get(group, color)
                 curve = table.loc[places].dropna().groupby("level")["value"].median()
                 lines.append((series, curve))
                 for piece in _pieces(curve, gaps):
-                    ax.plot(piece, piece.index, color=ink, lw=1.4, ls="-" if not several or not j else "--", zorder=2,
+                    ax.plot(piece, piece.index, color=ink, lw=line_width, zorder=2,
+                            ls="--" if several and j and series.style == "-" else series.style,
                             label="_curve", gid="reference", solid_joinstyle="round")
             for group, rows_ in table.groupby(df[group_col]) if grouped and points else [("_samples", table)] if points else []:
                 ax.scatter(rows_["value"], rows_["level"], s=20, zorder=3, lw=0.5, edgecolors="black",
@@ -361,36 +479,71 @@ def strat_log(df: pd.DataFrame, group_col: str = None, curves: str = "", layers:
                            label=str(group) if several and not i and not j else "_samples")
         if several and not points:
             for group, ink in group_color.items():
-                ax.plot([], [], color=ink, lw=1.4, label=str(group) if not i else "_none", gid="reference")
+                ax.plot([], [], color=ink, lw=line_width, label=str(group) if not i else "_none", gid="reference")
 
         for a, b, name in column.marks:
+            name, color = _tint(name)
             if b is None:
-                ax.axvline(a, color="0.35", lw=0.9, ls=(0, (6, 4)), zorder=1, gid="reference")
+                ax.axvline(a, color=color or "0.35", lw=0.9, ls=(0, (6, 4)), zorder=1, gid="reference")
             else:
-                ax.axvspan(a, b, color="0.8", lw=0, zorder=0.8)
+                ax.axvspan(a, b, color=color or "0.8", lw=0, zorder=0.8)
             if name:
                 ax.annotate(name, (a if b is None else (a + b) / 2, 0), xycoords=("data", "axes fraction"), xytext=(0, 4),
-                            textcoords="offset points", ha="center", va="bottom", fontsize=8, annotation_clip=False,
+                            textcoords="offset points", ha="center", va="bottom", fontsize=0.8 * text, annotation_clip=False,
                             bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.8, "pad": 1})
-        for name, a, b, text in asked:
-            wanted = _series(name, df)
+        for name, a, b, words in asked:
+            wanted, (words, color) = _series(name, df), _tint(words)
             curve = next((c for s, c in lines if wanted is not None and s.title == wanted.title), None)
             if curve is not None and len(curve):
-                _mark(ax, curve, [c for _, c in lines if len(c)], a, b, text, accent, (bottom, top))
+                _mark(ax, curve, [c for _, c in lines if len(c)], a, b, words, color or accent, (bottom, top), text, curve_width)
     rule([right, right], [base, roof])
 
     # ── What the patterns mean ──
     for i, name in enumerate(drawn):
-        x0, y0 = 0.08 + (i % per_row) * (width - 0.08) / per_row, foot - 0.45 - 0.29 * (i // per_row)
-        rock = name if any(bed.rock == name for bed in beds) else None
-        draw_bed(page, x0, y0, x0 + 0.36, y0 + 0.21, rock, () if rock else (name,))
-        page.text(x0 + 0.44, y0 + 0.105, name, va="center", fontsize=9, zorder=5)
+        x0 = key_left + (i % per_row) * key_width / per_row
+        y0 = (whole if beside else foot - 0.16) - line_of_key * (i // per_row + 1)
+        found = next((bed for bed in beds if bed.rock == name), None)
+        draw_bed(page, x0, y0, x0 + 0.36, y0 + 0.21, found and name, () if found else (name,),
+                 tints.get(name) or found.color if found else None, tints)
+        page.text(x0 + 0.44, y0 + 0.105, called.get(name, name), va="center", fontsize=key_size, zorder=5)
 
-    fig._settle, fig._ignored, fig._own_colors = _settle, ignored, not several
-    _settle(fig)
+    fig._settle, fig._ignored, fig._own_colors = _settle_log, ignored, not several
+    _settle_log(fig)
     if several:
         shared_legend(fig)
     return fig
+
+
+def _settle_log(fig):
+    """The texts in their cells, then no graduation written over another."""
+    _settle(fig)
+    renderer, kept = fig.canvas.get_renderer(), []
+    axes = [ax.xaxis for ax in fig.axes if ax.get_label().startswith("curves")]
+    for axis, ticks in [(axis, axis.get_major_ticks()) for axis in axes] + [(axis, axis.get_minor_ticks()) for axis in axes]:
+        for tick in ticks:
+            tick.label2.set_visible(True)
+        axis.get_tightbbox(renderer)                # puts every graduation in its place
+        low, high = sorted(axis.get_view_interval())
+        for tick in ticks:
+            box = tick.label2.get_window_extent(renderer)
+            if low <= tick.get_loc() <= high and tick.label2.get_text():
+                if any(box.overlaps(other) for other in kept):
+                    tick.label2.set_visible(False)
+                else:
+                    kept.append(box.padded(1))
+
+
+def _apart(places: np.ndarray, gap: float, low: float, high: float) -> np.ndarray:
+    """Sorted places moved as little as possible to be `gap` apart, between two ends."""
+    steps = gap * np.arange(len(places))
+    blocks = []                                     # [mean, count]: what touches moves together
+    for value in places - steps:
+        blocks.append([value, 1])
+        while len(blocks) > 1 and blocks[-2][0] >= blocks[-1][0]:
+            (a, n), (b, m) = blocks[-2:]
+            blocks[-2:] = [[(a * n + b * m) / (n + m), n + m]]
+    moved = np.repeat([mean for mean, _ in blocks], [count for _, count in blocks])
+    return np.clip(moved, low, max(high - steps[-1], low)) + steps
 
 
 def _common(titles: list[str]) -> str:
@@ -407,11 +560,15 @@ def _common(titles: list[str]) -> str:
     return " ".join(kept)
 
 
-def _scale(ax, values, column):
+def _scale(ax, values, column, width):
     values = values[np.isfinite(values)]
     if column.log and (values > 0).any():
         values = values[values > 0]
-        ax.set_xlim(values.min() / 1.4, values.max() * 1.4)
+        low, high = values.min() / 1.4, values.max() * 1.4
+        if column.limits:
+            ends = [v if v > 0 else min(low, max(column.limits) / 10) for v in column.limits]
+            low, high = ends if max(column.limits) > 0 and ends[0] != ends[1] else (low, high)
+        ax.set_xlim(low, high)
         log_scale(ax, "x")
     else:
         given = [v for a, b, _ in column.marks for v in (a, b) if v is not None]
@@ -423,14 +580,14 @@ def _scale(ax, values, column):
             low = 0.0
         elif low == high:
             low, high = low - reach / 2, high + reach / 2
-        ax.set_xlim(low - 0.05 * (high - low), high + 0.05 * (high - low))
-        ax.xaxis.set_major_locator(MaxNLocator(4, steps=[1, 2, 5, 10]))
+        ax.set_xlim(column.limits or (low - 0.05 * (high - low), high + 0.05 * (high - low)))
+        ax.xaxis.set_major_locator(MaxNLocator(max(round(2.4 * width), 2), steps=[1, 2, 5, 10]))
         ax.xaxis.set_minor_locator(AutoMinorLocator(2))
     ax.xaxis.tick_top()
     ax.tick_params(axis="x", which="both", direction="out", top=True, bottom=False, labelbottom=False)
     if not column.log:                              # the ends clear of the next column
         low, high = ax.get_xlim()
-        ticks = [t for t in ax.get_xticks() if low <= t <= high]
+        ticks = [t for t in ax.get_xticks() if min(low, high) <= t <= max(low, high)]
         ax.set_xticks(ticks)
         for value, tick in zip(ticks, ax.xaxis.get_major_ticks()):
             place = (value - low) / (high - low)
@@ -448,7 +605,7 @@ def _pieces(curve: pd.Series, gaps: list) -> list[pd.Series]:
     return [piece for _, piece in curve[~inside].groupby(part[~inside])]
 
 
-def _mark(ax, curve, others, a, b, text, color, limits):
+def _mark(ax, curve, others, a, b, words, color, limits, size, width):
     """A name at a level of the curve, or an arrow from a level to another, where the curves leave room."""
     def share(values):
         places = np.column_stack([values, np.full(len(values), limits[0])])
@@ -467,9 +624,11 @@ def _mark(ax, curve, others, a, b, text, color, limits):
         reach = 0.013 * (limits[1] - limits[0])
         near, here = around(a - reach, a + reach, [curve]), share([value])[0]
         right = near.max() < 0.8
-        offset = ((near.max() if right else near.min()) - here) * _CURVE * 72 + (7 if right else -7)
-        ax.annotate(text, (value, a), xytext=(offset, 0), textcoords="offset points", va="center",
-                    ha="left" if right else "right", fontsize=10, color=color, zorder=5, path_effects=halo)
+        offset = ((near.max() if right else near.min()) - here) * width * 72 + (7 if right else -7)
+        ax.annotate(words, (value, a), xytext=(offset, 0), textcoords="offset points", va="center",
+                    ha="left" if right else "right", fontsize=size, color=color, zorder=5, path_effects=halo)
+        return
+    if max(a, b) <= limits[0] or min(a, b) >= limits[1]:
         return
     a, b = (float(np.clip(v, *limits)) for v in (a, b))
     taken = around(min(a, b), max(a, b), others)
@@ -478,6 +637,6 @@ def _mark(ax, curve, others, a, b, text, color, limits):
     where = ax.get_yaxis_transform()
     ax.annotate("", (x, b), (x, a), xycoords=where, textcoords=where, annotation_clip=False, zorder=5,
                 arrowprops={"arrowstyle": "->", "color": color, "lw": 1.8, "shrinkA": 0, "shrinkB": 0,
-                            "ls": "--" if text.endswith("?") else "-"})
-    ax.annotate(text, (x, (a + b) / 2), xycoords=where, xytext=(-4, 0), textcoords="offset points", rotation=90,
-                ha="right", va="center", fontsize=10, color=color, zorder=5, path_effects=halo)
+                            "ls": "--" if words.endswith("?") else "-"})
+    ax.annotate(words, (x, (a + b) / 2), xycoords=where, xytext=(-4, 0), textcoords="offset points", rotation=90,
+                ha="right", va="center", fontsize=size, color=color, zorder=5, path_effects=halo)
