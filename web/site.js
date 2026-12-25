@@ -1193,7 +1193,7 @@ function pictoIcon({ strokes, color }) {
 }
 
 const pictoNamed = name => options.facies.pictos.flatMap(k => k.pictos).find(p => p.french === name);
-const libraryAt = { facies: 0, pictos: 0 };        // what the lists show, kept from one figure to the next
+const libraryAt = { facies: 0, pictos: 0, ages: 0 };        // what the lists show, kept from one figure to the next
 
 /** One family of a library at a time: a list to choose it, then its buttons. */
 function shelf(label, of, families, buttons) {
@@ -1251,18 +1251,26 @@ function logField() {
     unread.hidden = !words.length;
     unread.textContent = "Pas reconnu : " + words.join(", ");
   };
-  sync.push(told, toldToo);
-  told();
-  toldToo();
+  const notAges = el("p", { className: "note", hidden: true });
+  const toldAges = () => {
+    const words = current === "Log stratigraphique" && settings.ages.trim() ? places?.not_ages || [] : [];
+    notAges.hidden = !words.length;
+    notAges.textContent = "Hors de la charte, sans couleur : " + words.join(", ");
+  };
+  const tellers = [told, toldToo, toldAges];
+  sync.push(...tellers);
+  tellers.forEach(tell => tell());
+  const ages = box("Âges géologiques", "ages", 4, "10 - 13 : Turonien\n13 - 18 : Cénomanien",
+    "L’intervalle et l’étage : la série et le système s’ajoutent, avec les couleurs de la charte internationale. Une époque ou une période seule marche aussi.");
   const layers = box("Colonnes de gauche", "layers", 5, "Étage\n10 - 18 : Étage 1 #F4C27A\nFormation\n10 - 14 : Formation A",
     "Un titre, puis ses intervalles. Ici comme dans les autres cases, une couleur peut finir la ligne.");
   const beds = box("Lithologie", "beds", 5, "10 - 12 : sable, glauconie\n12 - 12.5 : lignite, niveau 1\n12.5 - 15 : argile, racines, 80 %",
     "Un banc par ligne, ou trois colonnes collées depuis Excel : haut, bas, roche. Un nombre en % règle la largeur du banc. Un mot inconnu s’écrit à côté.");
   const facies = box("Faciès", "facies", 5, "10 - 12 : barre de méandre, stratifications en auge\n12 - 15 : plaine d’inondation, racines\n15 - 16 : St",
     "L’intervalle, le faciès, puis ses pictos. Le milieu suit le faciès. Un code entre parenthèses ou un nom à toi marchent aussi.");
-  /** A facies takes the place of the one its line had. */
-  const placed = f => {
-    const { area } = facies, { text, end } = lineOf(area), said = [f.code || f.french.replace(/\s*\(.*\)/, ""), ...f.pictos].join(", ");
+  /** A facies or an age takes the place of the one its line had. */
+  const placed = (area, said) => {
+    const { text, end } = lineOf(area);
     const before = text.match(/^\s*[\d.,]+\s*(?:-|–|à)\s*[\d.,]+(?=\s*(?::|$))/)?.[0];
     area.focus();
     area.setSelectionRange(end - text.length, end);
@@ -1272,7 +1280,7 @@ function logField() {
   const marks = box("Repères", "marks", 5, "11 - 12 : Zone 1\n16 : Niveau 2\nHg | 13 : Pic 1\nd13C bulk | 15 - 14 : Baisse",
     "Un intervalle fait un bandeau, gris sans nom. « Courbe | niveau : nom » écrit sur la courbe, « Courbe | de - à : nom » trace une flèche dans ce sens.");
   const key = box("Noms et couleurs", "log_key", 3, "coquilles : Coquilles d’Unio\nargile : Argile silteuse #E9E4DA\nlacune :",
-    "Un motif, un faciès ou un milieu, son nom dans la légende, sa couleur. Rien après « : » le retire de la légende.");
+    "Un motif, un âge, un faciès ou un milieu, son nom dans la légende, sa couleur. Rien après « : » le retire de la légende.");
   const typed = (label, key, placeholder, hint, read = v => v) => {
     const input = el("input", { type: "text", value: settings[key] ?? "", placeholder, oninput: () => {
       const value = read(input.value);
@@ -1298,6 +1306,15 @@ function logField() {
         ["A si B > 0.5", "seulement les échantillons où B dépasse 0,5"], ["A #C4302B tirets", "la couleur et le trait, ou pointillés"],
         ["A [0 - 60]", "les bornes de l’axe, [60 - 0] l’inverse"], ["A \"Mercure (ppb)\"", "un autre nom"]].map(([typed, does]) =>
         el("li", {}, el("code", {}, typed), " : " + does)))),
+    ages.node, notAges,
+    fold("Charte des âges", el("p", { className: "note" }, "Tape l’intervalle, par exemple 10 - 12, puis clique sur un âge."),
+      ...shelf("Système", "ages", options.ages, family => family.units.map(unit =>
+        el("button", { type: "button", className: "facies", style: `border-left-color: ${unit.color}`, onclick: () => placed(ages.area, unit.french) },
+          unit.french, el("small", {}, unit.rank)))),
+      selectField("Colonnes", "log_age_ranks", [["Système, série, étage", "period epoch age"], ["Série, étage", "epoch age"], ["Système, étage", "period age"],
+        ["Érathème, système, série, étage", "era period epoch age"], ["Seulement ce qui est tapé", ""]]),
+      el("p", { className: "note" }, "Noms et couleurs : Commission internationale de stratigraphie, ",
+        el("a", { href: "https://stratigraphy.org/chart", target: "_blank", rel: "noopener" }, "charte chronostratigraphique"), ", CC BY 4.0.")),
     layers.node, beds.node,
     fold("Mots reconnus", el("p", {}, "Clique pour ajouter à la ligne. L’anglais marche aussi."),
       el("div", { className: "label" }, "Roches"), chips(options.facies.rocks.map(r => r.toLowerCase()), beds.area, word),
@@ -1305,7 +1322,7 @@ function logField() {
     facies.node, unread,
     fold("Bibliothèque de faciès", el("p", { className: "note" }, "Tape l’intervalle, par exemple 10 - 12, puis clique sur un faciès : ses pictos habituels s’ajoutent. Garde ceux que tu as vus."),
       ...shelf("Milieu de dépôt", "facies", milieus, milieu => milieu.facies.map(f =>
-        el("button", { type: "button", className: "facies", style: `border-left-color: ${milieu.color || "#C8C8C8"}`, onclick: () => placed(f) },
+        el("button", { type: "button", className: "facies", style: `border-left-color: ${milieu.color || "#C8C8C8"}`, onclick: () => placed(facies.area, [f.code || f.french.replace(/\s*\(.*\)/, ""), ...f.pictos].join(", ")) },
           el("span", {}, f.code ? el("b", {}, f.code + " ") : null, f.french),
           el("span", { className: "icons" }, ...f.pictos.map(name => pictoIcon(pictoNamed(name))))))),
       ...pictos(facies.area)),
@@ -1315,7 +1332,7 @@ function logField() {
     fold("Affichage des faciès",
       selectField("Dans la colonne", "log_facies_text", [["Nom, ou code si trop petit", "auto"], ["Toujours le nom", "name"], ["Toujours le code", "code"]]),
       check("Colonne des milieux", "log_facies_environment"),
-      selectField("Langue du log", "log_language", [["Anglais", "en"], ["Français", "fr"]], {}, { hint: "Pour les roches, les pictos, les faciès et l’échelle." }),
+      selectField("Langue du log", "log_language", [["Anglais", "en"], ["Français", "fr"]], {}, { hint: "Pour les âges, les roches, les pictos, les faciès et l’échelle." }),
       rangeField("Largeur de la colonne", "log_facies_width", [0.5, 6, 0.1], cm),
       rangeField("Taille des pictos", "log_picto_size", [0.5, 3, 0.1], v => `× ${String(v).replace(".", ",")}`)),
     fold("Échelle et dimensions",
@@ -1469,7 +1486,7 @@ function titleField() {
 // Kept out of the settings file: they belong to one table, not to a style
 const TABLE_ONLY = ["impossible", "totals", "total_min", "total_max", "outliers", "threshold", "per_group", "drop", "hide_materials",
                     "points", "named", "names_col", "density_x", "density_y", "age", "age_column",
-                    "iso_by_group", "iso_x", "iso_y", "columns", "core", "marks", "curves", "layers", "beds", "facies", "log_window", "log_scale", "log_step", "background", "reference", "metals"];
+                    "iso_by_group", "iso_x", "iso_y", "columns", "core", "marks", "curves", "layers", "beds", "facies", "ages", "log_window", "log_scale", "log_step", "background", "reference", "metals"];
 
 function keepField() {
   const file = el("input", { type: "file", accept: ".json", hidden: true, onchange: async () => {

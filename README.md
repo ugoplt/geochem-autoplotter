@@ -381,6 +381,27 @@ finit par `?`. Les bancs se collent aussi depuis Excel (haut, bas, roche). Les r
 se tapent en français ou en anglais ; la liste est dans `geochem/diagrams/lithology.py` et `pictos.py`. Les motifs sont
 simplifiés, ce ne sont pas les figurés normalisés du FGDC. Une `lacune` coupe les courbes.
 
+#### Âges géologiques
+
+![Log avec système, série et étage aux couleurs de la charte ICS, données inventées](docs/ages.png)
+
+```python
+strat_log(df, unit="m", ages="""0 - 8 : Hettangien
+8 - 20 : Rhétien
+20 - 30 : Norien""", language="fr")
+```
+
+Un étage suffit : la série et le système qui le contiennent s'ajoutent, avec leurs noms et leurs couleurs officielles.
+Les 178 unités de la charte sont reconnues en français et en anglais, de l'éonothème à l'étage, ainsi qu'une partie
+d'unité (`Albien supérieur`) et un doute (`Albien ?`). Un nom hors de la charte est gardé sans couleur ; `#F4C27A` en fin de ligne
+en donne une. Les colonnes se choisissent avec `age_ranks` (`"period epoch age"` au départ). Un nom de la charte écrit dans
+`layers` prend aussi sa couleur.
+
+Noms, ordre et couleurs : Commission internationale de stratigraphie, [données de la charte](https://github.com/i-c-stratigraphy/chart),
+licence [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). À citer : Cohen, Harper, Gibbard & Car 2025, *Episodes* 48:105-115,
+[doi:10.18814/epiiugs/2025/025001](https://doi.org/10.18814/epiiugs/2025/025001). Quatre noms français y sont corrigés ;
+le détail est dans `geochem/diagrams/ages.py`.
+
 #### Faciès et milieux de dépôt
 
 ![Log avec milieux, faciès et pictos, données inventées](docs/facies.png)

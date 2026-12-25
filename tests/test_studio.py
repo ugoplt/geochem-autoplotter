@@ -944,7 +944,7 @@ def test_the_texts_of_the_log_stay_short():
 
 def test_every_setting_of_the_log_changes_the_figure():
     studio = table(SECTION)
-    typed = {"facies": "10 - 11 : prodelta, terriers\n11 - 16 : barre de méandre", "curves": "d13C bulk + d13C n-C27\nHg", "beds": "10 - 12 : sable, coquilles\n12 - 16 : argile", "layers": "Stage\n10 - 16 : One",
+    typed = {"ages": "10 - 13 : Turonien\n13 - 16 : Cénomanien", "facies": "10 - 11 : prodelta, terriers\n11 - 16 : barre de méandre", "curves": "d13C bulk + d13C n-C27\nHg", "beds": "10 - 12 : sable, coquilles\n12 - 16 : argile", "layers": "Stage\n10 - 16 : One",
              "marks": "11 - 12 : F\nHg | 13 : I", "group": None}
 
     def picture(**more):
@@ -956,7 +956,7 @@ def test_every_setting_of_the_log_changes_the_figure():
                    {"log_key": "coquilles : Unio shells"}, {"log_key_place": "right"}, {"log_window": "11 - 13"}, {"log_scale": "Level"},
                    {"log_step": 2}, {"log_height": 10}, {"log_curve_width": 6}, {"log_bed_width": 4}, {"log_layer_width": 2},
                    {"log_band": "#00FF00"}, {"log_accent": "#0000FF"}, {"log_line": 4}, {"facies": ""},
-                   {"log_facies_text": "code"}, {"log_facies_environment": False}, {"log_facies_width": 3}, {"log_picto_size": 2}, {"log_language": "fr"}):
+                   {"log_facies_text": "code"}, {"log_facies_environment": False}, {"log_facies_width": 3}, {"log_picto_size": 2}, {"log_language": "fr"}, {"ages": ""}, {"log_age_ranks": "period age"}):
         assert picture(**change) != usual, change
 
 
@@ -970,3 +970,8 @@ def test_the_page_knows_when_the_groups_color_the_log():
 def test_the_page_is_told_what_was_not_understood_in_the_facies():
     studio = table(SECTION)
     assert studio.show(LOG, {"facies": "10 - 12 : prodelta, blabla"}, 50)[1]["unread"] == ["blabla"]
+
+
+def test_the_page_is_told_which_ages_are_not_in_the_chart():
+    studio = table(SECTION)
+    assert studio.show(LOG, {"ages": "10 - 12 : Cénomanein"}, 50)[1]["not_ages"] == ["Cénomanein"]
