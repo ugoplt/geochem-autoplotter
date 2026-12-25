@@ -130,7 +130,7 @@ fig = geochem.diagrams.tas(df, group_col="Pluton")
 | **Isotopes** | `sr_nd`, `pb_pb`, `rb_sr_isochron`, `sm_nd_isochron` |
 | **Fertilité** | `sr_y`, `la_yb`, `fertility_crossplot` (roche totale), `zircon_fertility`, `zircon_redox` (zircon) |
 | **Apatites** | `apatite_source`, `apatite_deposit`, `apatite_porphyry` (Mao et al. 2016), `apatite_halogens` (F-Cl-OH) |
-| **Coupes et carottes** | `depth_profile` |
+| **Coupes et carottes** | `depth_profile`, `strat_log` |
 | **Sols et sédiments** | `enrichment_factor` (EF), `geoaccumulation` (Igeo), `contamination` (CF et PLI) |
 | **Eaux** | `piper`, `schoeller`, `gibbs`, `ionic_balance` |
 | **Stats** | `boxplot`, `violin`, `histogram`, `density_scatter`, `correlation_heatmap`, `scatter_matrix`, `pca_biplot`, `dendrogram` |
@@ -345,6 +345,36 @@ from geochem.diagrams import depth_profile
 depth_profile(df, group_col="Site", only="Skurusundet (St. 7)", unit="cm",
               elements=["Pb", "Cd", "Cu", "Zn"], marks="12-20 : A\n30 : B")
 ```
+
+### Log stratigraphique
+
+![Log : étages, formations, lithologie, δ¹³C, Hg, Hg/COT, COT et Δ¹⁹⁹Hg, données inventées](docs/strat_log.png)
+
+`strat_log` met à côté des courbes les subdivisions et la colonne lithologique. Le tableau donne les
+mesures ; le reste se tape, une chose par ligne (les données de cette image sont inventées) :
+
+```python
+from geochem.diagrams import strat_log
+strat_log(df, unit="m",
+          layers="Stage\n10 - 16 : Stage 2 #CFE3B4\n16 - 19 : Stage 1",
+          beds="10 - 12 : sable, glauconie\n12 - 12.5 : lignite\n12.5 - 15 : argile, racines, 80 %",
+          curves="d13C bulk + d13C n-C27\nHg : 30\nHg/TOC si TOC > 0.5\nTOC log",
+          marks="11.5 - 13.5 : A\nHg | 13 : Peak 2\nd13C bulk | 13.4 - 12 : Shift?")
+```
+
+| Courbes | |
+|---|---|
+| `A + B` | deux courbes sur le même axe |
+| `A/B` | un rapport |
+| `A : 30`, `A : 0 à 1 nom` | une ligne, une bande grise |
+| `A log` | une échelle logarithmique |
+| `A si B > 0.5` | seulement les échantillons où B dépasse 0,5 |
+
+Pour les repères, un intervalle fait un bandeau (gris sans nom), un niveau une ligne ;
+`Courbe | niveau : nom` écrit sur la courbe et `Courbe | de - à : nom` trace une flèche, en tirets si le nom
+finit par `?`. Les bancs se collent aussi depuis Excel (haut, bas, roche). Les roches et leur contenu
+se tapent en français ou en anglais ; la liste est dans `geochem/diagrams/lithology.py`. Les motifs sont
+simplifiés, ce ne sont pas les figurés normalisés du FGDC. Une `lacune` coupe les courbes.
 
 Les bandeaux et les cadres épais existent pour toutes les figures :
 `customize(fig, band_color="#FBBA95", font_family="Carlito")`. Carlito, de mêmes largeurs que
@@ -646,7 +676,7 @@ python -m pytest                 # lecture des colonnes, unités, limites, appli
 python tests/stress_test.py      # banc de robustesse, quelques minutes
 ```
 
-Le banc passe **48 tableurs × 52 diagrammes = 2496 exécutions** (en-têtes sales,
+Le banc passe **48 tableurs × 53 diagrammes = 2544 exécutions** (en-têtes sales,
 données trouées, limites de détection, zéros/négatifs, échantillon unique, Excel
 multi-feuilles, préambule, décimale européenne, unités dans les cellules, tableau
 transposé, fichier de 5000 lignes…). Chaque figure est exportée en PDF et en PNG, et

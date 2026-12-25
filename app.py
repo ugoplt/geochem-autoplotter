@@ -25,7 +25,7 @@ from geochem.catalog import (
     OUTLINES, PALETTE_LABELS, SHAPE_LABELS, file_name, group_columns,
 )
 from geochem.diagrams import (
-    boxplot, contamination, density_scatter, depth_profile, enrichment_factor, geoaccumulation, histogram, measured_vs_recommended, pca_biplot, rb_sr_isochron, sediment_quality, drinking_water,
+    boxplot, contamination, density_scatter, depth_profile, strat_log, enrichment_factor, geoaccumulation, histogram, measured_vs_recommended, pca_biplot, rb_sr_isochron, sediment_quality, drinking_water,
     ree_normalized, scatter_matrix, sm_nd_isochron, spider_normalized, sr_nd, violin,
 )
 from geochem.diagrams.environment import BACKGROUNDS, DEEPEST, metals_of, references_of
@@ -433,10 +433,21 @@ with st.sidebar:
             core = st.selectbox("Carotte", [None, *cores], key="core",
                                 format_func=lambda c: c or "Toutes ensemble") if len(cores) > 1 else None
             columns = st.multiselect("Colonnes (vide : choix automatique, 10 au plus)", profile_columns(df), key="columns")
-            marks = st.text_area("Événements, un par ligne", key="marks", placeholder="1,02 - 1,83 : F\n0 : E2",
+            marks = st.text_area("Événements, un par ligne", key="marks", placeholder="2,5 - 3 : Zone 1\n5 : Niveau 2",
                                  help="Une profondeur ou un intervalle, puis son nom.")
             options[depth_profile] = {"unit": dataset.level_unit, "only": core, "elements": columns,
                                       "marks": marks, "band": band_color}
+        with st.expander("Log stratigraphique"):
+            typed = {key: st.text_area(label, key=key, placeholder=example, help=help) for key, label, example, help in (
+                ("curves", "Courbes, une colonne par ligne", "d13C bulk + d13C n-C27\nHg : 50\nHg/TOC si TOC > 0.5",
+                 "A + B : même axe. A/B : rapport. A : 50 : ligne de référence. A : 0 à 1 : bande. A log : échelle logarithmique."),
+                ("layers", "Colonnes de gauche", "Étage\n10 - 18 : Étage 1\nFormation\n10 - 14 : Formation A",
+                 "Un titre, puis ses intervalles."),
+                ("beds", "Lithologie", "10 - 12 : sable, glauconie\n12 - 12.5 : lignite, niveau 1", "Un banc par ligne."),
+                ("log_marks", "Repères", "11 - 12 : Zone 1\nHg | 13 : Pic 1\nd13C bulk | 15 - 14 : Baisse",
+                 "Bandeau, repère sur une courbe, ou flèche."))}
+            options[strat_log] = {"unit": dataset.level_unit, "only": core, "marks": typed.pop("log_marks"), **typed,
+                                  "points": st.checkbox("Montrer les points", True, key="log_points")}
     if metals_of(df) and not is_water(df):
         with st.expander("Pollution des sols et sédiments"):
             background = st.selectbox(

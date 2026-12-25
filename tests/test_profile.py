@@ -69,8 +69,8 @@ def test_a_level_is_not_chemistry(core):
 
 
 def test_events_are_read_as_typed():
-    assert read_marks("1,02 - 1,83 : F\n0: E2 ; 2.67 = G\n\n-3 à -1 PETM\nrien") == [
-        (1.02, 1.83, "F"), (0, None, "E2"), (2.67, None, "G"), (-3, -1, "PETM")]
+    assert read_marks("2,5 - 3,25 : F\n0: E ; 4.75 = G\n\n-3 à -1 PETM\nrien") == [
+        (2.5, 3.25, "F"), (0, None, "E"), (4.75, None, "G"), (-3, -1, "PETM")]
 
 
 # ── Drawing ──
@@ -163,7 +163,7 @@ def cells(fig):
 
 def test_the_names_stay_in_their_cells(core):
     fig = depth_profile(core.rename(columns={"Unit": "Formation"}).replace(
-        "Mud", "Sables et Argiles à Ostracodes et Mollusques supérieurs"), group_col="Formation")
+        "Mud", "Alternance de sables fins et d'argiles grises supérieures"), group_col="Formation")
     customize(fig, xlabel_fontsize=20, font_family="Carlito")
     fig.canvas.draw()
     height = fig.bbox.height

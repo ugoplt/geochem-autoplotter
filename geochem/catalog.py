@@ -16,7 +16,7 @@ from .diagrams import (
     apatite_source, apatite_deposit, apatite_porphyry, apatite_halogens,
     boxplot, violin, histogram, correlation_heatmap,
     scatter_matrix, pca_biplot, dendrogram, density_scatter,
-    measured_vs_recommended, depth_profile,
+    measured_vs_recommended, depth_profile, strat_log,
     enrichment_factor, geoaccumulation, contamination, sediment_quality, piper, schoeller, gibbs, ionic_balance, drinking_water,
 )
 
@@ -56,6 +56,7 @@ DIAGRAMS = {
     "Apatite : porphyres et skarns":             (apatite_porphyry, "Apatites", {}),
     "Apatite : F, Cl, OH":                       (apatite_halogens, "Apatites", {}),
     "Profil en profondeur":                      (depth_profile, "Coupes et carottes", {}),
+    "Log stratigraphique":                       (strat_log, "Coupes et carottes", {}),
     "Facteur d'enrichissement":                  (enrichment_factor, "Environnement : sols et sédiments", {}),
     "Géoaccumulation (Igeo)":                    (geoaccumulation, "Environnement : sols et sédiments", {}),
     "Contamination (CF, PLI)":                   (contamination, "Environnement : sols et sédiments", {}),
