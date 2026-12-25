@@ -5,6 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>GeoChem</title>
   <meta name="description" content="Du tableau du labo aux diagrammes géochimiques, dans le navigateur. Le fichier reste sur ton ordinateur.">
+  <meta property="og:title" content="GeoChem">
+  <meta property="og:description" content="Du tableau du labo aux diagrammes géochimiques, dans le navigateur.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://geochem-autoplotter.vercel.app/">
+  <meta property="og:image" content="https://geochem-autoplotter.vercel.app/partage.png">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="logo.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="logo.png">
   <link rel="preload" href="archivo.woff2" as="font" type="font/woff2" crossorigin>
@@ -31,9 +37,9 @@
     <figure class="view">
       <button id="see" title="Ouvrir cet exemple dans l’outil"><img id="shot" src="vues/grand_canyon.svg" alt=""></button>
     </figure>
-    <section class="raw" aria-label="Le tableau de l’exemple">
+    <section class="raw" aria-label="L’exemple">
       <p><b>Le tableau, tel quel</b> <span id="raw-size"></span></p>
-      <div><table id="raw"></table></div>
+      <div tabindex="0" role="region" aria-label="Le tableau"><table id="raw"></table></div>
       <small><mark>En jaune</mark>, ce que la figure utilise. Les colonnes et les unités sont reconnues toutes seules.</small>
     </section>
     <div class="go">
@@ -67,12 +73,12 @@
   <header>
     <img class="logo" src="logo.svg" width="40" height="40" alt="GeoChem">
     <button class="plain" id="back">Changer de fichier</button>
-    <div class="file"><b id="file-name"></b><button class="link" id="file-summary"></button></div>
+    <div class="file"><h1 id="file-name"></h1><button class="link" id="file-summary"></button></div>
     <label id="sheet" hidden>Feuille <select></select></label>
     <button class="main" id="all"></button>
   </header>
   <nav id="list" aria-label="Diagrammes"></nav>
-  <div id="pick"><select id="pick-select" aria-label="Diagramme"></select></div>
+  <nav id="pick" aria-label="Choix du diagramme"><select id="pick-select" aria-label="Diagramme"></select></nav>
   <main id="view">
     <div class="bar"><h2 id="title"></h2>
       <button id="add" hidden>Ajouter une couche</button>
@@ -125,6 +131,7 @@
 </template>
 <template id="cite">
   <h2>Citer l’outil</h2>
+  <p>GeoChem est la page web de geochem-autoplotter : c’est ce nom qu’il faut citer.</p>
   <p>geochem-autoplotter (2026): automatic geochemical diagrams from any spreadsheet. Zenodo.
     <a href="https://doi.org/10.5281/zenodo.25570552">10.5281/zenodo.25570552</a></p>
   <p>Cite aussi l’article dont vient chaque diagramme : la liste est dans « Sources ».</p>

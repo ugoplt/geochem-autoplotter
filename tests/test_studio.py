@@ -76,7 +76,7 @@ def test_the_reading_is_reported():
     assert [c["name"] for c in d["columns"]] == ["Sample", "SiO2", "Na2O", "K2O", None]
 
 
-@pytest.mark.parametrize("name, text", [("t.csv", "nom,lieu\nx,y\n"), ("t.xlsx", "pas un classeur"), ("t.csv", "")])
+@pytest.mark.parametrize("name, text", [("t.csv", "nom,lieu\nx,y\n"), ("t.xlsx", "pas un classeur")])
 def test_an_unreadable_file_is_explained(name, text):
     with pytest.raises(ValueError, match="^(Aucune colonne|Impossible)"):
         table(text, name)
@@ -361,8 +361,7 @@ def test_each_example_of_the_first_page(name):
     """Its figure can be drawn, and the columns in yellow are recognized."""
     example = Studio.example(name)
     assert example.why_not(accueil.SHOWN[name][1], example.settings) is None
-    recognized = {c["raw"] for c in example.describe()["columns"] if c["name"]}
-    assert {c for c in accueil.SHOWN[name][3] if "2SE" not in c} <= recognized
+    assert set(accueil.SHOWN[name][3]) <= {c["raw"] for c in example.describe()["columns"] if c["used"]}
 
 
 # ── Mise en ligne ─────────────────────────────────────────────────────────────
@@ -377,7 +376,7 @@ def test_the_build_publishes_every_file_the_page_needs(tmp_path):
     needed = set(re.findall(r"""["'(](?:\./)?([\w-]+\.(?:css|js|svg|png|woff2|tar\.gz))["')]""", pages))
     assert needed == {"site.css", "site.js", "exemples.js", "work.js", "worker.js", "logo.svg", "logo.png",
                       "archivo.woff2", "app.tar.gz"}
-    assert needed <= {f.name for f in tmp_path.iterdir()}
+    assert needed | {"partage.png"} <= {f.name for f in tmp_path.iterdir()}      # the last one is asked by other sites
     assert {f.stem for f in (tmp_path / "vues").iterdir()} == set(accueil.SHOWN)
 
 
@@ -577,6 +576,30 @@ SPANISH = "Muestra,Tipo,SiO2,Sodio,Potasio,Zr\nA,x,50,2,1,9\nB,x,60,3,2,8\nC,y,7
 
 def column(studio, raw):
     return next(c for c in studio.describe()["columns"] if c["raw"] == raw)
+
+
+def test_the_errors_beside_a_ratio_are_said_to_be_read():
+    studio = table("Sample,87Rb/86Sr,2SE,87Sr/86Sr,±1σ,ρ,Note\nA,1,0.01,0.710,0.0001,0.1,x\nB,2,0.02,0.715,0.0001,0.2,y\n")
+    said = {c["raw"]: (c.get("beside"), c["used"]) for c in studio.describe()["columns"]}
+    assert said == {"Sample": (None, True), "87Rb/86Sr": (None, True), "2SE": ("Incertitude de 87Rb/86Sr", True),
+                    "87Sr/86Sr": (None, True), "±1σ": ("Incertitude de 87Sr/86Sr", True),
+                    "ρ": ("Corrélation des incertitudes", True), "Note": (None, False)}
+
+
+@pytest.mark.parametrize("content", [b"", b"\n \n"])
+def test_an_empty_file_is_said_to_be_empty(content):
+    with pytest.raises(ValueError, match="^Ce fichier est vide"):
+        Studio.read("a.csv", content)
+
+
+def test_a_group_that_starts_with_an_underscore_is_in_the_legend():
+    """matplotlib leaves the names that start with "_" out of the legend."""
+    studio = table("Sample,Group,SiO2,Na2O,K2O\nA,_a,50,3,1\nB,b,60,4,2\nC,_a,55,4,2\n")
+    settings = {**studio.settings, "group": "Group", "names": True}
+    with studio._figure("TAS", settings) as (fig, *_):
+        ax = fig.axes[0]
+        assert {"a", "b"} <= {t.get_text() for t in ax.get_legend().get_texts()}
+        assert {"A", "B", "C"} <= {t.get_text() for t in ax.texts}
 
 
 def test_the_page_can_correct_a_column():

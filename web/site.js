@@ -184,7 +184,7 @@ function showExample(id) {
   $("#shot").alt = `${title} : figure « ${diagram} », tracée par l’outil`;
   $("#raw-size").textContent = `${EXAMPLES[id]} : ${lines} lignes, ${width} colonnes`;
   $("#raw").replaceChildren(
-    el("tr", {}, el("th"), ...columns.map((c, i) => el("th", { className: i < first ? "" : "read" }, c))),
+    el("tr", {}, el("td"), ...columns.map((c, i) => el("th", { className: i < first ? "" : "read" }, c))),
     ...rows.map(row => el("tr", {}, ...row.map((v, i) => el("td", { className: i <= first ? "" : "read" }, `${v}`)))));
   $$("#shown button").forEach(b => b.setAttribute("aria-pressed", b.dataset.show === id));
 }
@@ -214,6 +214,7 @@ addEventListener("drop", e => {
 });
 
 function showHome() {
+  document.title = "GeoChem";
   $("#tool").hidden = true;
   $("#home").hidden = false;
   if (location.hash) history.back();
@@ -225,6 +226,7 @@ addEventListener("popstate", () => {
   const tool = location.hash === "#outil" && info?.first;
   $("#tool").hidden = !tool;
   $("#home").hidden = Boolean(tool);
+  document.title = tool ? `${table.label} · GeoChem` : "GeoChem";
   if (!tool) offerResume();
 });
 
@@ -269,8 +271,8 @@ $("#sheet select").onchange = async e => {
 };
 
 function showNotes() {
-  const known = info.columns.filter(c => c.name).length, all = info.columns.length;
-  $("#file-summary").textContent = `${info.rows} analyses, `
+  const known = info.columns.filter(c => c.name || c.beside).length, all = info.columns.length;
+  $("#file-summary").textContent = `${plural(info.rows, "analyse")}, `
     + `${known} colonne${known > 1 ? "s reconnues" : " reconnue"}${known === all ? "" : ` sur ${all}`}`;
   $("#file-summary").title = "Voir ou corriger la lecture des colonnes";
   $("#file-summary").onclick = showReading;
@@ -321,7 +323,7 @@ function showReading() {
       unit.selectedIndex = 0;                     // the unit of another name means nothing here
       unit.hidden = !measured(name.value);
       edit({});
-    } }, el("option", { value: "" }, "Pas lue"),
+    } }, el("option", { value: "" }, c.beside || "Pas lue"),
       ...options.names.map(([family, names]) => el("optgroup", { label: family },
         ...names.map(([label, code]) => el("option", { value: code }, label)))));
     name.value = c.name || "";
@@ -339,8 +341,8 @@ function showReading() {
     info.notes.length ? el("ul", {}, ...info.notes.map(n => el("li", {}, n))) : null,
     el("p", {}, "Une colonne est mal lue ? Choisis ce qu’elle contient, et son unité. Ton fichier ne change pas. "
       + "Une colonne « Pas lue » peut quand même servir à colorer les points."),
-    ...table("Pas reconnues", info.columns.filter(c => !c.name)),
-    ...table("Reconnues", info.columns.filter(c => c.name)),
+    ...table("Pas reconnues", info.columns.filter(c => !c.name && !c.beside)),
+    ...table("Reconnues", info.columns.filter(c => c.name || c.beside)),
     el("div", { className: "apply" }, wrong, main,
       info.columns.some(c => c.changed) ? el("button", { className: "link", onclick: e => apply(new Map(), e.currentTarget) },
         "Reprendre la lecture automatique") : null),
@@ -501,7 +503,7 @@ addEventListener("keydown", e => {
   const key = e.key.toLowerCase();
   if (!(e.ctrlKey || e.metaKey) || e.altKey || !["z", "y"].includes(key)) return;
   // a text field has its own undo
-  if ($("#tool").hidden || $("#info").open || e.target.matches("input:not([type=range], [type=checkbox], [type=color])")) return;
+  if ($("#tool").hidden || $("#info").open || e.target.matches("textarea, input:not([type=range], [type=checkbox], [type=color])")) return;
   e.preventDefault();
   if (key === "y" || e.shiftKey) redo(); else undo();
 });
