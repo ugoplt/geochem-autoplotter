@@ -1,4 +1,5 @@
 import * as work from "./work.js";
+import { SHOWN } from "./exemples.js";
 
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
@@ -54,7 +55,7 @@ function startFailed() {
   $("#busy").hidden = true;
   $("#idle").hidden = false;
   openError("L’outil n’a pas pu se charger. Vérifie la connexion, puis recharge la page.");
-  $$("#choose, [data-example]").forEach(b => { b.disabled = true; });
+  $$("#choose, #try, #see").forEach(b => { b.disabled = true; });
 }
 python.onerror = startFailed;
 
@@ -97,8 +98,8 @@ const EXAMPLES = {
 };
 let opening = false;
 
-/** kept: the state of an earlier work on this table, to take it up again */
-async function open(request, label, kept) {
+/** kept: the state of an earlier work on this table, to take it up again; diagram: the one to show first */
+async function open(request, label, kept, diagram = kept?.diagram) {
   if (opening || broken) return;
   opening = true;
   openError();
@@ -106,14 +107,14 @@ async function open(request, label, kept) {
   $("#idle").hidden = true;
   $("#busy").hidden = false;
   $("#resume").hidden = true;
-  $$("[data-example]").forEach(b => { b.disabled = true; });
+  $("#see").disabled = true;
   showStage();
   try {
     info = await ask("open", request);
     table = { id: kept?.id ?? crypto.randomUUID(), label, request };
     if (kept) await restore(kept);
     settings = info.settings;
-    if (info.first) showTool(kept?.diagram);
+    if (info.first) showTool(diagram);
     else openError(info.columns.some(c => c.name) ? "Ce tableau est lu, mais aucun diagramme n’est possible : "
       + "il faut au moins deux éléments ou oxydes, avec des valeurs. "
       : "Aucune colonne reconnue. ", el("button", { className: "link", onclick: showReading }, "Indiquer ce que sont les colonnes"));
@@ -123,7 +124,7 @@ async function open(request, label, kept) {
     opening = false;
     $("#busy").hidden = true;
     $("#idle").hidden = false;
-    $$("[data-example]").forEach(b => { b.disabled = broken; });
+    $("#see").disabled = broken;
     $("#file").value = "";
     if ($("#tool").hidden) {
       if (location.hash) history.replaceState(null, "", location.pathname);
@@ -173,18 +174,39 @@ async function openFile(file) {
   open({ name: file.name, data: await file.arrayBuffer() }, file.name);
 }
 
-$$("[data-example]").forEach(b => {
-  b.onclick = () => open({ example: b.dataset.example }, EXAMPLES[b.dataset.example]);
-});
+// The first page: each example at a glance, a few lines of its table and the figure they give
+let example;
+function showExample(id) {
+  example = SHOWN.find(e => e.id === id);
+  const { title, diagram, columns, read, rows, lines, width } = example;
+  const first = columns.length - read;
+  $("#shot").src = `vues/${id}.svg`;
+  $("#shot").alt = `${title} : figure « ${diagram} », tracée par l’outil`;
+  $("#raw-size").textContent = `${EXAMPLES[id]} : ${lines} lignes, ${width} colonnes`;
+  $("#raw").replaceChildren(
+    el("tr", {}, el("th"), ...columns.map((c, i) => el("th", { className: i < first ? "" : "read" }, c))),
+    ...rows.map(row => el("tr", {}, ...row.map((v, i) => el("td", { className: i <= first ? "" : "read" }, `${v}`)))));
+  $$("#shown button").forEach(b => b.setAttribute("aria-pressed", b.dataset.show === id));
+}
+$("#shown").replaceChildren(...SHOWN.map(({ id, title }) => {
+  const button = el("button", { onclick: () => showExample(id) }, title);
+  button.dataset.show = id;
+  return button;
+}));
+showExample(SHOWN[0].id);
+$("#try").onclick = $("#see").onclick = () => {
+  $(".go").scrollIntoView({ block: "nearest" });
+  open({ example: example.id }, EXAMPLES[example.id], undefined, example.diagram);
+};
 $("#choose").onclick = () => $("#file").click();
 $("#file").onchange = e => openFile(e.target.files[0]);
 
 // A file dropped anywhere is opened, also over another table
-addEventListener("dragover", e => { e.preventDefault(); $("#drop").classList.add("over"); });
-addEventListener("dragleave", e => { if (!e.relatedTarget) $("#drop").classList.remove("over"); });
+addEventListener("dragover", e => { e.preventDefault(); document.body.classList.add("over"); });
+addEventListener("dragleave", e => { if (!e.relatedTarget) document.body.classList.remove("over"); });
 addEventListener("drop", e => {
   e.preventDefault();
-  $("#drop").classList.remove("over");
+  document.body.classList.remove("over");
   const file = e.dataTransfer.files[0];
   if (!file) return;
   if (!$("#tool").hidden) showHome();

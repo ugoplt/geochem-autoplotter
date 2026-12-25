@@ -24,6 +24,7 @@ from geochem.markers import FILLS, SHAPES
 from stress_test import _load, gen_datasets
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "web"))
+import accueil                                                            # noqa: E402
 from studio import EXAMPLES, OPTIONS, Studio, clean_settings, rocks as rock_patterns, symbols            # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -176,7 +177,7 @@ def test_every_example_is_credited():
     credits = (ROOT / "examples" / "published" / "README.md").read_text(encoding="utf-8")
     dois = re.findall(r"https://doi.org/(10\.\S+)", credits)
     assert len(dois) == 7 and all(f"https://doi.org/{doi}" in page for doi in dois)
-    assert set(re.findall(r'data-example="(\w+)"', page)) == {
+    assert set(accueil.SHOWN) == {
         "grand_canyon", "arizona", "oman", "arizona_micas", "zircons", "stockholm", "yucatan", "taurus"}
     for name in ("grand_canyon", "arizona", "oman", "arizona_micas", "zircons", "stockholm", "yucatan", "taurus"):
         assert name in (ROOT / "web" / "site.js").read_text(encoding="utf-8")
@@ -348,6 +349,22 @@ def test_scipy_is_only_needed_by_the_dendrogram_and_the_isochrons(rocks):
                     rocks.draw(name, rocks.settings)
 
 
+# ── Première page ─────────────────────────────────────────────────────────────
+
+def test_the_first_page_shows_the_tables_as_they_are():
+    """After a change in an example: python web/accueil.py"""
+    assert (ROOT / "web/exemples.js").read_text(encoding="utf-8") == accueil.script()
+
+
+@pytest.mark.parametrize("name", accueil.SHOWN)
+def test_each_example_of_the_first_page(name):
+    """Its figure can be drawn, and the columns in yellow are recognized."""
+    example = Studio.example(name)
+    assert example.why_not(accueil.SHOWN[name][1], example.settings) is None
+    recognized = {c["raw"] for c in example.describe()["columns"] if c["name"]}
+    assert {c for c in accueil.SHOWN[name][3] if "2SE" not in c} <= recognized
+
+
 # ── Mise en ligne ─────────────────────────────────────────────────────────────
 
 @pytest.mark.skipif(sys.platform == "win32", reason="needs sh and tar")
@@ -356,11 +373,12 @@ def test_the_build_publishes_every_file_the_page_needs(tmp_path):
     assert command == "sh web/build.sh public"            # Vercel refuses more than 256 characters
     subprocess.run(["sh", "web/build.sh", str(tmp_path)], cwd=ROOT, check=True)
     pages = "".join((tmp_path / f).read_text(encoding="utf-8")
-                    for f in ("index.html", "site.css", "site.js", "worker.js"))
-    needed = set(re.findall(r"""["'(]([\w-]+\.(?:css|js|svg|png|woff2|tar\.gz))["')]""", pages))
-    assert needed == {"site.css", "site.js", "worker.js", "apercu.svg", "logo.svg", "logo.png", "archivo.woff2",
-                      "app.tar.gz"}
+                    for f in ("index.html", "site.css", "site.js", "exemples.js", "worker.js"))
+    needed = set(re.findall(r"""["'(](?:\./)?([\w-]+\.(?:css|js|svg|png|woff2|tar\.gz))["')]""", pages))
+    assert needed == {"site.css", "site.js", "exemples.js", "work.js", "worker.js", "logo.svg", "logo.png",
+                      "archivo.woff2", "app.tar.gz"}
     assert needed <= {f.name for f in tmp_path.iterdir()}
+    assert {f.stem for f in (tmp_path / "vues").iterdir()} == set(accueil.SHOWN)
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="needs sh and tar")

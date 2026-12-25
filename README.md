@@ -7,10 +7,10 @@
 `geochem-autoplotter` génère automatiquement des diagrammes géochimiques de qualité publication à partir
 de n'importe quel tableur (CSV ou Excel), quels que soient les noms de colonnes.
 
-**[Ouvrir le site](https://geochem-autoplotter.vercel.app)**, sans installation : dépose
-ton tableau, choisis un diagramme dans la liste, règle la figure, télécharge-la. Tout
-tourne dans le navigateur : le tableur reste sur ton ordinateur. Le premier chargement
-pèse 24 Mo, soit une dizaine de secondes avec une bonne connexion.
+**[Ouvrir le site](https://geochem-autoplotter.vercel.app)**, sans installation : pars
+d'un exemple ou dépose ton tableau, choisis un diagramme dans la liste, règle la figure,
+télécharge-la. Tout tourne dans le navigateur : le tableur reste sur ton ordinateur. Le
+premier chargement pèse 24 Mo, soit une dizaine de secondes avec une bonne connexion.
 
 Un clic sur un point ouvre sa fiche : nom, ligne dans le fichier, valeurs telles
 qu'écrites. Le point y change de couleur, de forme, d'intérieur ou de taille, ou sort des

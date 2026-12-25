@@ -23,49 +23,42 @@
     </nav>
   </header>
   <main class="start">
-    <div>
+    <div class="intro">
       <h1>Du tableau du labo aux diagrammes</h1>
-      <p>Dépose ton fichier : les colonnes et les unités sont reconnues, les diagrammes possibles sont tracés.</p>
-      <div class="drop" id="drop">
-        <div id="idle">
-          <strong>Dépose ton tableau ici</strong>
-          <button class="main" id="choose">Choisir un fichier</button>
-          <small>CSV ou Excel. Le fichier reste sur ton ordinateur.</small>
-        </div>
-        <div id="busy" role="status" hidden>
-          <strong id="busy-title"></strong>
-          <progress id="busy-bar" max="1"></progress>
-          <small id="busy-step"></small>
-        </div>
-        <input type="file" id="file" accept=".csv,.xlsx,.xls,.txt,.tsv" aria-label="Tableau à ouvrir" hidden>
+      <p>Choisis un exemple pour voir ce que l’outil en fait.</p>
+    </div>
+    <div class="shown" id="shown" role="group" aria-label="Exemples"></div>
+    <figure class="view">
+      <button id="see" title="Ouvrir cet exemple dans l’outil"><img id="shot" src="vues/grand_canyon.svg" alt=""></button>
+    </figure>
+    <section class="raw" aria-label="Le tableau de l’exemple">
+      <p><b>Le tableau, tel quel</b> <span id="raw-size"></span></p>
+      <div><table id="raw"></table></div>
+      <small><mark>En jaune</mark>, ce que la figure utilise. Les colonnes et les unités sont reconnues toutes seules.</small>
+    </section>
+    <div class="go">
+      <div id="idle">
+        <button class="main" id="try">Essayer cet exemple</button>
+        <button class="plain" id="choose">Ouvrir mon tableau</button>
+        <small>CSV ou Excel. Ton fichier reste sur ton ordinateur.</small>
       </div>
+      <div id="busy" role="status" hidden>
+        <strong id="busy-title"></strong>
+        <progress id="busy-bar" max="1"></progress>
+        <small id="busy-step"></small>
+      </div>
+      <input type="file" id="file" accept=".csv,.xlsx,.xls,.txt,.tsv" aria-label="Tableau à ouvrir" hidden>
       <p class="error" id="open-error" role="alert" hidden></p>
-      <div class="try" id="resume" hidden>
+      <div class="again" id="resume" hidden>
         <p>Ton dernier tableau :</p>
         <div></div>
         <small>Gardé 30 jours dans ce navigateur, avec tes réglages. Rien n’est envoyé.</small>
       </div>
-      <div class="try">
-        <p>Pas de fichier sous la main ? Essaie avec des données publiées :</p>
-        <div>
-          <button class="plain" data-example="grand_canyon">Grand Canyon</button>
-          <button class="plain" data-example="arizona">Arizona</button>
-          <button class="plain" data-example="oman">Oman</button>
-          <button class="plain" data-example="arizona_micas">Isochrones</button>
-          <button class="plain" data-example="zircons">Zircons</button>
-          <button class="plain" data-example="taurus">Apatites</button>
-          <button class="plain" data-example="stockholm">Carottes</button>
-          <button class="plain" data-example="yucatan">Eaux</button>
-        </div>
-      </div>
     </div>
-    <figure class="show">
-      <img src="apercu.svg" width="640" height="500" alt="Diagramme TAS : roches du Grand Canyon, du basalte à la rhyolite">
-      <figcaption>Exemple de figure : roches du Grand Canyon (Cruz, 2025)</figcaption>
-    </figure>
   </main>
   <footer>
     <span>53 diagrammes, limites vérifiées sur les publications</span>
+    <span>Points, couleurs, axes et légendes modifiables</span>
     <span>Export PDF, PNG, SVG et EPS</span>
   </footer>
 </div>
