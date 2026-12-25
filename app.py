@@ -443,6 +443,8 @@ with st.sidebar:
             typed = {key: st.text_area(label, key=key, placeholder=example, help=help) for key, label, example, help in (
                 ("curves", "Courbes, une colonne par ligne", "d13C bulk + d13C n-C27\nHg : 50\nHg/TOC si TOC > 0.5",
                  "A + B : même axe. A/B : rapport. A : 50 : ligne de référence. A : 0 à 1 : bande. A log : échelle logarithmique."),
+                ("ages", "Âges géologiques", "10 - 13 : Turonien\n13 - 18 : Cénomanien",
+                 "L'intervalle et l'étage : la série et le système s'ajoutent, avec les couleurs de la charte internationale."),
                 ("layers", "Colonnes de gauche", "Étage\n10 - 18 : Étage 1\nFormation\n10 - 14 : Formation A",
                  "Un titre, puis ses intervalles."),
                 ("beds", "Lithologie", "10 - 12 : sable, glauconie\n12 - 12.5 : lignite, niveau 1", "Un banc par ligne."),
@@ -463,6 +465,9 @@ with st.sidebar:
                                     help="Un motif, son nom, sa couleur. Rien après « : » le retire."),
                 "key_place": st.selectbox("Place de la légende", ["bottom", "right", "none"], key="log_key_place",
                                           format_func={"bottom": "En bas", "right": "À droite", "none": "Sans légende"}.get),
+                "age_ranks": st.selectbox("Colonnes des âges", ["period epoch age", "epoch age", "period age", "era period epoch age", ""], key="log_age_ranks",
+                                          format_func={"period epoch age": "Système, série, étage", "epoch age": "Série, étage", "period age": "Système, étage",
+                                                       "era period epoch age": "Érathème, système, série, étage", "": "Seulement ce qui est tapé"}.get),
                 "facies_text": st.selectbox("Colonne des faciès", ["auto", "name", "code"], key="log_facies_text", format_func={
                     "auto": "Nom, ou code si trop petit", "name": "Toujours le nom", "code": "Toujours le code"}.get),
                 "facies_environment": st.checkbox("Colonne des milieux", True, key="log_facies_environment"),

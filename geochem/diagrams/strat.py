@@ -10,6 +10,7 @@ from dataclasses import dataclass, field, replace
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+from matplotlib.colors import to_rgb
 from matplotlib.patches import Rectangle
 from matplotlib.patheffects import withStroke
 from matplotlib.ticker import AutoMinorLocator, MaxNLocator, MultipleLocator, NullLocator
@@ -17,6 +18,7 @@ from matplotlib.ticker import AutoMinorLocator, MaxNLocator, MultipleLocator, Nu
 from ..aliases import ALIASES
 from ..recognizer import ISOTOPES, LEVELS, MAJOR_OXIDES
 from ..style import log_scale, shared_legend
+from .ages import RANKS, age_columns, in_french, match_age, read_ages
 from .facies import FRENCH, FaciesBed, color_of, environment_color, match_facies, read_facies
 from .lithology import Bed, draw_bed, read_bed
 from .pictos import PICTOS, draw_picto
@@ -113,6 +115,9 @@ def read_key(text: str) -> tuple[dict[str, str], dict[str, str]]:
         facies = next(iter(read_facies(f"0 - 1 : {typed}")), None)
         if facies and (facies.environment or facies.code) and (pattern is None or match_facies(typed, [])[1]):
             pattern = facies.name or facies.environment
+        age, whole = match_age(typed)
+        if pattern is None and whole:
+            pattern = age.name
         if pattern is None:
             continue
         if colon and (name or not last):
@@ -247,12 +252,16 @@ def strat_log(df: pd.DataFrame, group_col: str = None, curves: str = "", layers:
               band: str = BAND, accent: str = ACCENT, header: str = None,
               facies: str = "", facies_text: str = "auto", facies_environment: bool = True, facies_width: float = 0.55,
               picto_size: float = 1.0, language: str = "en",
+              ages: str = "", age_ranks: str = "period epoch age",
               figsize: tuple[float, float] = None) -> plt.Figure:
     """
     Every text holds one thing per line.
 
     curves : the columns, as read_curves() reads them; the usual ones when empty
     layers : epochs, formations, units…, as read_layers() reads them
+    ages   : '10 - 18 : Cenomanian', as read_ages() reads them: columns with the names and the colors of the
+             International Chronostratigraphic Chart, each unit under the ones that hold it;
+             age_ranks : the columns wanted among eon, era, period, epoch and age, besides what is typed
     beds   : the lithology, as read_beds() reads it
     facies : '10 - 12 : point bar, trough cross-bedding, roots', as read_facies() reads it: a column for the
              environments (unless facies_environment is False), one for the facies, and their pictos beside the log
@@ -292,14 +301,14 @@ def strat_log(df: pd.DataFrame, group_col: str = None, curves: str = "", layers:
     grouped = group_col is not None and group_col in df.columns
     units = _units(df, level, group_col) if grouped else []
     several = units is None
-    layers, beds, facies = read_layers(layers), read_beds(beds), read_facies(facies)
+    layers, beds, facies, ages = read_layers(layers), read_beds(beds), read_facies(facies), read_ages(ages)
     if not layers and units and len(units) > 1:
         layers = [(str(group_col).replace("_", " "), [(a, b, str(name), None) for a, b, name in units])]
 
     # The section can go farther than its samples, but a slip of the keyboard does not stretch it
     low, high = float(df[level].min()), float(df[level].max())
     span = high - low
-    ends = [v for _, cells in layers for a, b, *_ in cells for v in (a, b)] + [v for bed in [*beds, *facies] for v in (bed.start, bed.end)]
+    ends = [v for _, cells in layers for a, b, *_ in cells for v in (a, b)] + [v for bed in [*beds, *facies, *ages] for v in (bed.start, bed.end)]
     ends = [v for v in ends if low - span <= v <= high + span]
     low, high = min([low, *ends]), max([high, *ends])
     pad = 0.015 * (high - low)
@@ -313,7 +322,7 @@ def strat_log(df: pd.DataFrame, group_col: str = None, curves: str = "", layers:
             ignored = [*ignored, window.strip()]
     top, bottom = max(limits), min(limits)
     layers = [(name, [c for c in cells if c[1] > bottom and c[0] < top]) for name, cells in layers]
-    beds, facies = ([bed for bed in some if bed.end > bottom and bed.start < top] for some in (beds, facies))
+    beds, facies, ages = ([bed for bed in some if bed.end > bottom and bed.start < top] for some in (beds, facies, ages))
 
     bands = [(max(a, bottom), min(b, top), *_tint(name)) for a, b, name in _intervals(marks) if b > bottom and a < top]
     levels = [(a, *_tint(name)) for a, b, name in read_marks(marks) if b is None and bottom <= a <= top]
@@ -321,7 +330,23 @@ def strat_log(df: pd.DataFrame, group_col: str = None, curves: str = "", layers:
     french = language == "fr"
 
     def called_(name):
-        return called.get(name, FRENCH.get(name, name) if french else name)
+        return called.get(name, FRENCH.get(name) or in_french(name) or name if french else name)
+
+    # ── Ages: their columns, and in the key those too thin for their name ──
+    def tall_of(a, b):
+        return height * (min(b, top) - max(a, bottom)) / (top - bottom)
+
+    not_ages = list(dict.fromkeys(age.typed for age in ages if age.unit is None and not age.color))
+    columns_of_ages, too_thin = [], {}
+    for rank, cells in age_columns(ages, age_ranks, tints):
+        written = []
+        for a, b, name, color in cells:
+            fits = _name_that_fits(called_(name) or name, layer_width, tall_of(a, b), 0 if key_place == "none" else 5)
+            written.append((a, b, fits, color))
+            if not fits:
+                too_thin[name] = color or "#FFFFFF"
+        columns_of_ages.append((RANKS[rank][french], layer_width, written))
+    layers = [(name, [(a, b, words, color or _age_color(words, tints)) for a, b, words, color in cells]) for name, cells in layers]
 
     # ── Facies: two more columns, and the pictos beside the section ──
     codes, unread = _codes(facies), list(dict.fromkeys(word for bed in facies for word in bed.unread))
@@ -329,19 +354,19 @@ def strat_log(df: pd.DataFrame, group_col: str = None, curves: str = "", layers:
     columns_of_facies = []
     if environments:
         columns_of_facies.append(("Milieu" if french else "Environment", layer_width,
-                                  [(a, b, _name_that_fits(called_(name), layer_width, height * (min(b, top) - max(a, bottom)) / (top - bottom),
+                                  [(a, b, _name_that_fits(called_(name), layer_width, tall_of(a, b),
                                                           0 if key_place == "none" else 5), environment_color(name, tints))
                                    for a, b, name in environments]))
     if any(bed.name for bed in facies):
         written = {id(bed): _facies_words(bed, called_(bed.name), codes, facies_text, facies_width,
-                                          height * (min(bed.end, top) - max(bed.start, bottom)) / (top - bottom), text)
+                                          tall_of(bed.start, bed.end), text)
                    for bed in facies if bed.name}
         columns_of_facies.append(("Faciès" if french else "Facies", facies_width,
                                   [(bed.start, bed.end, written[id(bed)], color_of(bed, tints)) for bed in facies if bed.name]))
         coded = any(w == codes[bed.name] for bed in facies if bed.name for w in [written[id(bed)]])
     else:
         coded = False
-    layers = [(name, layer_width, cells) for name, cells in layers] + columns_of_facies
+    layers = columns_of_ages + [(name, layer_width, cells) for name, cells in layers] + columns_of_facies
     beside_log = _PICTO * picto_size * min(max((len(bed.pictos) for bed in facies), default=0), 3)
     beside_log += 0.08 * bool(beside_log)
 
@@ -361,7 +386,7 @@ def strat_log(df: pd.DataFrame, group_col: str = None, curves: str = "", layers:
     head = max(ticks + line + 0.07 + row * rows, 0.95 if layers else 0.7, min(tall, 1.8))
     drawn = list(dict.fromkeys(bed.rock for bed in beds if bed.rock)) + \
         list(dict.fromkeys([s for bed in beds for s in bed.symbols] + [s for bed in facies for s in bed.pictos]))
-    entries = _key_entries(drawn, facies, called_) if key_place != "none" else []
+    entries = _key_entries(drawn, too_thin, facies, called_) if key_place != "none" else []
     wide = [0.56 + 0.072 * key_size / 9 * len(called_(name)) for name, *_ in entries]
     line_of_key = 0.29 * max(key_size / 9, 1)
     width = left + curve_width * len(columns) + aside
@@ -422,7 +447,7 @@ def strat_log(df: pd.DataFrame, group_col: str = None, curves: str = "", layers:
             if color:
                 page.add_patch(Rectangle((x, y0), wide, y1 - y0, facecolor=color, lw=0, zorder=1))
             rule([x, x + wide, x + wide, x, x], [y0, y0, y1, y1, y0], lw=0.8)
-            cell(x, y0, x + wide, y1, words, turned=y1 - y0 > wide and len(words) > 3, fontsize=text)
+            cell(x, y0, x + wide, y1, words, turned=y1 - y0 > wide and len(words) > 3, fontsize=text, color=_readable_on(color))
         rule([x, x], [base, roof])
         x += wide
         rule([x, x], [base, roof])
@@ -557,7 +582,7 @@ def strat_log(df: pd.DataFrame, group_col: str = None, curves: str = "", layers:
         y0 = (whole if beside else foot - 0.16) - line_of_key * (i + 1)
         if kind != "pattern":
             page.add_patch(Rectangle((x0, y0), 0.36, 0.21, lw=0.8, edgecolor="black", zorder=3,
-                                     facecolor=environment_color(name, tints) if kind == "environment" else color_of(bed, tints)))
+                                     facecolor=bed if kind == "age" else environment_color(name, tints) if kind == "environment" else color_of(bed, tints)))
             if kind == "facies" and coded:
                 page.text(x0 + 0.18, y0 + 0.105, codes[name], va="center", ha="center", zorder=5,
                           fontsize=min(0.85 * key_size, 0.32 * 72 / 0.65 / len(codes[name])))
@@ -573,11 +598,23 @@ def strat_log(df: pd.DataFrame, group_col: str = None, curves: str = "", layers:
         draw_bed(page, x0, y0, x0 + 0.36, y0 + 0.21, name, color=tints.get(name) or found.color, inks=tints)
         page.text(x0 + 0.44, y0 + 0.105, called_(name), va="center", fontsize=key_size, zorder=5)
 
-    fig._settle, fig._ignored, fig._own_colors, fig._unread = _settle_log, ignored, not several, unread
+    fig._settle, fig._ignored, fig._own_colors, fig._unread, fig._not_ages = _settle_log, ignored, not several, unread, not_ages
     _settle_log(fig)
     if several:
         shared_legend(fig)
     return fig
+
+
+def _age_color(name: str, tints: dict[str, str]) -> str | None:
+    """The color of the chart for a subdivision typed by hand, when its name is one of an age."""
+    age, _ = match_age(name)
+    return tints.get(age.name, age.color) if age else None
+
+
+def _readable_on(color: str | None) -> str:
+    """Black letters, or white ones on a dark color."""
+    light = [v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in to_rgb(color or "white")]
+    return "white" if np.dot([0.2126, 0.7152, 0.0722], light) < 0.12 else "black"
 
 
 def _codes(facies: list[FaciesBed]) -> dict[str, str]:
@@ -633,9 +670,9 @@ def _places_of_pictos(count, width, tall, size) -> list[tuple[float, float, floa
     return [((i % per_row + 0.5) * room, tall / 2 + ((rows - 1) / 2 - i // per_row) * room, size) for i in range(count)]
 
 
-def _key_entries(patterns, facies, called) -> list[tuple]:
-    """[(name, "pattern", "environment" or "facies", bed)]: the facies stand after their environment."""
-    entries = [(name, "pattern", None) for name in patterns]
+def _key_entries(patterns, ages, facies, called) -> list[tuple]:
+    """[(name, "pattern", "age", "environment" or "facies", its color or its bed)]: the facies stand after their environment."""
+    entries = [(name, "pattern", None) for name in patterns] + [(name, "age", color) for name, color in ages.items()]
     for environment in dict.fromkeys(bed.environment for bed in facies):
         if environment:
             entries.append((environment, "environment", None))
@@ -648,7 +685,7 @@ def _spots(entries, per_row) -> list[tuple[int, int]]:
     """(row, column) of each entry: an environment begins a row and keeps its facies on its right."""
     spots, row, column, first, before = [], 0, 0, 0, None
     for _, kind, _ in entries:
-        starts = kind == "environment" or kind == "facies" and before == "pattern"
+        starts = kind == "environment" or kind == "facies" and before in ("pattern", "age")
         if column == per_row or spots and starts:
             row, column = row + 1, 0 if starts else first
         first = 1 if kind == "environment" and per_row > 1 else 0 if starts else first
