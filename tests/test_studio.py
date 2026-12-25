@@ -1004,6 +1004,15 @@ def test_a_click_on_the_log_finds_its_column_and_its_level():
     assert studio.show("Profil en profondeur", studio.settings, 60)[1]["log"] is None
 
 
+def test_the_log_tells_the_curves_it_chose():
+    studio = table(SECTION)
+    chosen = studio.show(LOG, {}, 60)[1]["log"]["curves"]
+    assert chosen.split("\n")[0]
+    drawn = studio.show(LOG, {}, 60)[0]
+    assert studio.show(LOG, {"curves": chosen}, 60)[0] == drawn          # typed, they give the same figure
+    assert studio.show(LOG, {"curves": "Hg : 50"}, 60)[1]["log"]["curves"] == "Hg : 50"
+
+
 def test_the_patterns_of_the_rocks_are_drawn_for_the_list():
     from PIL import Image
     count = len(OPTIONS["facies"]["rocks"])

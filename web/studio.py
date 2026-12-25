@@ -864,7 +864,8 @@ class Studio:
     def _log(fig, box):
         """
         Where a click falls on the log: its columns [what they hold, left, right], the top and the bottom of
-        its scale, as shares of the picture, and the levels there; ends = the first and the last level drawn.
+        its scale, as shares of the picture, and the levels there; ends = the first and the last level drawn;
+        curves = what is drawn, as it would be typed.
         """
         if not hasattr(fig, "_zones"):
             return None
@@ -879,7 +880,8 @@ class Studio:
         last, first = scale.get_ylim()
         return {"zones": [[kind, across(a), across(b)] for kind, a, b in fig._zones["columns"]],
                 "top": down(scale.bbox.y1), "bottom": down(scale.bbox.y0),
-                "limits": [float(first), float(last)], "ends": [float(v) for v in fig._zones["ends"]]}
+                "limits": [float(first), float(last)], "ends": [float(v) for v in fig._zones["ends"]],
+                "curves": fig._zones["curves"]}
 
     @staticmethod
     def _places(fig, box, df, rows, s):

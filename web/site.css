@@ -84,6 +84,15 @@ progress { width: min(320px, 100%); height: 10px; accent-color: #000 }
 #figure.late::after { content: "Tracé en cours…"; position: absolute; background: #000; color: #fff; border-radius: 6px; padding: .5em .9em }
 #band { position: absolute; border: solid var(--pick); border-width: 1.5px 0; background: #ffd76a55; pointer-events: none; box-shadow: 0 -1px #000, 0 1px #000 }
 #band.drawn { background: none }
+#band i { position: absolute; width: 28px; height: 28px; margin: -14px; padding: 7px; pointer-events: auto; touch-action: none; cursor: ns-resize }
+#band i::before { content: ""; display: block; width: 14px; height: 14px; border: 2px solid #000; border-radius: 50%; background: var(--pick) }
+#band i:hover::before { background: #000 }
+#band i[hidden] { display: none }
+#band b[style*=left] { right: auto; white-space: nowrap }
+#add { margin-left: auto; background: var(--pick); border: 1.5px solid #000; border-radius: 6px; padding: .5em .95em; font-weight: 650 }
+#add[hidden] { display: none }
+#add:hover { background: #000; color: #fff }
+#add:not([hidden]) + #zoom { margin-left: 0 }
 #band b { position: absolute; right: 0; bottom: 100%; margin-bottom: 3px; background: #000; color: #fff; border-radius: 4px; padding: .1em .5em; font-size: .9rem; font-variant-numeric: tabular-nums }
 #layer { position: fixed; z-index: 3; width: 392px; max-height: calc(100vh - 16px); overflow-y: auto; background: #fff; border: 1.5px solid #000; border-radius: 10px; padding: 14px; display: grid; gap: 12px; box-shadow: 0 6px 24px #0003 }
 #layer[hidden], #layer [hidden] { display: none }
@@ -100,7 +109,9 @@ progress { width: min(320px, 100%); height: 10px; accent-color: #000 }
 #layer .of select { flex: 1; min-width: 0 }
 #layer .facies { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; text-align: left; border-left-width: 8px }
 #layer .rock { display: flex; align-items: center; gap: 7px; padding-left: .3em }
-#layer .pattern { width: 40px; height: 24px; background: var(--patterns, none) 0 0 / 40px auto no-repeat }
+#tool .pattern { width: 40px; height: 24px; background: var(--patterns, none) 0 0 / 40px auto no-repeat }
+#layer .then { position: sticky; bottom: -14px; display: flex; gap: 8px; background: #fff; margin: 0 -14px -14px; padding: 0 14px 14px }
+#layer .then button { flex: 1; padding: .6em .5em }
 #layer .own { display: flex; gap: 8px }
 #layer .own input { flex: 1; min-width: 0 }
 #layer .quiet { color: var(--quiet); margin: 0 }
@@ -173,16 +184,28 @@ input[type=color] { width: 34px; height: 34px; padding: 0; border: 1.5px solid v
 .tags button { border: 1.5px solid var(--line); border-radius: 6px; background: #fff; padding: .15em .55em; font-size: .95rem }
 .tags button[aria-pressed=true] { background: var(--pick); border-color: #000; font-weight: 600 }
 .tags svg { width: 1.5em; height: 1.5em; vertical-align: -.4em; margin-right: .3em }
-.shelf { max-height: 260px; margin: -6px 0 16px }
-.shelf .facies { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; text-align: left; border-left-width: 8px }
 .facies .icons { flex: none }
 .parts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin-bottom: 18px }
 .parts button { border: 1.5px solid var(--line); border-radius: 6px; background: #fff; padding: .45em 0 }
 .parts button[aria-pressed=true] { background: var(--pick); border-color: #000; font-weight: 650 }
+.layers { margin-bottom: 18px }
+.layers h3 { font-size: 1rem; font-weight: 650; margin: 14px 0 4px }
+.layers h3:first-child { margin-top: 0 }
+.rows { border-top: 1px solid var(--rule) }
+.rows button { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; min-height: 38px; border: 0; border-bottom: 1px solid var(--rule); background: none; text-align: left; padding: .3em .3em .3em 0; line-height: 1.25 }
+.rows button:hover, .rows button[aria-current=true] { background: var(--pick) }
+.rows button > span:first-child { width: 40px; height: 24px; border-radius: 2px }
+.rows button > span:first-child:not(.pattern) { box-shadow: inset 0 0 0 1px var(--line) }
+.rows svg { width: 1.3em; height: 1.3em; vertical-align: -.3em; margin-left: .3em }
+.rows .icons { display: inline-block; white-space: nowrap }
+.rows small { font-size: .95rem; color: var(--quiet); font-variant-numeric: tabular-nums }
+.rows button:hover small, .rows button[aria-current=true] small { color: #000 }
+.empty { background: #f3f3f3; border-radius: 6px; padding: 14px 16px; margin-bottom: 18px }
+.empty p { margin: 4px 0 0 }
 .between { display: flex; align-items: center; gap: 10px; font-weight: 600 }
 .between input { width: 0; flex: 1; min-width: 0 }
 .log > div > .label { font-weight: 600; margin-bottom: 6px }
-.log > div > .tags:not(.shelf) { margin-bottom: 18px }
+.log > div > .tags { margin-bottom: 18px }
 .log ul { margin: 0 0 18px; padding-left: 1.1em }
 .log .source { color: var(--quiet); font-size: .95rem; padding: 12px 0; border-top: 1px solid var(--rule) }
 .picks { display: flex; flex-wrap: wrap; gap: 8px 16px }
@@ -232,6 +255,7 @@ dialog table.reading { table-layout: fixed }
   #pick { display: block; padding: 14px 20px 0 }
   #pick select { width: 100%; padding: .7em; border: 2px solid #000; border-radius: 6px; background: var(--pick); font-weight: 650 }
   .bar { justify-content: flex-end }
+  #add { flex: 1 1 100%; padding: .65em }
   #downloads { gap: 6px }
   #downloads button { padding-inline: .7em }
   /* the figure stays in sight while the settings scroll under it */

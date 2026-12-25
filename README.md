@@ -385,12 +385,14 @@ simplifiés, ce ne sont pas les figurés normalisés du FGDC. Une `lacune` coupe
 
 `shown=["period"]` ne montre que le système, `shown=["age", "facies"]` que l'étage et les faciès. Les colonnes possibles :
 `eon`, `era`, `period`, `epoch`, `age`, `layers` (colonnes de gauche), `environment` (milieu), `facies`, `beds` (lithologie) et `pictos`.
-Sans `shown`, tout ce qui est tapé est montré. Sur la page, ce sont les cases « Montrer » des onglets Âges, Roches et Faciès.
+Sans `shown`, tout ce qui est tapé est montré. Sur la page, ce sont les cases de « Colonnes à montrer », dans l'onglet Couches.
 
 #### Dessiner le log à la main
 
-Sur la page, un clic sur le log ouvre une petite fenêtre : roche, faciès, âge, autre colonne ou repère. La couche part de la
-fin de la précédente et va jusqu'au clic ; glisser choisit ses deux limites. Un clic sur une couche la modifie ou l'efface.
+Sur la page, un clic sur le log, ou « Ajouter une couche », ouvre une petite fenêtre : roche, faciès, âge, autre colonne ou
+repère. La couche part de la fin de la précédente ; ses deux limites se tirent à la souris ou au doigt, et le contact avec la
+voisine suit. « Couche suivante » continue la coupe. Un clic sur une couche, dans la figure ou dans la liste du panneau, la
+modifie ou l'efface. L'onglet Courbes allume et éteint chaque courbe d'un clic.
 
 #### Âges géologiques
 

@@ -297,7 +297,8 @@ def strat_log(df: pd.DataFrame, group_col: str = None, curves: str = "", layers:
         raise ValueError("Logs need at least 2 different levels")
     columns, ignored = read_curves(curves, df)
     if not columns:
-        columns, _ = read_curves(usual_curves(df[df[level].notna()]), df)
+        curves = usual_curves(df[df[level].notna()])
+        columns, _ = read_curves(curves, df)
     if not columns:
         raise ValueError("At least one column of numbers is required")
 
@@ -616,7 +617,7 @@ def strat_log(df: pd.DataFrame, group_col: str = None, curves: str = "", layers:
     fig._settle, fig._ignored, fig._own_colors, fig._unread, fig._not_ages = _settle_log, ignored, not several, unread, not_ages
     fig._hidden_ages = hidden_ages(ages, shown)
     fig._zones = {"ends": (low, high) if part is None or not inside.any() else (bottom, top),
-                  "columns": [*held, ("curves", left, right)]}
+                  "columns": [*held, ("curves", left, right)], "curves": curves}
     _settle_log(fig)
     if several:
         shared_legend(fig)
