@@ -1175,8 +1175,36 @@ const coreField = () => info.groups.length > 1
   ? field("Carotte ou coupe", select([["Toutes ensemble", ""], ...info.groups.map(g => [g.name, g.name])],
     info.groups.some(g => g.name === settings.core) ? settings.core : "", v => change({ core: v }))) : null;
 
-const ROCKS = ["sable", "grès", "silt", "argile", "marne", "calcaire", "craie", "dolomie", "conglomérat", "lignite", "black shale", "évaporite", "cendre", "lave", "granite", "lacune"];
-const HELD = ["laminé", "obliques", "coquilles", "débris coquilliers", "racines", "terriers", "débris végétaux", "glauconie", "sidérite", "pyrite", "nodules"];
+/** A picto as the figure draws it. */
+function pictoIcon({ strokes, color }) {
+  const SVG = "http://www.w3.org/2000/svg", svg = document.createElementNS(SVG, "svg");
+  const ink = color || "#000";
+  svg.setAttribute("viewBox", "-68 -68 136 136");
+  svg.setAttribute("aria-hidden", "true");
+  for (const [kind, xs, ys] of strokes) {
+    const path = document.createElementNS(SVG, "path");
+    path.setAttribute("d", "M" + xs.map((x, i) => `${x} ${-ys[i]}`).join("L") + (kind === "line" ? "" : "Z"));
+    path.setAttribute("fill", kind === "ink" ? ink : kind === "paper" ? "#fff" : "none");
+    path.setAttribute("stroke", ink);
+    path.setAttribute("stroke-width", kind === "ink" ? 3 : 9);
+    svg.append(path);
+  }
+  return svg;
+}
+
+const pictoNamed = name => options.facies.pictos.flatMap(k => k.pictos).find(p => p.french === name);
+const libraryAt = { facies: 0, pictos: 0 };        // what the lists show, kept from one figure to the next
+
+/** One family of a library at a time: a list to choose it, then its buttons. */
+function shelf(label, of, families, buttons) {
+  const inside = el("div", { className: "tags shelf" });
+  const fill = () => {
+    inside.replaceChildren(...buttons(families[libraryAt[of]]));
+    inside.scrollTop = 0;
+  };
+  fill();
+  return [field(label, select(families.map((f, i) => [f.french, i]), libraryAt[of], i => { libraryAt[of] = i; fill(); })), inside];
+}
 
 /** The log: what is typed in each box is drawn at once, one thing per line. */
 function logField() {
@@ -1198,14 +1226,17 @@ function logField() {
     const from = area.value.lastIndexOf("\n", area.selectionStart - 1) + 1, end = area.value.indexOf("\n", from);
     return { text: area.value.slice(from, end < 0 ? undefined : end), end: end < 0 ? area.value.length : end };
   };
+  const added = (area, before, word) => {
+    area.focus();
+    const { text, end } = lineOf(area);
+    area.setSelectionRange(end, end);
+    put(area, before(text, word));
+  };
   const chips = (words, area, before) => el("div", { className: "tags" }, ...words.map(word =>
-    el("button", { type: "button", onclick: () => {
-      area.focus();
-      const { text, end } = lineOf(area);
-      area.setSelectionRange(end, end);
-      put(area, before(text, word));
-    } }, word)));
+    el("button", { type: "button", onclick: () => added(area, before, word) }, word)));
 
+  const pictos = area => shelf("Pictos", "pictos", options.facies.pictos, family => family.pictos.map(p =>
+    el("button", { type: "button", onclick: () => added(area, word, p.french) }, pictoIcon(p), p.french)));
   const curves = box("Courbes", "curves", 4, "d13C bulk + d13C n-C27\nHg : 50\nHg/TOC si TOC > 0.5",
     "Une colonne par ligne. Vide : choix automatique.");
   const missing = el("p", { className: "note", hidden: true });
@@ -1214,16 +1245,34 @@ function logField() {
     missing.hidden = !names.length;
     missing.textContent = "Pas trouvé dans le tableau : " + names.join(", ");
   };
-  sync.push(told);
+  const unread = el("p", { className: "note", hidden: true });
+  const toldToo = () => {
+    const words = current === "Log stratigraphique" && settings.facies.trim() ? places?.unread || [] : [];
+    unread.hidden = !words.length;
+    unread.textContent = "Pas reconnu : " + words.join(", ");
+  };
+  sync.push(told, toldToo);
   told();
+  toldToo();
   const layers = box("Colonnes de gauche", "layers", 5, "Étage\n10 - 18 : Étage 1 #F4C27A\nFormation\n10 - 14 : Formation A",
     "Un titre, puis ses intervalles. Ici comme dans les autres cases, une couleur peut finir la ligne.");
   const beds = box("Lithologie", "beds", 5, "10 - 12 : sable, glauconie\n12 - 12.5 : lignite, niveau 1\n12.5 - 15 : argile, racines, 80 %",
     "Un banc par ligne, ou trois colonnes collées depuis Excel : haut, bas, roche. Un nombre en % règle la largeur du banc. Un mot inconnu s’écrit à côté.");
+  const facies = box("Faciès", "facies", 5, "10 - 12 : barre de méandre, stratifications en auge\n12 - 15 : plaine d’inondation, racines\n15 - 16 : St",
+    "L’intervalle, le faciès, puis ses pictos. Le milieu suit le faciès. Un code entre parenthèses ou un nom à toi marchent aussi.");
+  /** A facies takes the place of the one its line had. */
+  const placed = f => {
+    const { area } = facies, { text, end } = lineOf(area), said = [f.code || f.french.replace(/\s*\(.*\)/, ""), ...f.pictos].join(", ");
+    const before = text.match(/^\s*[\d.,]+\s*(?:-|–|à)\s*[\d.,]+(?=\s*(?::|$))/)?.[0];
+    area.focus();
+    area.setSelectionRange(end - text.length, end);
+    put(area, before ? `${before} : ${said}` : said);
+  };
+  const milieus = [...options.facies.environments, ...options.facies.codes];
   const marks = box("Repères", "marks", 5, "11 - 12 : Zone 1\n16 : Niveau 2\nHg | 13 : Pic 1\nd13C bulk | 15 - 14 : Baisse",
     "Un intervalle fait un bandeau, gris sans nom. « Courbe | niveau : nom » écrit sur la courbe, « Courbe | de - à : nom » trace une flèche dans ce sens.");
   const key = box("Noms et couleurs", "log_key", 3, "coquilles : Coquilles d’Unio\nargile : Argile silteuse #E9E4DA\nlacune :",
-    "Un motif, son nom dans la légende, sa couleur. Rien après « : » le retire de la légende.");
+    "Un motif, un faciès ou un milieu, son nom dans la légende, sa couleur. Rien après « : » le retire de la légende.");
   const typed = (label, key, placeholder, hint, read = v => v) => {
     const input = el("input", { type: "text", value: settings[key] ?? "", placeholder, oninput: () => {
       const value = read(input.value);
@@ -1251,11 +1300,24 @@ function logField() {
         el("li", {}, el("code", {}, typed), " : " + does)))),
     layers.node, beds.node,
     fold("Mots reconnus", el("p", {}, "Clique pour ajouter à la ligne. L’anglais marche aussi."),
-      el("div", { className: "label" }, "Roches"), chips(ROCKS, beds.area, word),
-      el("div", { className: "label" }, "Contenu"), chips(HELD, beds.area, word)),
+      el("div", { className: "label" }, "Roches"), chips(options.facies.rocks.map(r => r.toLowerCase()), beds.area, word),
+      ...pictos(beds.area)),
+    facies.node, unread,
+    fold("Bibliothèque de faciès", el("p", { className: "note" }, "Tape l’intervalle, par exemple 10 - 12, puis clique sur un faciès : ses pictos habituels s’ajoutent. Garde ceux que tu as vus."),
+      ...shelf("Milieu de dépôt", "facies", milieus, milieu => milieu.facies.map(f =>
+        el("button", { type: "button", className: "facies", style: `border-left-color: ${milieu.color || "#C8C8C8"}`, onclick: () => placed(f) },
+          el("span", {}, f.code ? el("b", {}, f.code + " ") : null, f.french),
+          el("span", { className: "icons" }, ...f.pictos.map(name => pictoIcon(pictoNamed(name))))))),
+      ...pictos(facies.area)),
     marks.node,
     fold("Légende des motifs",
       selectField("Place", "log_key_place", [["En bas", "bottom"], ["À droite", "right"], ["Sans légende", "none"]]), key.node),
+    fold("Affichage des faciès",
+      selectField("Dans la colonne", "log_facies_text", [["Nom, ou code si trop petit", "auto"], ["Toujours le nom", "name"], ["Toujours le code", "code"]]),
+      check("Colonne des milieux", "log_facies_environment"),
+      selectField("Langue du log", "log_language", [["Anglais", "en"], ["Français", "fr"]], {}, { hint: "Pour les roches, les pictos, les faciès et l’échelle." }),
+      rangeField("Largeur de la colonne", "log_facies_width", [0.5, 6, 0.1], cm),
+      rangeField("Taille des pictos", "log_picto_size", [0.5, 3, 0.1], v => `× ${String(v).replace(".", ",")}`)),
     fold("Échelle et dimensions",
       typed("Montrer seulement", "log_window", "12 - 14", "Un intervalle de l’échelle. Vide : toute la coupe."),
       typed("Titre de l’échelle", "log_scale", "Titre de départ"),
@@ -1407,7 +1469,7 @@ function titleField() {
 // Kept out of the settings file: they belong to one table, not to a style
 const TABLE_ONLY = ["impossible", "totals", "total_min", "total_max", "outliers", "threshold", "per_group", "drop", "hide_materials",
                     "points", "named", "names_col", "density_x", "density_y", "age", "age_column",
-                    "iso_by_group", "iso_x", "iso_y", "columns", "core", "marks", "curves", "layers", "beds", "log_window", "log_scale", "log_step", "background", "reference", "metals"];
+                    "iso_by_group", "iso_x", "iso_y", "columns", "core", "marks", "curves", "layers", "beds", "facies", "log_window", "log_scale", "log_step", "background", "reference", "metals"];
 
 function keepField() {
   const file = el("input", { type: "file", accept: ".json", hidden: true, onchange: async () => {

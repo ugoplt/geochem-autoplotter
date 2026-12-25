@@ -29,6 +29,8 @@ from geochem.diagrams import (
     ree_normalized, scatter_matrix, sm_nd_isochron, spider_normalized, sr_nd, violin,
 )
 from geochem.diagrams.environment import BACKGROUNDS, DEEPEST, metals_of, references_of
+from geochem.diagrams.facies import ENVIRONMENTS
+from geochem.diagrams.pictos import PICTOS
 from geochem.diagrams.thresholds import GUIDELINES
 from geochem.diagrams.water import is_water
 from geochem.diagrams.profile import BAND, profile_columns
@@ -444,18 +446,27 @@ with st.sidebar:
                 ("layers", "Colonnes de gauche", "Étage\n10 - 18 : Étage 1\nFormation\n10 - 14 : Formation A",
                  "Un titre, puis ses intervalles."),
                 ("beds", "Lithologie", "10 - 12 : sable, glauconie\n12 - 12.5 : lignite, niveau 1", "Un banc par ligne."),
+                ("facies", "Faciès", "10 - 12 : barre de méandre, stratifications en auge\n12 - 15 : plaine d'inondation, racines",
+                 "L'intervalle, le faciès, puis ses pictos. Le milieu de dépôt suit le faciès."),
                 ("log_marks", "Repères", "11 - 12 : Zone 1\nHg | 13 : Pic 1\nd13C bulk | 15 - 14 : Baisse",
                  "Bandeau, repère sur une courbe, ou flèche."))}
             sizes = {name: st.slider(label, low, high, start, key=f"log_{name}") / 2.54 for name, label, low, high, start in (
                 ("height", "Hauteur de la coupe (cm)", 5.0, 60.0, 16.0), ("curve_width", "Largeur des courbes (cm)", 1.5, 12.0, 4.2),
                 ("log_width", "Largeur de la lithologie (cm)", 1.0, 8.0, 2.0),
                 ("layer_width", "Largeur des colonnes de gauche (cm)", 0.5, 5.0, 1.1))}
+            with st.popover("Bibliothèque de faciès"):
+                shelf = st.selectbox("Milieu de dépôt", ENVIRONMENTS, format_func=lambda e: e.french, key="milieu")
+                st.dataframe([{"Faciès": f.french, "Pictos habituels": ", ".join(PICTOS[p].french for p in f.pictos)} for f in shelf.facies], hide_index=True)
             options[strat_log] = {
                 "unit": dataset.level_unit, "only": core, "marks": typed.pop("log_marks"), **typed, **sizes,
                 "key": st.text_area("Légende des motifs", key="log_key", placeholder="coquilles : Coquilles d'Unio #1F6FB2",
                                     help="Un motif, son nom, sa couleur. Rien après « : » le retire."),
                 "key_place": st.selectbox("Place de la légende", ["bottom", "right", "none"], key="log_key_place",
                                           format_func={"bottom": "En bas", "right": "À droite", "none": "Sans légende"}.get),
+                "facies_text": st.selectbox("Colonne des faciès", ["auto", "name", "code"], key="log_facies_text", format_func={
+                    "auto": "Nom, ou code si trop petit", "name": "Toujours le nom", "code": "Toujours le code"}.get),
+                "facies_environment": st.checkbox("Colonne des milieux", True, key="log_facies_environment"),
+                "language": st.selectbox("Langue du log", ["en", "fr"], key="log_language", format_func={"en": "Anglais", "fr": "Français"}.get),
                 "window": st.text_input("Montrer seulement", key="log_window", placeholder="12 - 14"),
                 "points": st.checkbox("Montrer les points", True, key="log_points"),
                 "text": base_font, "heading": label_size, "tick_size": tick_size, "header": band_color if bands else None}

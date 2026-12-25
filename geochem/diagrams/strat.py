@@ -4,6 +4,7 @@ same scale of depth or height, with bands, arrows and marks across them.
 """
 from __future__ import annotations
 import re
+import textwrap
 from dataclasses import dataclass, field, replace
 
 import matplotlib.pyplot as plt
@@ -16,7 +17,9 @@ from matplotlib.ticker import AutoMinorLocator, MaxNLocator, MultipleLocator, Nu
 from ..aliases import ALIASES
 from ..recognizer import ISOTOPES, LEVELS, MAJOR_OXIDES
 from ..style import log_scale, shared_legend
+from .facies import FRENCH, FaciesBed, color_of, environment_color, match_facies, read_facies
 from .lithology import Bed, draw_bed, read_bed
+from .pictos import PICTOS, draw_picto
 from .profile import _DELTA_RE, _MARK_RE, _NUMBER, _OTHER_RE, _numbers, _settle, _title, _units, profile_columns, read_marks
 from .stats import _pick_elements, group_colors
 
@@ -25,7 +28,7 @@ SERIES = ["#1C1D1A", "#7DC1E3", "#E08A1E", "#3C8D40", "#8A3F78"]
 MAX_CURVES = 10
 
 # Inches
-_SCALE, _SIDE, _NAMES, _ROW = 0.62, 0.42, 0.6, 0.19
+_SCALE, _SIDE, _NAMES, _ROW, _PICTO = 0.62, 0.42, 0.6, 0.19, 0.17
 
 _BIG_DELTA_RE = re.compile(r"[DΔ](\d{2,3})\s*([A-Z][a-z]?)\b")
 _IF_RE = re.compile(r"(.+?)\s+(?:si|if|where)\s+(.+?)\s*([<>])=?\s*([-−]?\d+(?:[.,]\d+)?)\s*$", re.I)
@@ -107,6 +110,9 @@ def read_key(text: str) -> tuple[dict[str, str], dict[str, str]]:
         name, last = _tint(name.strip())
         bed = read_bed(0, 1, typed)
         pattern = bed.rock or next(iter(bed.symbols), None)
+        facies = next(iter(read_facies(f"0 - 1 : {typed}")), None)
+        if facies and (facies.environment or facies.code) and (pattern is None or match_facies(typed, [])[1]):
+            pattern = facies.name or facies.environment
         if pattern is None:
             continue
         if colon and (name or not last):
@@ -239,6 +245,8 @@ def strat_log(df: pd.DataFrame, group_col: str = None, curves: str = "", layers:
               layer_width: float = 0.42, line_width: float = 1.4, text: float = 10, heading: float = 10,
               key_size: float = 9, tick_size: float = 9, names_size: float = 7,
               band: str = BAND, accent: str = ACCENT, header: str = None,
+              facies: str = "", facies_text: str = "auto", facies_environment: bool = True, facies_width: float = 0.55,
+              picto_size: float = 1.0, language: str = "en",
               figsize: tuple[float, float] = None) -> plt.Figure:
     """
     Every text holds one thing per line.
@@ -246,6 +254,10 @@ def strat_log(df: pd.DataFrame, group_col: str = None, curves: str = "", layers:
     curves : the columns, as read_curves() reads them; the usual ones when empty
     layers : epochs, formations, units…, as read_layers() reads them
     beds   : the lithology, as read_beds() reads it
+    facies : '10 - 12 : point bar, trough cross-bedding, roots', as read_facies() reads it: a column for the
+             environments (unless facies_environment is False), one for the facies, and their pictos beside the log
+    facies_text : "name", "code" (F1, F2… or the one typed in brackets), or "auto": the code when it was typed or when the name is too long
+    facies_width in inches, picto_size : 1 for the usual size; language : "en" or "fr", of the names it writes
     marks  : '11 - 12 : Zone 1' is a band, one without a name is grey, '16 : Level 2' a dashed line;
              'Hg | 13 : Peak' is written on that curve, 'd13C | 15 - 14 : Drop' is an arrow
     unit   : of the levels ("cm", "m"); only : draw this group alone, one core among several
@@ -280,14 +292,14 @@ def strat_log(df: pd.DataFrame, group_col: str = None, curves: str = "", layers:
     grouped = group_col is not None and group_col in df.columns
     units = _units(df, level, group_col) if grouped else []
     several = units is None
-    layers, beds = read_layers(layers), read_beds(beds)
+    layers, beds, facies = read_layers(layers), read_beds(beds), read_facies(facies)
     if not layers and units and len(units) > 1:
         layers = [(str(group_col).replace("_", " "), [(a, b, str(name), None) for a, b, name in units])]
 
     # The section can go farther than its samples, but a slip of the keyboard does not stretch it
     low, high = float(df[level].min()), float(df[level].max())
     span = high - low
-    ends = [v for _, cells in layers for a, b, *_ in cells for v in (a, b)] + [v for bed in beds for v in (bed.start, bed.end)]
+    ends = [v for _, cells in layers for a, b, *_ in cells for v in (a, b)] + [v for bed in [*beds, *facies] for v in (bed.start, bed.end)]
     ends = [v for v in ends if low - span <= v <= high + span]
     low, high = min([low, *ends]), max([high, *ends])
     pad = 0.015 * (high - low)
@@ -301,39 +313,74 @@ def strat_log(df: pd.DataFrame, group_col: str = None, curves: str = "", layers:
             ignored = [*ignored, window.strip()]
     top, bottom = max(limits), min(limits)
     layers = [(name, [c for c in cells if c[1] > bottom and c[0] < top]) for name, cells in layers]
-    beds = [bed for bed in beds if bed.end > bottom and bed.start < top]
+    beds, facies = ([bed for bed in some if bed.end > bottom and bed.start < top] for some in (beds, facies))
 
     bands = [(max(a, bottom), min(b, top), *_tint(name)) for a, b, name in _intervals(marks) if b > bottom and a < top]
     levels = [(a, *_tint(name)) for a, b, name in read_marks(marks) if b is None and bottom <= a <= top]
     called, tints = read_key(key)
+    french = language == "fr"
+
+    def called_(name):
+        return called.get(name, FRENCH.get(name, name) if french else name)
+
+    # ── Facies: two more columns, and the pictos beside the section ──
+    codes, unread = _codes(facies), list(dict.fromkeys(word for bed in facies for word in bed.unread))
+    environments = _merged(facies) if facies_environment else []
+    columns_of_facies = []
+    if environments:
+        columns_of_facies.append(("Milieu" if french else "Environment", layer_width,
+                                  [(a, b, _name_that_fits(called_(name), layer_width, height * (min(b, top) - max(a, bottom)) / (top - bottom),
+                                                          0 if key_place == "none" else 5), environment_color(name, tints))
+                                   for a, b, name in environments]))
+    if any(bed.name for bed in facies):
+        written = {id(bed): _facies_words(bed, called_(bed.name), codes, facies_text, facies_width,
+                                          height * (min(bed.end, top) - max(bed.start, bottom)) / (top - bottom), text)
+                   for bed in facies if bed.name}
+        columns_of_facies.append(("Faciès" if french else "Facies", facies_width,
+                                  [(bed.start, bed.end, written[id(bed)], color_of(bed, tints)) for bed in facies if bed.name]))
+        coded = any(w == codes[bed.name] for bed in facies if bed.name for w in [written[id(bed)]])
+    else:
+        coded = False
+    layers = [(name, layer_width, cells) for name, cells in layers] + columns_of_facies
+    beside_log = _PICTO * picto_size * min(max((len(bed.pictos) for bed in facies), default=0), 3)
+    beside_log += 0.08 * bool(beside_log)
 
     # ── Widths and heights, in inches ──
     side = _SIDE * any(bed.label for bed in beds)
     tags = names[seen & names.notna()] if names is not None else pd.Series(dtype=object)
     named = min(0.3 + 0.6 * names_size / 72 * max(map(len, map(str, tags))), 2) if len(tags) else 0
-    left = layer_width * len(layers) + _SCALE + (log_width + side) * bool(beds) + named + 0.08
+    left = sum(wide for _, wide, _ in layers) + _SCALE + (log_width + side) * bool(beds) + beside_log + named + 0.08
     longest = max((len(name) for _, *_, name, _ in bands + levels), default=0)
     aside = max(_NAMES, 0.2 + 0.6 * 1.1 * text / 72 * longest) if longest else 0
     row = _ROW * max(key_size / 9, 1)
     rows = max(len(c.series) if len(c.series) > 1 else 0 for c in columns)
     ticks, line = 0.3 * max(tick_size / 9, 1), 0.25 * max(heading / 10, 1)
-    named_scale = scale or (f"{level} ({unit})" if unit else level)
-    tall = 0.15 + 0.6 * heading / 72 * max(map(len, [named_scale, *(name for name, _ in layers)]))
+    said = {"Depth": "Profondeur", "Height": "Hauteur"}[level] if french else level
+    named_scale = scale or (f"{said} ({unit})" if unit else said)
+    tall = 0.15 + 0.6 * heading / 72 * max(map(len, [named_scale, *(name for name, _, _ in layers)]))
     head = max(ticks + line + 0.07 + row * rows, 0.95 if layers else 0.7, min(tall, 1.8))
     drawn = list(dict.fromkeys(bed.rock for bed in beds if bed.rock)) + \
-        list(dict.fromkeys(s for bed in beds for s in bed.symbols))
-    drawn = [name for name in drawn if called.get(name, name)] if key_place != "none" else []
-    spread = 0.62 + 0.085 * key_size / 9 * max((len(called.get(name, name)) for name in drawn), default=1)
+        list(dict.fromkeys([s for bed in beds for s in bed.symbols] + [s for bed in facies for s in bed.pictos]))
+    entries = _key_entries(drawn, facies, called_) if key_place != "none" else []
+    wide = [0.56 + 0.072 * key_size / 9 * len(called_(name)) for name, *_ in entries]
     line_of_key = 0.29 * max(key_size / 9, 1)
     width = left + curve_width * len(columns) + aside
-    if beside := key_place == "right" and bool(drawn):
-        per_row = -(-len(drawn) // max(int((head + height) // line_of_key), 1))
-        key_left, key_width = width + 0.15, spread * per_row
-        width, foot = key_left + key_width, 0.12
+    if beside := key_place == "right" and bool(entries):
+        tall_key = max(int((head + height) // line_of_key), 1)
+        spots = [divmod(i, tall_key)[::-1] for i in range(len(entries))]
+        columns_of_key = _columns_of_key(spots, wide)
+        key_lefts, foot = width + 0.15 + np.cumsum([0, *columns_of_key]), 0.12
+        width = key_lefts[-1]
     else:
-        per_row = max(int((width - 0.08) // spread), 1)
-        key_left, key_width = 0.08, width - 0.08
-        foot = 0.12 + (0.16 + line_of_key * -(-len(drawn) // per_row) if drawn else 0)
+        width = max([width, *(w + 0.08 for w in wide)])
+        for per_row in range(max(len(entries), 1), 0, -1):          # as many columns as the names allow
+            spots = _spots(entries, per_row)
+            columns_of_key = _columns_of_key(spots, wide)
+            if sum(columns_of_key) <= width - 0.08:
+                break
+        spare = min((width - 0.08 - sum(columns_of_key)) / max(len(columns_of_key), 1), 0.5)
+        key_lefts = 0.08 + np.cumsum([0, *(w + spare for w in columns_of_key)])
+        foot = 0.12 + (0.16 + line_of_key * (spots[-1][0] + 1) if entries else 0)
     whole = head + height + foot
 
     fig = plt.figure(figsize=figsize or (width, whole))
@@ -360,23 +407,24 @@ def strat_log(df: pd.DataFrame, group_col: str = None, curves: str = "", layers:
             return
         written = fig.text((x0 + x1) / 2 / width, (y0 + y1) / 2 / whole, words, ha="center", va="center",
                            rotation=90 if turned else 0, multialignment="center", **{"fontsize": heading, **kw})
+        written._lines = "\n" in words          # already cut to fit
         written._cell = (x0 / width, y0 / whole, x1 / width, y1 / whole)
 
     # ── Subdivisions ──
     x = 0.0
-    for name, cells in layers:
-        behind(x, roof, x + layer_width, roof + head)
-        cell(x, roof, x + layer_width, roof + head, name, turned=True)
+    for name, wide, cells in layers:
+        behind(x, roof, x + wide, roof + head)
+        cell(x, roof, x + wide, roof + head, name, turned=True)
         for a, b, words, color in cells:
             y0, y1 = sorted((at(max(a, bottom)), at(min(b, top))))
             if y1 <= y0:
                 continue
             if color:
-                page.add_patch(Rectangle((x, y0), layer_width, y1 - y0, facecolor=color, lw=0, zorder=1))
-            rule([x, x + layer_width, x + layer_width, x, x], [y0, y0, y1, y1, y0], lw=0.8)
-            cell(x, y0, x + layer_width, y1, words, turned=y1 - y0 > layer_width, fontsize=text)
+                page.add_patch(Rectangle((x, y0), wide, y1 - y0, facecolor=color, lw=0, zorder=1))
+            rule([x, x + wide, x + wide, x, x], [y0, y0, y1, y1, y0], lw=0.8)
+            cell(x, y0, x + wide, y1, words, turned=y1 - y0 > wide and len(words) > 3, fontsize=text)
         rule([x, x], [base, roof])
-        x += layer_width
+        x += wide
         rule([x, x], [base, roof])
 
     # ── Scale ──
@@ -411,6 +459,11 @@ def strat_log(df: pd.DataFrame, group_col: str = None, curves: str = "", layers:
             if bed.label:
                 page.text(x + log_width + 0.05, (y0 + y1) / 2, bed.label, va="center", fontsize=0.9 * text, fontweight="bold", zorder=5)
         x += log_width + side
+    for bed in facies:
+        if bed.pictos:
+            y0, y1 = sorted((at(max(bed.start, bottom)), at(min(bed.end, top))))
+            for name, (px, py, size) in zip(bed.pictos, _places_of_pictos(len(bed.pictos), beside_log - 0.08, y1 - y0, picto_size)):
+                draw_picto(page, name, [(x + 0.08 + px, y0 + py)], tints.get(name) or PICTOS[name].color or "black", size=size)
     x = left
     right = left + curve_width * len(columns)
 
@@ -499,19 +552,114 @@ def strat_log(df: pd.DataFrame, group_col: str = None, curves: str = "", layers:
     rule([right, right], [base, roof])
 
     # ── What the patterns mean ──
-    for i, name in enumerate(drawn):
-        x0 = key_left + (i % per_row) * key_width / per_row
-        y0 = (whole if beside else foot - 0.16) - line_of_key * (i // per_row + 1)
+    for (name, kind, bed), (i, j) in zip(entries, spots):
+        x0 = key_lefts[j]
+        y0 = (whole if beside else foot - 0.16) - line_of_key * (i + 1)
+        if kind != "pattern":
+            page.add_patch(Rectangle((x0, y0), 0.36, 0.21, lw=0.8, edgecolor="black", zorder=3,
+                                     facecolor=environment_color(name, tints) if kind == "environment" else color_of(bed, tints)))
+            if kind == "facies" and coded:
+                page.text(x0 + 0.18, y0 + 0.105, codes[name], va="center", ha="center", zorder=5,
+                          fontsize=min(0.85 * key_size, 0.32 * 72 / 0.65 / len(codes[name])))
+            page.text(x0 + 0.44, y0 + 0.105, called_(name), va="center", fontsize=key_size, zorder=5,
+                      fontweight="bold" if kind == "environment" else "normal")
+            continue
+        if name in PICTOS:
+            page.add_patch(Rectangle((x0, y0), 0.36, 0.21, lw=0.8, edgecolor="black", zorder=3, facecolor="white"))
+            draw_picto(page, name, [(x0 + 0.18, y0 + 0.105)], tints.get(name) or PICTOS[name].color or "black", size=1.4)
+            page.text(x0 + 0.44, y0 + 0.105, called_(name), va="center", fontsize=key_size, zorder=5)
+            continue
         found = next((bed for bed in beds if bed.rock == name), None)
-        draw_bed(page, x0, y0, x0 + 0.36, y0 + 0.21, found and name, () if found else (name,),
-                 tints.get(name) or found.color if found else None, tints)
-        page.text(x0 + 0.44, y0 + 0.105, called.get(name, name), va="center", fontsize=key_size, zorder=5)
+        draw_bed(page, x0, y0, x0 + 0.36, y0 + 0.21, name, color=tints.get(name) or found.color, inks=tints)
+        page.text(x0 + 0.44, y0 + 0.105, called_(name), va="center", fontsize=key_size, zorder=5)
 
-    fig._settle, fig._ignored, fig._own_colors = _settle_log, ignored, not several
+    fig._settle, fig._ignored, fig._own_colors, fig._unread = _settle_log, ignored, not several, unread
     _settle_log(fig)
     if several:
         shared_legend(fig)
     return fig
+
+
+def _codes(facies: list[FaciesBed]) -> dict[str, str]:
+    """{facies: its code}: published, typed in brackets, or F1, F2… from the top of what is typed."""
+    codes = {bed.name: bed.code for bed in reversed(facies) if bed.name and bed.code}
+    free = (f"F{i}" for i in range(1, 2 * len(facies) + 2) if f"F{i}" not in codes.values())
+    for bed in facies:
+        if bed.name and bed.name not in codes:
+            codes[bed.name] = next(free)
+    return codes
+
+
+def _merged(facies: list[FaciesBed]) -> list[tuple[float, float, str]]:
+    """The environments, those that touch in one piece."""
+    merged = []
+    for bed in sorted((bed for bed in facies if bed.environment), key=lambda bed: bed.start):
+        if merged and merged[-1][2] == bed.environment and bed.start <= merged[-1][1] + 1e-9:
+            merged[-1][1] = max(merged[-1][1], bed.end)
+        else:
+            merged.append([bed.start, bed.end, bed.environment])
+    return [tuple(m) for m in merged]
+
+
+def _facies_words(bed, name, codes, wanted, width, tall, size) -> str:
+    """What is written in a cell: the name on lines that fit, or its code when the letters would be too small."""
+    if wanted == "code" or wanted == "auto" and bed.code or not name:
+        return codes[bed.name]
+    return _name_that_fits(name, width, tall, 0 if wanted == "name" else min(6, size)) or codes[bed.name]
+
+
+def _name_that_fits(name, width, tall, smallest) -> str:
+    """The name on lines that let it be the largest, or nothing when its letters would be too small."""
+    if not name:
+        return ""
+    best = (0, name)
+    long, short = max(width, tall), min(width, tall)
+    for lines in range(1, 5):
+        cut = textwrap.wrap(name, max(-(-len(name) // lines), max(map(len, name.split()))), break_long_words=False)
+        best = max(best, (72 * min(0.92 * long / (0.6 * max(map(len, cut))), 0.94 * short / (1.25 * len(cut))), "\n".join(cut)))
+    return best[1] if best[0] >= smallest else ""
+
+
+def _places_of_pictos(count, width, tall, size) -> list[tuple[float, float, float]]:
+    """[(x, y, size)] in a cell, in rows from its middle, smaller when the bed is thin."""
+    room = _PICTO * size
+    per_row = max(int(width / room + 0.01), 1)
+    rows = -(-count // per_row)
+    if rows * room > tall:                          # one row, then as small as needed
+        shrink = max(min(tall / (rows * room), 1), 0.35)
+        room, size = room * shrink, size * shrink
+        per_row = max(int(width / room + 0.01), 1)
+        rows = -(-count // per_row)
+    return [((i % per_row + 0.5) * room, tall / 2 + ((rows - 1) / 2 - i // per_row) * room, size) for i in range(count)]
+
+
+def _key_entries(patterns, facies, called) -> list[tuple]:
+    """[(name, "pattern", "environment" or "facies", bed)]: the facies stand after their environment."""
+    entries = [(name, "pattern", None) for name in patterns]
+    for environment in dict.fromkeys(bed.environment for bed in facies):
+        if environment:
+            entries.append((environment, "environment", None))
+        kept = {bed.name: bed for bed in reversed(facies) if bed.environment == environment and bed.name}
+        entries += [(name, "facies", kept[name]) for name in dict.fromkeys(bed.name for bed in facies) if name in kept]
+    return [entry for entry in entries if called(entry[0])]
+
+
+def _spots(entries, per_row) -> list[tuple[int, int]]:
+    """(row, column) of each entry: an environment begins a row and keeps its facies on its right."""
+    spots, row, column, first, before = [], 0, 0, 0, None
+    for _, kind, _ in entries:
+        starts = kind == "environment" or kind == "facies" and before == "pattern"
+        if column == per_row or spots and starts:
+            row, column = row + 1, 0 if starts else first
+        first = 1 if kind == "environment" and per_row > 1 else 0 if starts else first
+        spots.append((row, column))
+        column, before = column + 1, kind
+    return spots
+
+
+def _columns_of_key(spots, widths) -> list[float]:
+    """How wide each column of the key is."""
+    return [max(w for (_, j), w in zip(spots, widths) if j == column) for column in range(max((j for _, j in spots), default=-1) + 1)]
 
 
 def _settle_log(fig):
@@ -530,7 +678,7 @@ def _settle_log(fig):
                 if any(box.overlaps(other) for other in kept):
                     tick.label2.set_visible(False)
                 else:
-                    kept.append(box.padded(1))
+                    kept.append(box.padded(0.03 * fig.dpi))
 
 
 def _apart(places: np.ndarray, gap: float, low: float, high: float) -> np.ndarray:

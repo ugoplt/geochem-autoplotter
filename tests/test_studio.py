@@ -944,7 +944,7 @@ def test_the_texts_of_the_log_stay_short():
 
 def test_every_setting_of_the_log_changes_the_figure():
     studio = table(SECTION)
-    typed = {"curves": "d13C bulk + d13C n-C27\nHg", "beds": "10 - 12 : sable, coquilles\n12 - 16 : argile", "layers": "Stage\n10 - 16 : One",
+    typed = {"facies": "10 - 11 : prodelta, terriers\n11 - 16 : barre de méandre", "curves": "d13C bulk + d13C n-C27\nHg", "beds": "10 - 12 : sable, coquilles\n12 - 16 : argile", "layers": "Stage\n10 - 16 : One",
              "marks": "11 - 12 : F\nHg | 13 : I", "group": None}
 
     def picture(**more):
@@ -955,7 +955,8 @@ def test_every_setting_of_the_log_changes_the_figure():
     for change in ({"font_size": 14}, {"label_size": 7}, {"legend_size": 14}, {"tick_size": 14}, {"look": "band"}, {"names": True},
                    {"log_key": "coquilles : Unio shells"}, {"log_key_place": "right"}, {"log_window": "11 - 13"}, {"log_scale": "Level"},
                    {"log_step": 2}, {"log_height": 10}, {"log_curve_width": 6}, {"log_bed_width": 4}, {"log_layer_width": 2},
-                   {"log_band": "#00FF00"}, {"log_accent": "#0000FF"}, {"log_line": 4}):
+                   {"log_band": "#00FF00"}, {"log_accent": "#0000FF"}, {"log_line": 4}, {"facies": ""},
+                   {"log_facies_text": "code"}, {"log_facies_environment": False}, {"log_facies_width": 3}, {"log_picto_size": 2}, {"log_language": "fr"}):
         assert picture(**change) != usual, change
 
 
@@ -964,3 +965,8 @@ def test_the_page_knows_when_the_groups_color_the_log():
     assert studio.show(LOG, {"group": None}, 50)[1]["own_colors"] is True
     both = table(SECTION + SECTION.split("\n", 1)[1].replace("haut", "x").replace("bas", "x"))
     assert both.show(LOG, {"group": "Unit"}, 50)[1]["own_colors"] is False
+
+
+def test_the_page_is_told_what_was_not_understood_in_the_facies():
+    studio = table(SECTION)
+    assert studio.show(LOG, {"facies": "10 - 12 : prodelta, blabla"}, 50)[1]["unread"] == ["blabla"]

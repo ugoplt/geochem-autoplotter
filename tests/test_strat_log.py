@@ -221,7 +221,7 @@ def test_the_key_can_be_renamed_and_recolored(core):
     assert {"Unio shells", "Silty clay"} <= words(fig)
     assert not {"Shells", "Clay", "Sand"} & words(fig)
     assert "#ddeeff" in fills(fig)
-    assert "#aa0000" in {to_hex(line.get_color()) for ax in fig.axes for line in ax.lines}
+    assert "#aa0000" in {to_hex(c) for ax in fig.axes for drawn in ax.collections for c in drawn.get_edgecolor()}
 
 
 def test_the_key_can_be_moved_or_hidden(core):

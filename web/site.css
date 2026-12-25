@@ -146,6 +146,11 @@ input[type=color] { width: 34px; height: 34px; padding: 0; border: 1.5px solid v
 .tags { display: flex; flex-wrap: wrap; gap: 5px; max-height: 190px; overflow-y: auto; padding: 3px }
 .tags button { border: 1.5px solid var(--line); border-radius: 6px; background: #fff; padding: .15em .55em; font-size: .95rem }
 .tags button[aria-pressed=true] { background: var(--pick); border-color: #000; font-weight: 600 }
+.tags svg { width: 1.5em; height: 1.5em; vertical-align: -.4em; margin-right: .3em }
+.shelf { max-height: 260px; margin: -6px 0 16px }
+.shelf .facies { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; text-align: left; border-left-width: 8px }
+.facies .icons { flex: none }
+.facies svg:last-child { margin-right: 0 }
 .fold { border-top: 1px solid var(--rule) }
 .fold > summary { cursor: pointer; font-weight: 600; padding: 11px 0 }
 .fold > .field:last-child { margin-bottom: 16px }
