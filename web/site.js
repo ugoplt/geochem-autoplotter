@@ -403,6 +403,7 @@ let drawing = false, again = false;
 async function refresh() {
   keepWork();
   $("#title").textContent = current;
+  if (current !== LOG) closeLayer();
   if (drawing) { again = true; return; }
   drawing = true;
   const late = setTimeout(() => $("#figure").classList.add("late"), 350);
@@ -462,6 +463,7 @@ function replaceSettings(next) {
   const focused = document.activeElement?.id;
   clearTimeout(pause);
   settings = next;
+  closeLayer();
   picked = picked.filter(row => !settings.points[row]?.removed);
   buildPanel();
   refresh();
@@ -482,6 +484,7 @@ addEventListener("keydown", e => {
   if (key === "y" || e.shiftKey) redo(); else undo();
 });
 addEventListener("keydown", e => {
+  if (e.key === "Escape" && layer) return closeLayer();
   if (e.key === "Escape" && picked.length && !$("#tool").hidden && !$("#info").open) pick([]);
 });
 
@@ -646,6 +649,7 @@ function nearest(e, reach) {
 function markPoints() {
   const shown = places && !$("#picture").hidden && $("#picture").naturalWidth;
   $("#marks").hidden = !shown;
+  showBand();
   if (!shown) return;
   const box = pictureBox(), wanted = new Set(picked);
   if (pointed) wanted.add(pointed[2]);
@@ -696,6 +700,7 @@ function showPoint(p) {
 function pick(rows) {
   const first = !picked.length;
   picked = rows;
+  if (rows.length) closeLayer();
   if (!rows.length) adding = false;
   buildPanel();
   $("#set").scrollTop = 0;
@@ -708,18 +713,360 @@ function pick(rows) {
   }
 }
 
+/** A line at the level under the mouse, on the log. */
+function overLog(e) {
+  if (slide?.to) return true;
+  const place = !picked.length && placeOnLog(e);
+  if (!place || place.zone === "curves" && nearest(e, 14)) { if (current === LOG) showBand(); return false; }
+  if (pointed) leavePoint();
+  const { kind, column } = kindOf(place.zone);
+  $("#picture").style.cursor = lineAt(kind, column, place.level) ? "pointer" : "crosshair";
+  if (!layer) showBand(place.value, null);
+  return true;
+}
+
 const drawn = () => places && !$("#figure").classList.contains("late");
-$("#picture").onpointermove = e => { if (e.pointerType !== "touch" && drawn() && !(grip && moved)) showPoint(nearest(e, 14)); };
-$("#picture").onpointerleave = leavePoint;
+$("#picture").onpointermove = e => { if (e.pointerType !== "touch" && drawn() && !(grip && moved) && !overLog(e)) showPoint(nearest(e, 14)); };
+$("#picture").onpointerleave = () => { leavePoint(); if (!slide?.to) showBand(); };
 $("#picture").onclick = e => {
   if (moved || !drawn()) return;                 // the end of a move is not a choice
-  const p = nearest(e, e.pointerType === "touch" ? 24 : 14), row = p?.[2];
-  if (!p) { if (picked.length && !adding) pick([]); return; }
+  const place = !picked.length && placeOnLog(e);
+  const p = place && place.zone !== "curves" ? null : nearest(e, e.pointerType === "touch" ? 24 : 14), row = p?.[2];
+  if (!p) {
+    if (picked.length && !adding) pick([]);
+    else if (place) clickOnLog(place);
+    return;
+  }
   if (adding || e.shiftKey || e.ctrlKey || e.metaKey) return pick(toggled(picked, row, !picked.includes(row)));
   pick(picked.length === 1 && picked[0] === row ? [] : [row]);
 };
 $("#picture").onload = markPoints;
 new ResizeObserver(() => { if (view.scale !== 1) lookAt(view.scale, view.x, view.y); else markPoints(); }).observe($("#figure"));
+
+// ── The log, drawn by hand ───────────────────────────────────────────────────
+// A click on the log, or a slide along it, opens a small window to say what is there.
+// It writes in the same settings as the boxes of the panel, one line per layer.
+
+const LOG = "Log stratigraphique";
+const KINDS = { beds: ["Roche", "Roches"], facies: ["Faciès", "Faciès"], ages: ["Âge", "Âges"], layers: ["Autre", "Âges"], marks: ["Repère", "Repères"] };
+const LINE = /^\s*([-−]?\d+(?:[.,]\d+)?)\s*(?:(?:-|–|—|à|to|\t)\s*([-−]?\d+(?:[.,]\d+)?)(?![\d.,]))?\s*[:=]?\s*(.*?)\s*$/;
+const COLOR = /\s*#[0-9A-Fa-f]{6}\b/;
+let layer = null, lastKind = "beds", slide = null, patterns;      // layer: { kind, column, from, to, words, index of its line }
+
+const levelIn = text => /^\s*[-−]?\d+(?:[.,]\d+)?\s*$/.test(text) ? Number(text.trim().replace(",", ".").replace("−", "-")) : null;
+const levelOut = v => String(+v.toFixed(6)).replace(".", ",");
+const plainText = text => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replaceAll("’", "'").toLowerCase();
+const partsOf = words => words.replace(COLOR, "").split(",").map(w => w.trim()).filter(Boolean);
+const colorOf = words => words.match(COLOR)?.[0].trim() || "";
+const isPicto = word => options.facies.pictos.some(k => k.pictos.some(p => plainText(p.french) === plainText(word)));
+
+/** What is typed for one kind, line by line. Under "Autre", column is the rank of its title. */
+function linesOf(kind) {
+  let column = -1;
+  return settings[kind].split(/[;\n]/).filter(text => text.trim()).map(text => {
+    const [, a, b, words] = text.match(LINE) || [];
+    if (a === undefined) { if (kind === "layers") column++; return { text, column }; }
+    if (kind === "layers" && column < 0) column = 0;
+    const from = levelIn(a), to = b === undefined ? null : levelIn(b);
+    return { text, column, words, from: to === null ? from : Math.min(from, to), to: to === null ? null : Math.max(from, to) };
+  });
+}
+const lineOfLayer = (from, to, words) => levelOut(from) + (to === null ? "" : ` - ${levelOut(to)}`) + (words ? ` : ${words}` : "");
+const beside = (line, l) => line.from !== undefined && line.to !== null && (l.kind !== "layers" || line.column === l.column);
+
+/** The layer of the kind that holds a level. The smallest one, as a stage in its system. */
+function lineAt(kind, column, level) {
+  const found = linesOf(kind).map((line, index) => ({ ...line, index, kind }))
+    .filter(line => beside(line, { kind, column }) && level > line.from && level < line.to);
+  return found.sort((a, b) => a.to - a.from - (b.to - b.from))[0];
+}
+
+/** Where the mouse is on the log: the column, and the level, drawn to a layer already there or to a round number. */
+function placeOnLog(e) {
+  const log = current === LOG && places?.log;
+  if (!log || $("#picture").hidden) return null;
+  const box = pictureBox(), x = (e.clientX - box.frame.left - box.left) / box.width;
+  const y = (e.clientY - box.frame.top - box.top) / box.height, share = (y - log.top) / (log.bottom - log.top);
+  const zone = log.zones.find(([, left, right]) => x >= left && x < right)?.[0];
+  if (!zone || share < -0.02 || share > 1.02) return null;
+  const [first, last] = log.limits, [low, high] = log.ends, level = Math.min(high, Math.max(low, first + (last - first) * share));
+  const pixel = Math.abs(last - first) / ((log.bottom - log.top) * box.height);
+  const known = [low, high, ...["beds", "facies", "ages", "layers"].flatMap(k => linesOf(k)).flatMap(l => [l.from, l.to])].filter(v => v != null);
+  const near = known.sort((a, b) => Math.abs(a - level) - Math.abs(b - level))[0];
+  const tens = 10 ** Math.floor(Math.log10(3 * pixel)), step = [1, 2, 5, 10].map(n => n * tens).find(s => s >= 3 * pixel);
+  const round = Math.min(high, Math.max(low, Math.round(level / step) * step));
+  return { zone, level, value: +(Math.abs(near - level) <= 7 * pixel ? near : round).toFixed(6) };
+}
+
+/** What the column under the mouse holds; elsewhere, the kind chosen last. */
+function kindOf(zone) {
+  const [name, column] = zone.split(":");
+  const kind = name === "pictos" ? "facies" : name in KINDS ? name : lastKind;
+  return { kind, column: column ? +column : 0 };
+}
+
+const firstLevel = () => {
+  const [low, high] = places.log.ends;
+  return high - low > 5 ? Math.floor(low) : low;
+};
+
+function clickOnLog(place) {
+  const { kind, column } = kindOf(place.zone), here = lineAt(kind, column, place.level);
+  if (here) return openLayer(here);
+  if (kind === "marks") return openLayer({ kind, column, from: place.value, to: null, words: "" });
+  // from the layer before to the next one, or else to the place clicked
+  const lines = linesOf(kind).filter(line => beside(line, { kind, column }));
+  const from = Math.max(firstLevel(), ...lines.map(l => l.to).filter(v => v <= place.level));
+  const next = Math.min(...lines.map(l => l.from).filter(v => v >= place.level));
+  openLayer({ kind, column, from, to: Number.isFinite(next) ? next : place.value > from ? place.value : null, words: "" });
+}
+
+/** Takes what is under a new layer away: no two layers of a column are at the same level. */
+function cutBy(line, l) {
+  if (!["beds", "facies", "layers"].includes(l.kind) || !beside(line, l) || line.to <= l.from || line.from >= l.to) return [line];
+  return [[line.from, l.from], [l.to, line.to]].filter(([a, b]) => b - a > 1e-9)
+    .map(([from, to]) => ({ ...line, from, to, text: lineOfLayer(from, to, line.words) }));
+}
+
+const RANK_IDS = { "Éonothème": "eon", "Érathème": "era", "Système": "period", "Série": "epoch", "Étage": "age" };
+
+/** Writes the layer in its line, or takes the line away when it says nothing more. */
+function writeLayer() {
+  const l = layer, others = linesOf(l.kind).filter((_, i) => i !== l.index);
+  if (!l.words.trim() && l.index === undefined) return;
+  let lines = l.to === null ? others : others.flatMap(line => cutBy(line, l));
+  delete l.index;
+  if (l.words.trim()) {
+    if (l.kind === "layers" && !lines.some(line => line.from === undefined)) lines = [{ text: "Formation", column: 0 }, ...lines];
+    const mine = line => l.kind !== "layers" || line.column === l.column;
+    const after = lines.findIndex(line => mine(line) && line.from > l.from);
+    l.index = after >= 0 ? after : lines.findLastIndex(mine) + 1;
+    lines.splice(l.index, 0, { text: lineOfLayer(l.from, l.to, l.words) });
+  }
+  const patch = { [l.kind]: lines.map(line => line.text.trim()).join("\n") };
+  if (settings.log_columns) {                       // what was just drawn has to be seen
+    const unit = l.kind === "ages" && options.ages.flatMap(f => f.units).find(u => u.french === partsOf(l.words)[0]);
+    const ranks = Object.values(RANK_IDS), pictos = partsOf(l.words).some(isPicto);
+    const wanted = l.kind === "ages" ? [RANK_IDS[unit?.rank]].filter(Boolean) : l.kind === "marks" ? []
+      : l.kind === "facies" ? [...(partsOf(l.words).every(isPicto) ? [] : ["facies"]), ...(pictos ? ["pictos"] : [])] : [l.kind];
+    if (l.kind === "ages" && !wanted.length && !settings.log_columns.some(c => ranks.includes(c))) wanted.push("age");
+    if (l.words.trim()) patch.log_columns = [...new Set([...settings.log_columns, ...wanted])];
+  }
+  change(patch, 0, null);
+  partOfLog = KINDS[l.kind][1];
+  if (l.kind === "layers") opened.add(OTHER_COLUMNS);
+  buildPanel();
+  showBand();
+}
+
+function openLayer(l) {
+  layer = l;
+  lastKind = l.kind;
+  leavePoint();
+  fillLayer();
+  $("#layer").hidden = false;
+  showBand();
+  placeLayer();
+  if (getComputedStyle($("#tool")).display === "block") {
+    const top = $("#figure").getBoundingClientRect().top;
+    if (top > 0) scrollBy({ top });
+  } else $("#layer input[type=search], #layer .said")?.focus({ preventScroll: true });
+}
+
+function closeLayer() {
+  layer = null;
+  $("#layer").hidden = true;
+  showBand();
+}
+
+/** Beside the columns of the log, at the height of the layer. On a small screen, at the bottom. */
+function placeLayer() {
+  const node = $("#layer"), frame = $("#figure").getBoundingClientRect(), box = pictureBox();
+  const y = v => frame.top + box.top + box.height * downOf(v), curves = places.log.zones.find(([zone]) => zone === "curves");
+  const right = frame.right - node.offsetWidth - 8, left = frame.left + box.left + curves[1] * box.width + 150;
+  node.style.left = `${Math.max(8, Math.min(left, right))}px`;
+  node.style.top = `${Math.max(8, Math.min(y(layer.from) - 60, innerHeight - node.offsetHeight - 8))}px`;
+}
+
+new ResizeObserver(() => {                        // it grows with what is chosen, and stays whole in the window
+  const node = $("#layer"), over = node.getBoundingClientRect().bottom + 8 - innerHeight;
+  if (!node.hidden && over > 0) node.style.top = `${Math.max(8, parseFloat(node.style.top) - over)}px`;
+}).observe($("#layer"));
+
+const downOf = level => {
+  const { top, bottom, limits: [first, last] } = places.log;
+  return top + (bottom - top) * Math.min(1, Math.max(0, (level - first) / (last - first)));
+};
+
+/** The levels being chosen, over the figure. */
+function showBand(from = layer?.from, to = layer?.to) {
+  const band = $("#band");
+  band.hidden = current !== LOG || !places?.log || from == null || $("#picture").hidden;
+  if (band.hidden) return;
+  band.classList.toggle("drawn", layer?.index !== undefined && from === layer.from);
+  const box = pictureBox(), { zones } = places.log, ends = [downOf(from), downOf(to ?? from)].sort((a, b) => a - b);
+  band.style.left = `${box.left + zones[0][1] * box.width}px`;
+  band.style.width = `${(zones.at(-1)[2] - zones[0][1]) * box.width}px`;
+  band.style.top = `${box.top + ends[0] * box.height}px`;
+  band.style.height = `${(ends[1] - ends[0]) * box.height}px`;
+  const unit = info.level_unit ? ` ${info.level_unit}` : "";
+  band.firstChild.textContent = to == null || to === from ? levelOut(from) + unit : `${levelOut(Math.min(from, to))} à ${levelOut(Math.max(from, to))}${unit}`;
+}
+
+/** Everything of the window: the kind, the levels, what can be chosen, what is chosen. */
+function fillLayer() {
+  const l = layer, node = $("#layer"), known = l.index !== undefined;
+  const say = el("p", { className: "note", hidden: true });
+  const usable = () => l.from !== null && (l.to === null ? l.kind === "marks" : l.to > l.from);
+  const write = () => {
+    say.hidden = usable();
+    if (say.hidden) { writeLayer(); if (layer) refreshChosen(); return true; }
+    say.textContent = l.to === null || l.from === null ? "Écris d’abord où la couche commence et finit." : "La fin doit être plus grande que le début.";
+    limits[l.from === null ? 0 : 1].focus();
+  };
+  const limit = (label, key) => el("input", { type: "text", inputMode: "decimal", ariaLabel: label, value: l[key] === null ? "" : levelOut(l[key]), oninput: e => {
+    l[key] = levelIn(e.target.value);
+    showBand();
+    say.hidden = true;
+  }, onchange: () => {                              // not at each key: 1 is on the way to 103
+    if (layer === l && l.index !== undefined) write();
+  } });
+  const limits = [limit("Début", "from"), limit("Fin", "to")];
+
+  const paint = (words, color) => words.replace(COLOR, "").trim() + (color ? ` ${color}` : "");
+  const has = name => partsOf(l.words).some(p => plainText(p) === plainText(name));
+  const first = () => partsOf(l.words).find(p => !isPicto(p) && !/^\d{1,3}\s*%$/.test(p));
+  const chooseRock = name => {
+    const parts = partsOf(l.words), i = parts.indexOf(first());
+    if (i >= 0) parts[i] = name; else parts.unshift(name);
+    l.words = paint(parts.join(", "), "");
+    write();
+  };
+  const choose = words => { l.words = words; write(); };
+  const togglePicto = name => {
+    const parts = partsOf(l.words);
+    l.words = paint((has(name) ? parts.filter(p => plainText(p) !== plainText(name)) : [...parts, name]).join(", "), colorOf(l.words));
+    write();
+  };
+
+  const named = f => f.code || f.french.replace(/\s*\(.*\)/, "");
+  const button = (name, onclick, props, ...inside) => el("button", { type: "button", onclick, "data-of": name, ...props }, ...inside);
+  const rock = name => button(name, () => chooseRock(name), { className: "rock" },
+    el("span", { className: "pattern", style: `background-position-y: ${-24 * options.facies.rocks.findIndex(r => r.toLowerCase() === name)}px` }), name);
+  const picto = p => button(p.french, () => togglePicto(p.french), {}, pictoIcon(p), p.french);
+  const facies = (f, color) => button(named(f), () => choose([named(f), ...f.pictos].join(", ")), { className: "facies", style: `border-left-color: ${color || "#C8C8C8"}` },
+    el("span", {}, f.code ? el("b", {}, f.code + " ") : null, f.french), el("span", { className: "icons" }, ...f.pictos.map(name => pictoIcon(pictoNamed(name)))));
+  const age = u => button(u.french, () => choose(u.french), { className: "facies", style: `border-left-color: ${u.color}` }, u.french, el("small", {}, u.rank));
+
+  const search = el("input", { type: "search", ariaLabel: "Chercher", oninput: () => fill(), onkeydown: e => {
+    if (e.key === "Enter" && search.value.trim()) lists.querySelector(".tags button")?.click();
+  } });
+  const lists = el("div", { className: "lists" });
+  const matches = text => plainText(text).includes(plainText(search.value.trim()));
+  /** One family at a time, or all of them when a name is looked for. */
+  const list = (label, of, families, items, draw, name) => {
+    const wanted = search.value.trim();
+    const found = wanted ? families.flatMap(f => items(f).filter(i => matches(name(i))).map(i => [i, f])) : items(families[libraryAt[of]]).map(i => [i, families[libraryAt[of]]]);
+    const inside = el("div", { className: "tags" }, ...found.slice(0, 60).map(([i, f]) => draw(i, f)));
+    return wanted ? found.length ? [inside] : [] : [el("div", { className: "of" }, label,
+      select(families.map((f, i) => [f.french, i]), libraryAt[of], i => { libraryAt[of] = i; fill(); }, { ariaLabel: label })), inside];
+  };
+  const milieus = [...options.facies.environments, ...options.facies.codes];
+  const pictos = () => list("Pictos", "pictos", options.facies.pictos, k => k.pictos, picto, p => p.french);
+  const choices = {
+    beds: () => {
+      const rocks = options.facies.rocks.map(r => r.toLowerCase()).filter(matches);
+      return [...(rocks.length ? [el("div", { className: "tags" }, ...rocks.map(rock))] : []), ...pictos()];
+    },
+    facies: () => [...list("Milieu", "facies", milieus, m => m.facies, (f, m) => facies(f, m.color), f => `${f.code || ""} ${f.french}`), ...pictos()],
+    ages: () => list("Système", "ages", options.ages, f => f.units, age, u => u.french),
+  }[l.kind];
+  const fill = () => {
+    const made = choices();
+    const own = search.value.trim();
+    lists.replaceChildren(...made, ...(own && l.kind === "facies" ? [button("", () => choose(own), { className: "link" }, `Écrire « ${own} » comme faciès`)]
+      : made.length ? [] : [el("p", { className: "note" }, "Rien à ce nom.")]));
+    refreshChosen();
+  };
+
+  // "Autre" and "Repère" have a name of one's own
+  const name = el("input", { type: "text", className: "said", ariaLabel: "Nom", placeholder: l.kind === "marks" ? "Niveau 2" : "Formation A", value: l.words.replace(COLOR, "").trim(),
+    onkeydown: e => { if (e.key === "Enter") put(); } });
+  const put = () => {
+    if (!name.value.trim() && l.kind !== "marks") return name.focus();
+    if (l.kind === "marks" && !name.value.trim() && l.to === null) return name.focus();
+    l.words = paint(name.value.replaceAll(/[;\n]/g, ","), colorOf(l.words));
+    write();
+  };
+
+  const color = el("input", { type: "color", ariaLabel: "Couleur", value: colorOf(l.words) || "#ffffff", onchange: e => {
+    l.words = paint(choices ? l.words : name.value, e.target.value);
+    if (partsOf(l.words).length) write();
+  } });
+  const plain = el("button", { type: "button", className: "link", onclick: () => { l.words = paint(l.words, ""); color.value = "#ffffff"; write(); } }, "Couleur d’origine");
+  const chosen = el("div", { className: "chosen" }, el("label", {}, color, " Couleur"), plain,
+    el("button", { type: "button", className: "link", onclick: () => { l.words = ""; writeLayer(); closeLayer(); } }, "Effacer"));
+  const refreshChosen = () => {
+    chosen.hidden = l.index === undefined && Boolean(choices);
+    chosen.lastChild.hidden = l.index === undefined;
+    plain.hidden = !colorOf(l.words);
+    const main = first();
+    lists.querySelectorAll("button[data-of]").forEach(b => {
+      const of = b.dataset.of;
+      b.setAttribute("aria-pressed", of && (isPicto(of) ? has(of) : main !== undefined && plainText(main) === plainText(of)) || false);
+    });
+  };
+
+  node.replaceChildren(
+    el("div", { className: "head" }, el("div", { className: "kinds", role: "group", ariaLabel: "Quoi" }, ...Object.entries(KINDS).map(([kind, [label]]) =>
+      el("button", { type: "button", ariaPressed: String(kind === l.kind), onclick: () => {
+        if (kind === l.kind) return;
+        const { from, to } = l, there = linesOf(kind).map((line, index) => ({ ...line, index, kind })).find(line => line.from === from && line.to === to);
+        openLayer(there || { kind, column: 0, from, to, words: "" });
+      } }, label))),
+      el("button", { type: "button", className: "close", ariaLabel: "Fermer", onclick: closeLayer }, "✕")),
+    el("div", { className: "between" }, "De", limits[0], "à", limits[1], info.level_unit || ""), say,
+    ...(choices ? [search, lists] : [el("div", { className: "own" }, name, el("button", { type: "button", className: "plain", onclick: put }, known ? "Renommer" : "Ajouter")),
+      el("p", { className: "quiet" }, l.kind === "marks" ? "Sans fin : une ligne. Avec une fin : une bande." : "Formation, unité, membre… Le titre de la colonne se change dans l’onglet Âges.")]),
+    chosen);
+  if (choices) {
+    search.placeholder = { beds: "Chercher : sable, ammonites…", facies: "Chercher : offshore, chenal, racines…", ages: "Chercher : Turonien…" }[l.kind];
+    // the family of what is already there
+    const main = first(), where = { facies: milieus.findIndex(m => m.facies.some(f => main && plainText(named(f)) === plainText(main))),
+      ages: options.ages.findIndex(f => f.units.some(u => main && plainText(u.french) === plainText(main))) }[l.kind];
+    if (where >= 0) libraryAt[l.kind] = where;
+    fill();
+  } else refreshChosen();
+  if (l.kind === "beds") showPatterns();
+}
+
+async function showPatterns() {
+  patterns ||= ask("rocks").then(png => URL.createObjectURL(new Blob([png], { type: "image/png" })));
+  try { $("#layer").style.setProperty("--patterns", `url(${await patterns})`); } catch { patterns = null; }
+}
+
+// A slide along the log chooses the levels; where the picture is enlarged it moves it, and on a touch screen the page
+$("#picture").addEventListener("pointerdown", e => {
+  const place = e.isPrimary && e.button === 0 && e.pointerType !== "touch" && view.scale <= 1 && drawn() && !picked.length && placeOnLog(e);
+  slide = place ? { x: e.clientX, y: e.clientY, from: place, to: null } : null;
+});
+$("#picture").addEventListener("pointermove", e => {
+  if (!slide) return;
+  if (!slide.to && Math.abs(e.clientY - slide.y) < 6) return;
+  if (!slide.to) { $("#picture").setPointerCapture(e.pointerId); moved = true; leavePoint(); }
+  slide.to = placeOnLog({ clientX: slide.x, clientY: e.clientY }) || slide.to || slide.from;
+  showBand(slide.from.value, slide.to.value);
+});
+$("#picture").addEventListener("pointerup", () => {
+  const done = slide;
+  slide = null;
+  if (!done?.to) return;
+  const [from, to] = [done.from.value, done.to.value].sort((a, b) => a - b);
+  if (from === to) return showBand();
+  const { kind, column } = kindOf(done.from.zone);
+  openLayer({ kind, column, from, to, words: "" });
+});
+$("#picture").addEventListener("pointercancel", () => { slide = null; showBand(); });
 
 // ── Files ────────────────────────────────────────────────────────────────────
 
@@ -1357,7 +1704,7 @@ function logField() {
       ...shelf("Système", "ages", options.ages, family => family.units.map(unit =>
         el("button", { type: "button", className: "facies", style: `border-left-color: ${unit.color}`, onclick: () => write(ages.area, ageLevels, unit.french, true) },
           unit.french, el("small", {}, unit.rank)))),
-      fold("Autres colonnes : formation, unité…", picks([["layers", "Autres colonnes"]]), layers.node),
+      fold(OTHER_COLUMNS, picks([["layers", "Autres colonnes"]]), layers.node),
       el("p", { className: "source" }, "Noms et couleurs : ",
         el("a", { href: "https://stratigraphy.org/chart", target: "_blank", rel: "noopener" }, "charte chronostratigraphique internationale"), ", ICS, CC BY 4.0.")]],
     ["Roches", () => [picks([["beds", "Lithologie"]]), beds.node, bedLevels.node,
@@ -1405,9 +1752,11 @@ function logField() {
     syncPanel();
   };
   open(partOfLog);
-  return el("div", { className: "log" }, coreField(), tabs, inside);
+  return el("div", { className: "log" }, coreField(),
+    el("p", { className: "note" }, "Clique sur le log pour y ajouter une couche, ou glisse de son début à sa fin."), tabs, inside);
 }
 let partOfLog = "Courbes";
+const OTHER_COLUMNS = "Autres colonnes : formation, unité…";
 
 const paletteSelect = (label, key) => selectField(label, key, options.palettes.map(([name, id]) => [name, id]));
 

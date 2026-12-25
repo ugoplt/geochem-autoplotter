@@ -82,6 +82,32 @@ progress { width: min(320px, 100%); height: 10px; accent-color: #000 }
 #zoom button:not(:disabled):hover { background: var(--pick) }
 #figure.late #picture { opacity: .45 }
 #figure.late::after { content: "Tracé en cours…"; position: absolute; background: #000; color: #fff; border-radius: 6px; padding: .5em .9em }
+#band { position: absolute; border: solid var(--pick); border-width: 1.5px 0; background: #ffd76a55; pointer-events: none; box-shadow: 0 -1px #000, 0 1px #000 }
+#band.drawn { background: none }
+#band b { position: absolute; right: 0; bottom: 100%; margin-bottom: 3px; background: #000; color: #fff; border-radius: 4px; padding: .1em .5em; font-size: .9rem; font-variant-numeric: tabular-nums }
+#layer { position: fixed; z-index: 3; width: 392px; max-height: calc(100vh - 16px); overflow-y: auto; background: #fff; border: 1.5px solid #000; border-radius: 10px; padding: 14px; display: grid; gap: 12px; box-shadow: 0 6px 24px #0003 }
+#layer[hidden], #layer [hidden] { display: none }
+#layer .head { display: flex; gap: 8px; align-items: center; justify-content: space-between }
+#layer .kinds { display: flex; gap: 4px }
+#layer .kinds button { border: 1.5px solid var(--line); border-radius: 6px; background: #fff; padding: .25em .5em; font-size: .95rem }
+#layer .kinds button[aria-pressed=true] { background: var(--pick); border-color: #000; font-weight: 650 }
+#layer .close { border: 0; background: none; width: 34px; height: 34px; border-radius: 6px; flex: none }
+#layer .close:hover { background: var(--pick) }
+#layer .lists { display: grid; gap: 10px }
+#layer .lists .tags { max-height: 200px }
+#layer .lists .of ~ .of + .tags, #layer .lists > .tags:first-child ~ .of + .tags { max-height: 116px }
+#layer .of { display: flex; align-items: center; gap: 10px; font-weight: 600 }
+#layer .of select { flex: 1; min-width: 0 }
+#layer .facies { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; text-align: left; border-left-width: 8px }
+#layer .rock { display: flex; align-items: center; gap: 7px; padding-left: .3em }
+#layer .pattern { width: 40px; height: 24px; background: var(--patterns, none) 0 0 / 40px auto no-repeat }
+#layer .own { display: flex; gap: 8px }
+#layer .own input { flex: 1; min-width: 0 }
+#layer .quiet { color: var(--quiet); margin: 0 }
+#layer .note { margin: 0 }
+#layer .chosen { display: flex; align-items: center; gap: 16px; border-top: 1px solid var(--rule); padding-top: 12px }
+#layer .chosen label { display: flex; align-items: center; gap: 8px }
+#layer .chosen > :last-child { margin-left: auto }
 #marks i { position: absolute; width: 22px; height: 22px; margin: -11px; border: 2px solid #000; border-radius: 50%; pointer-events: none }
 #marks i.picked { box-shadow: 0 0 0 3px var(--pick), 0 0 0 4.5px #000 }
 #marks i.curve { width: 11px; height: 11px; margin: -5.5px; border-width: 1.5px; box-shadow: none; background: none }
@@ -99,7 +125,7 @@ progress { width: min(320px, 100%); height: 10px; accent-color: #000 }
 .field > label, .field > .label, .groups > .label { font-weight: 600; display: flex; justify-content: space-between; margin-bottom: 6px }
 .field output { font-weight: 400; font-variant-numeric: tabular-nums }
 .field p { color: var(--quiet); font-size: .95rem; line-height: 1.4; margin-top: 6px }
-#set select, #set input[type=text], #set input[type=number], #set input[type=search], #set textarea { width: 100%; padding: .45em .5em; border: 1.5px solid var(--line); border-radius: 6px; background: #fff }
+#set select, #set input[type=text], #set input[type=number], #set input[type=search], #set textarea, #layer select, #layer input[type=text], #layer input[type=search] { width: 100%; padding: .45em .5em; border: 1.5px solid var(--line); border-radius: 6px; background: #fff }
 #set input[type=range] { width: 100%; accent-color: #000; margin: 0 }
 .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border: 1.5px solid var(--line); border-radius: 6px; overflow: hidden }
 .seg button { border: 0; background: #fff; padding: .5em 0; border-left: 1px solid var(--rule) }
@@ -215,6 +241,7 @@ dialog table.reading { table-layout: fixed }
   #picture { height: auto; max-height: 46svh }
   #set { border: 0; overflow: visible }
   .history { position: static }
+  #layer { inset: auto 0 0 !important; width: auto; max-height: 52svh; border-width: 1.5px 0 0; border-radius: 12px 12px 0 0 }
 }
 @media (max-width: 960px) and (min-height: 600px) { #figure { position: sticky; top: 0 } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important } }

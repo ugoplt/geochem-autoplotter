@@ -24,7 +24,7 @@ from geochem.markers import FILLS, SHAPES
 from stress_test import _load, gen_datasets
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "web"))
-from studio import EXAMPLES, OPTIONS, Studio, clean_settings, symbols            # noqa: E402
+from studio import EXAMPLES, OPTIONS, Studio, clean_settings, rocks as rock_patterns, symbols            # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -984,3 +984,28 @@ def test_the_columns_of_the_log_are_checked():
     assert studio.describe({"log_columns": ["age", "beds"]})["settings"]["log_columns"] == ["age", "beds"]
     for wrong in (["stage"], "age", [1], {"age": 1}):
         assert studio.describe({"log_columns": wrong})["settings"]["log_columns"] is None
+
+
+def test_a_click_on_the_log_finds_its_column_and_its_level():
+    studio = table(SECTION)
+    typed = {"beds": "10 - 12 : sable", "facies": "10 - 12 : prodelta, terriers", "ages": "10 - 14 : Cénomanien",
+             "layers": "Formation\n10 - 12 : A\nUnité\n10 - 12 : B"}
+    log = studio.show(LOG, typed, 60)[1]["log"]
+    kinds = [kind for kind, *_ in log["zones"]]
+    assert kinds == ["ages"] * 3 + ["layers:0", "layers:1", "facies", "facies", "scale", "beds", "pictos", "curves"]
+    edges = [x for _, *ends in log["zones"] for x in ends]
+    assert edges == sorted(edges) and 0 <= edges[0] and edges[-1] <= 1
+    # a sample is at the level that its place gives
+    places = studio.show(LOG, typed, 60)[1]
+    (first, last), top, bottom = log["limits"], log["top"], log["bottom"]
+    assert first < last and log["ends"][0] == 10
+    for _, y, _, _, _, level in places["points"]:
+        assert first + (last - first) * (y - top) / (bottom - top) == pytest.approx(level, abs=0.01 * (last - first))
+    assert studio.show("Profil en profondeur", studio.settings, 60)[1]["log"] is None
+
+
+def test_the_patterns_of_the_rocks_are_drawn_for_the_list():
+    from PIL import Image
+    count = len(OPTIONS["facies"]["rocks"])
+    picture = Image.open(io.BytesIO(rock_patterns()))
+    assert picture.height == count * picture.width * 24 // 40

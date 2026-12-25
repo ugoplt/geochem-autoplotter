@@ -305,6 +305,7 @@ def strat_log(df: pd.DataFrame, group_col: str = None, curves: str = "", layers:
     units = _units(df, level, group_col) if grouped else []
     several = units is None
     layers, beds, facies, ages = read_layers(layers), read_beds(beds), read_facies(facies), read_ages(ages)
+    typed_layers = bool(layers)
     if not layers and units and len(units) > 1:
         layers = [(str(group_col).replace("_", " "), [(a, b, str(name), None) for a, b, name in units])]
 
@@ -372,6 +373,8 @@ def strat_log(df: pd.DataFrame, group_col: str = None, curves: str = "", layers:
         coded = any(w == codes[bed.name] for bed in facies if bed.name for w in [written[id(bed)]])
     else:
         coded = False
+    of_layers = [f"layers:{i}" if typed_layers else "units" for i in range(len(layers))]
+    zones = ["ages"] * len(columns_of_ages) + of_layers + ["facies"] * len(columns_of_facies)      # what each column holds
     layers = columns_of_ages + [(name, layer_width, cells) for name, cells in layers] + columns_of_facies
     beside_log = _PICTO * picto_size * min(max((len(bed.pictos) for bed in facies), default=0), 3)
     beside_log += 0.08 * bool(beside_log)
@@ -443,8 +446,9 @@ def strat_log(df: pd.DataFrame, group_col: str = None, curves: str = "", layers:
         written._cell = (x0 / width, y0 / whole, x1 / width, y1 / whole)
 
     # ── Subdivisions ──
-    x = 0.0
-    for name, wide, cells in layers:
+    x, held = 0.0, []
+    for zone, (name, wide, cells) in zip(zones, layers):
+        held.append((zone, x, x + wide))
         behind(x, roof, x + wide, roof + head)
         cell(x, roof, x + wide, roof + head, name, turned=True)
         for a, b, words, color in cells:
@@ -476,6 +480,7 @@ def strat_log(df: pd.DataFrame, group_col: str = None, curves: str = "", layers:
     scale.tick_params(axis="y", labelright=True, pad=-12)
     for tick in scale.yaxis.get_major_ticks():
         tick.label2.set_ha("right")
+    held.append(("scale", x, x + _SCALE))
     x += _SCALE
 
     # ── Lithology ──
@@ -490,7 +495,10 @@ def strat_log(df: pd.DataFrame, group_col: str = None, curves: str = "", layers:
                 gaps.append((bed.start, bed.end))
             if bed.label:
                 page.text(x + log_width + 0.05, (y0 + y1) / 2, bed.label, va="center", fontsize=0.9 * text, fontweight="bold", zorder=5)
+        held.append(("beds", x, x + log_width + side))
         x += log_width + side
+    if beside_log:
+        held.append(("pictos", x, x + beside_log))
     for bed in facies:
         if bed.pictos:
             y0, y1 = sorted((at(max(bed.start, bottom)), at(min(bed.end, top))))
@@ -607,6 +615,8 @@ def strat_log(df: pd.DataFrame, group_col: str = None, curves: str = "", layers:
 
     fig._settle, fig._ignored, fig._own_colors, fig._unread, fig._not_ages = _settle_log, ignored, not several, unread, not_ages
     fig._hidden_ages = hidden_ages(ages, shown)
+    fig._zones = {"ends": (low, high) if part is None or not inside.any() else (bottom, top),
+                  "columns": [*held, ("curves", left, right)]}
     _settle_log(fig)
     if several:
         shared_legend(fig)
