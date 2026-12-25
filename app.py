@@ -1,5 +1,5 @@
 """
-geochem-autoplotter — interactive Streamlit app.
+GeoChem — interactive Streamlit app.
 
 Run with:
     streamlit run app.py
@@ -86,8 +86,8 @@ PUBLISHED = {
 
 
 # ── Page config ─────────────────────────────────────────────────────────────────
-st.set_page_config(page_title="Geochem Autoplotter", page_icon="🌋", layout="wide")
-st.title("🌋 Geochem Autoplotter")
+st.set_page_config(page_title="GeoChem", page_icon=str(Path(__file__).with_name("web") / "logo.png"), layout="wide")
+st.title("GeoChem")
 st.caption("Tableur → diagrammes géochimiques de qualité publication, en direct.")
 
 

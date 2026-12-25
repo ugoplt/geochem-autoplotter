@@ -18,8 +18,10 @@ a { color: inherit; text-underline-offset: .18em }
 
 /* Accueil */
 #home { min-height: 100svh; display: grid; grid-template-rows: auto 1fr auto; padding: 0 clamp(20px, 5vw, 80px) }
-#home header { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 20px; padding: 22px 0 }
-.name { font-weight: 700; font-stretch: 110% }
+#home header { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding: 18px 0 }
+/* the G of the logo is the first letter of the name, on the same line as the others */
+.name img { width: 1.3em; height: 1.3em }
+.name { display: flex; align-items: baseline; gap: .04em; font-size: 2.9rem; line-height: 1; font-weight: 750; font-stretch: 114%; letter-spacing: -.015em }
 #home nav { display: flex; gap: 26px }
 .start { display: grid; grid-template-columns: minmax(360px, 1fr) minmax(0, 1.05fr); gap: clamp(32px, 5vw, 88px); align-items: center; padding: 10px 0 30px }
 h1 { font-size: clamp(2rem, 3.5vw, 3.1rem); line-height: 1.06; font-weight: 750; font-stretch: 114%; letter-spacing: -.015em; text-wrap: balance }
@@ -249,7 +251,9 @@ dialog table.reading { table-layout: fixed }
   #home nav { gap: 18px }
   #tool { height: auto; display: block }
   #tool > header { gap: 10px }
-  #tool > header .file { order: -1; flex-basis: 100% }
+  .name { font-size: 2.4rem }
+  #tool > header .logo { order: -2 }
+  #tool > header .file { order: -1; flex: 1 1 calc(100% - 60px) }
   #tool > header > button { padding: .45em .7em; font-size: .95rem }
   #list, #title { display: none }
   #pick { display: block; padding: 14px 20px 0 }

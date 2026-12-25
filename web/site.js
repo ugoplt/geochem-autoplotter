@@ -218,7 +218,7 @@ function showTool(diagram) {
   if (location.hash !== "#outil") history.pushState(null, "", "#outil");
   scrollTo(0, 0);
   $("#file-name").textContent = table.label;
-  document.title = `${table.label} · Geochem Autoplotter`;
+  document.title = `${table.label} · GeoChem`;
   showSheets();
   showNotes();
   buildPanel();
