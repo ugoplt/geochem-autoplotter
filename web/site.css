@@ -150,6 +150,7 @@ input[type=color] { width: 34px; height: 34px; padding: 0; border: 1.5px solid v
 .shelf { max-height: 260px; margin: -6px 0 16px }
 .shelf .facies { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; text-align: left; border-left-width: 8px }
 .facies .icons { flex: none }
+.picks { display: flex; flex-wrap: wrap; gap: 8px 16px }
 .facies small { flex: none; color: #595959 }
 .facies svg:last-child { margin-right: 0 }
 .fold { border-top: 1px solid var(--rule) }
