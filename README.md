@@ -14,7 +14,7 @@ Un clic sur un point ouvre sa fiche : nom, ligne dans le fichier, valeurs telles
 qu'écrites. Le point y change de couleur, de forme, d'intérieur ou de taille, ou sort des
 figures et des calculs (médianes, isochrones, ACP). Maj + clic en choisit plusieurs, et un
 échantillon se cherche aussi par son nom ou son numéro de ligne.
-La figure se zoome jusqu'à 8 fois, à la molette, avec les boutons + et − ou à deux doigts ;
+La figure se zoome de 25 % à 800 %, à la molette, avec les boutons + et − ou à deux doigts ;
 glisse-la pour la déplacer. Les fichiers téléchargés gardent toujours la vue entière.
 
 Une colonne mal reconnue se corrige d'un clic sur le résumé du fichier : ce qu'elle

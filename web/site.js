@@ -513,19 +513,20 @@ function showMessage(text) {
 // ── Zoom ─────────────────────────────────────────────────────────────────────
 // The picture is enlarged at once, then drawn again with more points per inch.
 
-const MOST = 8;
+const LEAST = 0.25, MOST = 8;
 let view = { scale: 1, x: 0, y: 0 }, shown = { name: null, dpi: DPI }, sharper;
 
 const sharpness = scale => Math.min(DPI * (scale > 2.5 ? 4 : scale > 1.2 ? 2 : 1), Math.max(DPI, 450));
 
-/** scale: 1 for the whole figure. x, y: where the corner of the picture goes, in px. */
+/** scale: 1 when the figure fills its frame. x, y: where the corner of the picture goes, in px; a smaller one stays in the middle. */
 function lookAt(scale, x = 0, y = 0) {
-  const img = $("#picture"), inside = (v, size) => Math.min(0, Math.max(size * (1 - scale), v));
+  const img = $("#picture"), inside = (v, size) => scale < 1 ? size * (1 - scale) / 2 : Math.min(0, Math.max(size * (1 - scale), v));
   view = { scale, x: inside(x, img.offsetWidth), y: inside(y, img.offsetHeight) };
-  img.style.transform = scale > 1 ? `translate(${view.x}px, ${view.y}px) scale(${scale})` : "";
+  img.style.transform = scale !== 1 ? `translate(${view.x}px, ${view.y}px) scale(${scale})` : "";
   img.classList.toggle("zoomed", scale > 1);
   $("#zoom-all").textContent = `${Math.round(100 * scale)} %`;
-  $("#zoom-out").disabled = $("#zoom-all").disabled = scale === 1;
+  $("#zoom-all").disabled = scale === 1;
+  $("#zoom-out").disabled = scale === LEAST;
   $("#zoom-in").disabled = scale === MOST;
   leavePoint();
   clearTimeout(sharper);
@@ -536,9 +537,11 @@ function lookAt(scale, x = 0, y = 0) {
 function zoom(times, at) {
   const img = $("#picture"), frame = $("#figure").getBoundingClientRect(), box = img.getBoundingClientRect();
   const [x, y] = at || [frame.left + frame.width / 2, frame.top + frame.height / 2];
-  const scale = Math.min(MOST, Math.max(1, view.scale * times)), real = scale / view.scale;
+  let scale = Math.min(MOST, Math.max(LEAST, view.scale * times));
+  if (Math.abs(scale - 1) < 0.001 || (scale - 1) * (view.scale - 1) < 0) scale = 1;       // a stop on the way
+  const real = scale / view.scale;
   const [left, top] = [box.left - view.x, box.top - view.y];       // of the picture not zoomed
-  lookAt(scale < 1.02 ? 1 : scale, x - left - (x - box.left) * real, y - top - (y - box.top) * real);
+  lookAt(scale, x - left - (x - box.left) * real, y - top - (y - box.top) * real);
 }
 
 async function sharpen() {
@@ -716,7 +719,7 @@ $("#picture").onclick = e => {
   pick(picked.length === 1 && picked[0] === row ? [] : [row]);
 };
 $("#picture").onload = markPoints;
-new ResizeObserver(() => { if (view.scale > 1) lookAt(view.scale, view.x, view.y); else markPoints(); }).observe($("#figure"));
+new ResizeObserver(() => { if (view.scale !== 1) lookAt(view.scale, view.x, view.y); else markPoints(); }).observe($("#figure"));
 
 // ── Files ────────────────────────────────────────────────────────────────────
 
