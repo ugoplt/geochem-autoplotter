@@ -162,3 +162,142 @@ def test_what_it_needs_is_said(core, change):
 def test_intervals_pasted_from_a_spreadsheet():
     assert [(b.start, b.end, b.rock) for b in read_beds("10\t12,5\tsable\n12,5\t14\targile")] == [(10, 12.5, "Sand"), (12.5, 14, "Clay")]
     assert read_layers("Unit\n10\t12\tA") == [("Unit", [(10, 12, "A", None)])]
+
+
+# ── Everything can be changed ──
+
+def box_of(fig, ax):
+    box = ax.get_position()
+    return box.width * fig.get_figwidth(), box.height * fig.get_figheight()
+
+
+def fills(fig):
+    return {to_hex(p.get_facecolor()) for p in fig.findobj(plt.Rectangle)}
+
+
+def text_of(fig, words_):
+    return next(t for t in fig.findobj(plt.Text) if t.get_text() == words_)
+
+
+def test_a_curve_carries_its_color_its_dashes_and_its_name(core):
+    columns, ignored = read_curves('d13C bulk #AA0000 + d13C n-C27 #00aa00 tirets\nHg "Mercury (ng/g)" pointillés : 50 limit #0000FF', core)
+    first, second = columns[0].series
+    assert not ignored and (first.color, second.color, second.style) == ("#AA0000", "#00aa00", "--")
+    assert (columns[1].series[0].name, columns[1].series[0].style) == ("Mercury (ng/g)", ":")
+    fig = strat_log(core, curves='d13C bulk #AA0000 + d13C n-C27 #00aa00 tirets\nHg "Mercury: a + b" : 50 limit #0000FF')
+    left, right = panels(fig)
+    assert [to_hex(line.get_color()) for line in curves_of(left)] == ["#aa0000", "#00aa00"]
+    assert [line.get_linestyle() for line in curves_of(left)] == ["-", "--"]
+    assert "Mercury: a + b" in words(fig) and "limit" in words(fig)
+    assert "#0000ff" in {to_hex(line.get_color()) for line in right.lines}
+
+
+@pytest.mark.parametrize("typed, expected", [("[0 - 60]", (0, 60)), ("[0,60]", (0, 60)), ("[0,5 à 2]", (0.5, 2)), ("[60 - 0]", (60, 0))])
+def test_the_ends_of_an_axis(core, typed, expected):
+    assert panels(strat_log(core, curves=f"Hg {typed}"))[0].get_xlim() == expected
+
+
+def test_a_log_axis_cannot_start_at_zero(core):
+    low, high = panels(strat_log(core, curves="Zr [0 - 1000] log"))[0].get_xlim()
+    assert low > 0 and high == 1000
+
+
+def test_units_in_brackets_are_not_the_ends_of_an_axis():
+    df = pd.DataFrame({"Depth": [1, 2, 3], "TOC [%]": [1, 2, 3]})
+    assert read_curves("TOC [%]", df)[0][0].limits is None
+
+
+def test_marks_and_beds_carry_their_color(core):
+    fig = strat_log(core, beds="10 - 14 : argile #CCDDFF, coquilles\n14 - 20 : lignite #112233",
+                    marks="11 - 12 : Zone #00FF00\n13 - 13.5 #FF00FF\n15 : Level #123456\nHg | 18 : Peak #654321", curves="Hg")
+    assert {"#ccddff", "#112233", "#00ff00", "#ff00ff"} <= fills(fig)
+    assert {"Zone", "Level", "Peak"} <= words(fig)
+    assert to_hex(text_of(fig, "Level").get_color()) == "#123456" and to_hex(text_of(fig, "Peak").get_color()) == "#654321"
+
+
+def test_the_key_can_be_renamed_and_recolored(core):
+    beds = "10 - 14 : argile, coquilles\n14 - 20 : sable"
+    fig = strat_log(core, beds=beds, key="coquilles : Unio shells #AA0000\nargile : Silty clay #DDEEFF\nsable :")
+    assert {"Unio shells", "Silty clay"} <= words(fig)
+    assert not {"Shells", "Clay", "Sand"} & words(fig)
+    assert "#ddeeff" in fills(fig)
+    assert "#aa0000" in {to_hex(line.get_color()) for ax in fig.axes for line in ax.lines}
+
+
+def test_the_key_can_be_moved_or_hidden(core):
+    kw = {"beds": "10 - 14 : argile\n14 - 20 : sable", "curves": "Hg"}
+    under, beside, without = (strat_log(core, key_place=place, **kw) for place in ("bottom", "right", "none"))
+    assert "Clay" in words(under) and "Clay" in words(beside) and "Clay" not in words(without)
+    assert beside.get_figwidth() > under.get_figwidth() and beside.get_figheight() < under.get_figheight()
+    assert without.get_figheight() < under.get_figheight()
+
+
+def test_the_sizes(core):
+    kw = {"curves": "Hg\nZr", "layers": LAYERS, "beds": BEDS}
+    fig = strat_log(core, height=4, curve_width=1, layer_width=0.6, log_width=1.2, **kw)
+    assert box_of(fig, panels(fig)[0]) == pytest.approx((1, 4))
+    usual = strat_log(core, curve_width=1, **kw)
+    assert fig.get_figwidth() - usual.get_figwidth() == pytest.approx(2 * (0.6 - 0.42) + (1.2 - 0.8))
+
+
+def test_a_part_of_the_section(core):
+    fig = strat_log(core, curves="Hg", layers=LAYERS, window="12 - 14", marks="18 - 19 : far\n13 : near\nHg | 18 : out\nHg | 19 - 18 : arrow")
+    ax = panels(fig)[0]
+    assert sorted(ax.get_ylim()) == [12, 14]
+    seen = 1000 * core["Hg"][core["Depth"].between(12, 14)]
+    assert ax.get_xlim()[1] < 1.2 * seen.max()
+    assert "near" in words(fig) and not {"far", "out", "arrow", "U2"} & words(fig)
+
+
+def test_a_part_without_samples_is_said_and_not_drawn(core):
+    fig = strat_log(core, curves="Hg", window="50 - 60")
+    assert min(panels(fig)[0].get_ylim()) < 11 and fig._ignored == ["50 - 60"]
+
+
+def test_the_scale(core):
+    fig = strat_log(core, curves="Hg", unit="m", step=2.5, scale="Profondeur (m)")
+    axis = next(ax for ax in fig.axes if ax.get_label() == "scale").yaxis
+    assert [t for t in axis.get_majorticklocs() if 10 <= t <= 20] == [10, 12.5, 15, 17.5, 20]
+    assert "Profondeur (m)" in words(fig) and "Depth (m)" not in words(fig)
+    fig = strat_log(core, curves="Hg", step=0.0001)                  # too many graduations: as usual
+    assert len(next(ax for ax in fig.axes if ax.get_label() == "scale").yaxis.get_majorticklocs()) < 30
+
+
+def test_the_colors_of_the_marks_and_the_thickness_of_the_curves(core):
+    fig = strat_log(core, curves="Hg", marks="11 - 12 : Zone", band="#ABCDEF", accent="#13579B", line_width=3)
+    assert "#abcdef" in fills(fig) and to_hex(text_of(fig, "Zone").get_color()) == "#13579b"
+    assert curves_of(panels(fig)[0])[0].get_linewidth() == 3
+
+
+def test_the_size_of_the_texts(core):
+    fig = strat_log(core, curves="Hg", beds="10 - 20 : sable", layers="Epoch\n10 - 20 : One", marks="11 - 12 : Zone",
+                    text=7, heading=13, key_size=6)
+    assert [text_of(fig, t).get_fontsize() for t in ("One", "Hg (ppb)", "Sand")] == [7, 13, 6]
+    assert text_of(fig, "Zone").get_fontsize() == pytest.approx(7.7)
+
+
+def test_the_poster_look(core):
+    fig = strat_log(core, curves="Hg\nZr", layers=LAYERS, header="#FBBA95")
+    assert "#fbba95" in fills(fig)
+
+
+def test_the_names_of_the_samples(core):
+    fig = strat_log(core, curves="Hg", names=[f"S{i}" if i != 3 else None for i in range(len(core))], names_size=6)
+    assert "S0" in words(fig) and "S3" not in words(fig)
+    heights = sorted(t.get_position()[1] for t in fig.findobj(plt.Text) if t.get_text().startswith("S"))
+    assert min(np.diff(heights)) * 72 > 6                            # none over another
+    crowd = strat_log(pd.concat([core] * 8, ignore_index=True), curves="Hg", names=[f"S{i}" for i in range(8 * len(core))])
+    heights = sorted(t.get_position()[1] for t in crowd.findobj(plt.Text) if t.get_text().startswith("S"))
+    assert len(heights) == 8 * len(core) and heights[-1] - heights[0] <= 6.5
+
+
+@pytest.mark.parametrize("kw", [{"curve_width": 0.9}, {"curve_width": 1.3, "window": "11 - 15"}, {"tick_size": 14}])
+def test_no_graduation_over_another(core, kw):
+    fig = customize(strat_log(core, curves="d13C bulk + d13C n-C27\nHg\nTOC log\nZr", **kw), xtick_fontsize=kw.get("tick_size", 9))
+    fig.draw_without_rendering()
+    renderer = fig.canvas.get_renderer()
+    boxes = [t.label2.get_window_extent(renderer) for ax in panels(fig) for t in (*ax.xaxis.get_major_ticks(), *ax.xaxis.get_minor_ticks())
+             if t.label2.get_visible() and t.label2.get_text() and t.get_visible()
+             and min(ax.get_xlim()) <= t.get_loc() <= max(ax.get_xlim())]
+    assert len(boxes) > 5
+    assert not any(a.overlaps(b) for i, a in enumerate(boxes) for b in boxes[:i])

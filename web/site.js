@@ -1048,6 +1048,14 @@ function namesField() {
   return [check("Nommer les échantillons", "names", () => { box.hidden = !settings.names; }), box];
 }
 
+/** A log has its own colors and its own key, unless several cores are drawn together. */
+function besidesLog(node) {
+  const show = () => { node.hidden = current === "Log stratigraphique" && places?.own_colors !== false; };
+  sync.push(show);
+  show();
+  return node;
+}
+
 /** What only concerns the open diagram. */
 function ownField() {
   if (["Boîtes à moustaches", "Violons", "Histogrammes", "Matrice de nuages"].includes(current)) {
@@ -1209,11 +1217,27 @@ function logField() {
   sync.push(told);
   told();
   const layers = box("Colonnes de gauche", "layers", 5, "Étage\n10 - 18 : Étage 1 #F4C27A\nFormation\n10 - 14 : Formation A",
-    "Un titre, puis ses intervalles. Une couleur peut finir la ligne.");
+    "Un titre, puis ses intervalles. Ici comme dans les autres cases, une couleur peut finir la ligne.");
   const beds = box("Lithologie", "beds", 5, "10 - 12 : sable, glauconie\n12 - 12.5 : lignite, niveau 1\n12.5 - 15 : argile, racines, 80 %",
     "Un banc par ligne, ou trois colonnes collées depuis Excel : haut, bas, roche. Un nombre en % règle la largeur du banc. Un mot inconnu s’écrit à côté.");
   const marks = box("Repères", "marks", 5, "11 - 12 : Zone 1\n16 : Niveau 2\nHg | 13 : Pic 1\nd13C bulk | 15 - 14 : Baisse",
     "Un intervalle fait un bandeau, gris sans nom. « Courbe | niveau : nom » écrit sur la courbe, « Courbe | de - à : nom » trace une flèche dans ce sens.");
+  const key = box("Noms et couleurs", "log_key", 3, "coquilles : Coquilles d’Unio\nargile : Argile silteuse #E9E4DA\nlacune :",
+    "Un motif, son nom dans la légende, sa couleur. Rien après « : » le retire de la légende.");
+  const typed = (label, key, placeholder, hint, read = v => v) => {
+    const input = el("input", { type: "text", value: settings[key] ?? "", placeholder, oninput: () => {
+      const value = read(input.value);
+      if (value !== undefined) change({ [key]: value }, 600);
+    } });
+    return field(label, input, { hint });
+  };
+  const number = text => {
+    const value = Number(text.replace(",", "."));
+    return !text.trim() ? null : value > 0 ? value : undefined;
+  };
+  const color = (label, key) => field(label, el("input", { type: "color", value: settings[key],
+    oninput: e => change({ [key]: e.target.value }, 80) }));
+  const cm = v => `${String(v).replace(".", ",")} cm`;
   const word = (text, w) => !text.trim() ? w : /[:,]\s*$|\t$/.test(text) ? (/\s$/.test(text) ? "" : " ") + w
     : /[:\t]\s*\S/.test(text) ? `, ${w}` : ` : ${w}`;
   return el("div", { className: "log" }, coreField(), curves.node, missing,
@@ -1222,15 +1246,30 @@ function logField() {
     fold("Aller plus loin avec les courbes", el("ul", {},
       ...[["A + B", "deux courbes sur le même axe"], ["A/B", "un rapport"], ["A : 50", "une ligne à 50"],
         ["A : 0 à 1 nom", "une bande grise"], ["A log", "une échelle logarithmique"],
-        ["A si B > 0.5", "seulement les échantillons où B dépasse 0,5"]].map(([typed, does]) =>
+        ["A si B > 0.5", "seulement les échantillons où B dépasse 0,5"], ["A #C4302B tirets", "la couleur et le trait, ou pointillés"],
+        ["A [0 - 60]", "les bornes de l’axe, [60 - 0] l’inverse"], ["A \"Mercure (ppb)\"", "un autre nom"]].map(([typed, does]) =>
         el("li", {}, el("code", {}, typed), " : " + does)))),
     layers.node, beds.node,
     fold("Mots reconnus", el("p", {}, "Clique pour ajouter à la ligne. L’anglais marche aussi."),
       el("div", { className: "label" }, "Roches"), chips(ROCKS, beds.area, word),
       el("div", { className: "label" }, "Contenu"), chips(HELD, beds.area, word)),
-    marks.node, check("Montrer les points", "log_points"),
-    selectField("Couleurs des courbes", "log_colors", [["Noir", null], ...options.palettes.map(([name, id]) => [name, id])], {},
-      { hint: "Pour la première courbe de chaque colonne. Plusieurs carottes ensemble gardent la couleur de leur groupe." }));
+    marks.node,
+    fold("Légende des motifs",
+      selectField("Place", "log_key_place", [["En bas", "bottom"], ["À droite", "right"], ["Sans légende", "none"]]), key.node),
+    fold("Échelle et dimensions",
+      typed("Montrer seulement", "log_window", "12 - 14", "Un intervalle de l’échelle. Vide : toute la coupe."),
+      typed("Titre de l’échelle", "log_scale", "Titre de départ"),
+      typed("Une graduation tous les", "log_step", "Automatique", null, number),
+      rangeField("Hauteur de la coupe", "log_height", [5, 60, 0.5], cm),
+      rangeField("Largeur des courbes", "log_curve_width", [1.5, 12, 0.1], cm),
+      rangeField("Largeur de la lithologie", "log_bed_width", [1, 8, 0.1], cm),
+      rangeField("Largeur des colonnes de gauche", "log_layer_width", [0.5, 5, 0.1], cm)),
+    fold("Couleurs et traits",
+      selectField("Couleurs des courbes", "log_colors", [["Noir", null], ...options.palettes.map(([name, id]) => [name, id])], {},
+        { hint: "Pour la première courbe de chaque colonne. Plusieurs carottes ensemble gardent la couleur de leur groupe." }),
+      rangeField("Épaisseur des courbes", "log_line", [0.2, 5, 0.1], v => String(v).replace(".", ",")),
+      color("Zones nommées", "log_band"), color("Lignes, flèches et noms des repères", "log_accent")),
+    check("Montrer les points", "log_points"));
 }
 
 const paletteSelect = (label, key) => selectField(label, key, options.palettes.map(([name, id]) => [name, id]));
@@ -1368,7 +1407,7 @@ function titleField() {
 // Kept out of the settings file: they belong to one table, not to a style
 const TABLE_ONLY = ["impossible", "totals", "total_min", "total_max", "outliers", "threshold", "per_group", "drop", "hide_materials",
                     "points", "named", "names_col", "density_x", "density_y", "age", "age_column",
-                    "iso_by_group", "iso_x", "iso_y", "columns", "core", "marks", "curves", "layers", "beds", "background", "reference", "metals"];
+                    "iso_by_group", "iso_x", "iso_y", "columns", "core", "marks", "curves", "layers", "beds", "log_window", "log_scale", "log_step", "background", "reference", "metals"];
 
 function keepField() {
   const file = el("input", { type: "file", accept: ".json", hidden: true, onchange: async () => {
@@ -1431,9 +1470,9 @@ function buildPanel() {
     pointsForAll(),
     ...sizes,
     ...namesField(),
-    grouped ? groupsField() : field("Couleur", el("input", { type: "color", value: settings.color,
-      oninput: e => change({ color: e.target.value }, 80) })),
-    grouped ? paletteField() : null,
+    besidesLog(grouped ? groupsField() : field("Couleur", el("input", { type: "color", value: settings.color,
+      oninput: e => change({ color: e.target.value }, 80) }))),
+    grouped ? besidesLog(paletteField()) : null,
     fold("Plus de formes et de contours",
       selectField(grouped ? "Forme de tous les points" : "Forme", "shape",
         [[grouped ? "Une forme par groupe" : "Rond", "varied"], ...labels(options.shapes)], { get groups() { return forAll("shape"); } }),
@@ -1454,8 +1493,8 @@ function buildPanel() {
       rangeField("Taille des noms d’axes", "label_size", [6, 20, 1]),
       rangeField("Taille des graduations", "tick_size", [6, 18, 1]),
       check("Grille", "grid"),
-      selectField("Légende", "legend_loc", [["Au mieux", "best"], ["En haut à droite", "upper right"], ["En haut à gauche", "upper left"],
-        ["En bas à droite", "lower right"], ["En bas à gauche", "lower left"]]),
+      besidesLog(selectField("Légende", "legend_loc", [["Au mieux", "best"], ["En haut à droite", "upper right"], ["En haut à gauche", "upper left"],
+        ["En bas à droite", "lower right"], ["En bas à gauche", "lower left"]])),
       rangeField("Taille de la légende", "legend_size", [6, 16, 1])),
     cleaningFold(),
     fold("Fichiers",

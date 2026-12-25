@@ -5,6 +5,7 @@ import unicodedata
 from dataclasses import dataclass, field
 
 import numpy as np
+from matplotlib.colors import to_rgb
 from matplotlib.patches import Rectangle
 
 # {name in the legend: (words, width of the bed)}: hard or coarse beds stick out
@@ -43,6 +44,7 @@ class Bed:
     symbols: list[str] = field(default_factory=list)
     width: float = 0.55
     label: str = ""
+    color: str | None = None
 
 
 def _plain(text: str) -> str:
@@ -50,8 +52,10 @@ def _plain(text: str) -> str:
 
 
 def read_bed(start: float, end: float, text: str) -> Bed:
-    """'sable glauconieux, coquilles, 80 %, level 1': what is not a known word is written beside."""
+    """'sable glauconieux, coquilles, 80 %, level 1 #F4E3B0': what is not a known word is written beside."""
     bed, width, others = Bed(start, end), None, []
+    if color := re.search(r"#[0-9A-Fa-f]{6}\b", text):
+        bed.color, text = color[0], text.replace(color[0], "")
     for part in filter(None, map(str.strip, text.split(","))):
         if share := re.fullmatch(r"(\d{1,3})\s*%", part):
             width = min(max(int(share[1]) / 100, 0.2), 1)
@@ -74,11 +78,12 @@ def read_bed(start: float, end: float, text: str) -> Bed:
 
 # ── Drawing, in inches ──
 
-def draw_bed(ax, x0, y0, x1, y1, rock=None, symbols=()):
-    """One bed on axes graduated in inches."""
-    frame = ax.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, lw=0.8, edgecolor="black", zorder=3,
-                                   facecolor="black" if rock in _BLACK else "#5A5A5A" if rock == "Black shale" else "white"))
-    ink = {"color": "white" if rock in (*_BLACK, "Black shale") else "black", "zorder": 3.1, "gid": "reference"}
+def draw_bed(ax, x0, y0, x1, y1, rock=None, symbols=(), color=None, inks=None):
+    """One bed on axes graduated in inches. inks : {symbol: its color}."""
+    color, inks = color or ("black" if rock in _BLACK else "#5A5A5A" if rock == "Black shale" else "white"), inks or {}
+    frame = ax.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, lw=0.8, edgecolor="black", zorder=3, facecolor=color))
+    dark = np.dot(to_rgb(color), (0.299, 0.587, 0.114)) < 0.45
+    ink = {"color": "white" if dark else "black", "zorder": 3.1, "gid": "reference"}
 
     def lines(xs, ys, **kw):
         """Broken lines: one piece per row of xs and ys."""
@@ -142,7 +147,7 @@ def draw_bed(ax, x0, y0, x1, y1, rock=None, symbols=()):
         bricks(0.16, 0.32)
         shapes(grid(0.16, 0.16), [-0.02, 0.02], [0, 0])
     elif rock == "Conglomerate":
-        dots(grid(0.15, 0.11), 6, mfc="none", mew=0.7, mec="black")
+        dots(grid(0.15, 0.11), 6, mfc="none", mew=0.7, mec=ink["color"])
     elif rock == "Evaporite":
         shapes(grid(0.12, 0.1), [-0.03, 0, 0.03], [0.03, -0.03, 0.03])
         rows(0.2)
@@ -156,9 +161,9 @@ def draw_bed(ax, x0, y0, x1, y1, rock=None, symbols=()):
 
     # ── What it holds, spread over the bed: one kind after the other along the rows ──
     if "Laminated deposits" in symbols:
-        rows(0.035, lw=0.5)
+        rows(0.035, lw=0.5, color=inks.get("Laminated deposits", ink["color"]))
     if "Cross-bedding" in symbols:
-        shapes(grid(0.12, 0.12, shift=0), [-0.06, 0.06], [-0.05, 0.05])
+        shapes(grid(0.12, 0.12, shift=0), [-0.06, 0.06], [-0.05, 0.05], color=inks.get("Cross-bedding", ink["color"]))
     spread = [s for s in symbols if s not in ("Laminated deposits", "Cross-bedding")]
     places = grid(0.17, 0.16)
     turn = np.linspace(0, np.pi, 9)
@@ -167,8 +172,9 @@ def draw_bed(ax, x0, y0, x1, y1, rock=None, symbols=()):
         at = places[i::len(spread)] if len(places) >= len(spread) else \
             np.array([[x0 + (i + 0.5) * (x1 - x0) / len(spread), (y0 + y1) / 2]])
         if rock not in (None, "Gap", *_BLACK):       # clear of the pattern of the rock
-            dots(at, 9, color="white", zorder=3.15)
-        kw = {"zorder": 3.2, "lw": 1.0}
+            dots(at, 9, color=color, zorder=3.15)
+        own = inks.get(name) or {"Glauconite": "#2E8B3D", "Siderite": "#A9822F", "Pyrite": "#C9A227"}.get(name, ink["color"])
+        kw = {"zorder": 3.2, "lw": 1.0, "color": own}
         if name == "Shells":
             shapes(at, 0.05 * np.cos(turn), 0.05 * np.sin(turn) - 0.02, **kw)
         elif name == "Shell debris":
@@ -184,14 +190,14 @@ def draw_bed(ax, x0, y0, x1, y1, rock=None, symbols=()):
             shapes(at, [-0.045, 0.045], [-0.015, 0.015], **kw)
             shapes(at, [0, 0.02], [0, 0.04], **kw)
         elif name == "Glauconite":
-            shapes(at, [-0.025, 0.005], [-0.035, 0.035], **{**kw, "color": "#2E8B3D", "lw": 1.2})
-            shapes(at, [0.015, 0.045], [-0.035, 0.035], **{**kw, "color": "#2E8B3D", "lw": 1.2})
+            shapes(at, [-0.025, 0.005], [-0.035, 0.035], **{**kw, "lw": 1.2})
+            shapes(at, [0.015, 0.045], [-0.035, 0.035], **{**kw, "lw": 1.2})
         elif name == "Siderite":
-            dots(at, 6, mfc="white", mec="#A9822F", mew=0.9, zorder=3.2)
+            dots(at, 6, mfc=color, mec=own, mew=0.9, zorder=3.2)
             for sign in (1, -1):
-                shapes(at, [-0.028, 0.028], [-0.028 * sign, 0.028 * sign], **{**kw, "color": "#A9822F", "lw": 0.8})
+                shapes(at, [-0.028, 0.028], [-0.028 * sign, 0.028 * sign], **{**kw, "lw": 0.8})
         elif name == "Pyrite":
-            drawn, = ax.plot(at[:, 0], at[:, 1], ls="", marker="s", ms=4, mfc="#C9A227", mec="black", mew=0.6,
+            drawn, = ax.plot(at[:, 0], at[:, 1], ls="", marker="s", ms=4, mfc=own, mec=ink["color"], mew=0.6,
                              zorder=3.2, gid="reference")
             drawn.set_clip_path(frame)
         elif name == "Nodules":
