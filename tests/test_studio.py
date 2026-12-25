@@ -357,8 +357,9 @@ def test_the_build_publishes_every_file_the_page_needs(tmp_path):
     subprocess.run(["sh", "web/build.sh", str(tmp_path)], cwd=ROOT, check=True)
     pages = "".join((tmp_path / f).read_text(encoding="utf-8")
                     for f in ("index.html", "site.css", "site.js", "worker.js"))
-    needed = set(re.findall(r"""["'(]([\w-]+\.(?:css|js|svg|woff2|tar\.gz))["')]""", pages))
-    assert needed == {"site.css", "site.js", "worker.js", "apercu.svg", "archivo.woff2", "app.tar.gz"}
+    needed = set(re.findall(r"""["'(]([\w-]+\.(?:css|js|svg|png|woff2|tar\.gz))["')]""", pages))
+    assert needed == {"site.css", "site.js", "worker.js", "apercu.svg", "logo.svg", "logo.png", "archivo.woff2",
+                      "app.tar.gz"}
     assert needed <= {f.name for f in tmp_path.iterdir()}
 
 
