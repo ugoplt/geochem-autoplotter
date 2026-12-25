@@ -374,7 +374,7 @@ class Studio:
             "groups": self.groups(settings),
             "elements": [c for c in _chemistry_cols(df) if df[c].notna().any()],
             "numeric": _numeric_cols(df),
-            "columns_of_profile": profile_columns(df),
+            "columns_of_profile": profile_columns(df), "level_range": self._level_range(), "level_unit": self.dataset.level_unit or "",
             "metals": metals_of(df, settings["background"]), "references": references_of(df),
             "limited": limited_metals(df),
             "levels": any(c in df.columns and df[c].notna().any() for c in LEVELS),
@@ -622,6 +622,11 @@ class Studio:
     def _core(self, s) -> str | None:
         """The one core to draw, when the points are colored by core."""
         return s["core"] if s["group"] and s["core"] in set(self.df[s["group"]].dropna().astype(str)) else None
+
+    def _level_range(self) -> list[float] | None:
+        """From the first to the last depth, else height, of the table."""
+        level = next((c for c in LEVELS if c in self.df.columns and self.df[c].notna().any()), None)
+        return None if level is None else [float(self.df[level].min()), float(self.df[level].max())]
 
     def _why_no_profile(self, df, s):
         level = next((c for c in LEVELS if c in df.columns and df[c].notna().any()), None)

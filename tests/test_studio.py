@@ -741,6 +741,7 @@ def test_minerals_along_a_section():
     clays = table("Côte (m);Membre;Illite (%);Smectite (%)\n0,1;A;5,5;80\n0,5;A;7,5;85\n1;B;9;82\n2;B;4;90\n")
     info = clays.describe()
     assert info["columns_of_profile"] == ["Illite (%)", "Smectite (%)"] and info["first"] == PROFILE
+    assert info["level_range"] == [0.1, 2] and info["level_unit"] == "m"
     fig = drawn(clays, PROFILE, columns=["Smectite (%)"], group="Membre", marks="0,5-1 : F")
     written = {t.get_text() for t in fig.texts}
     assert {"Smectite", "A", "B"} <= written and "Illite" not in written
