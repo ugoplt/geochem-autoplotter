@@ -720,8 +720,10 @@ function overLog(e) {
   if (!place || place.zone === "curves" && nearest(e, 14)) { if (current === LOG) showBand(); return false; }
   if (pointed) leavePoint();
   const { kind, column } = kindOf(place.zone);
-  $("#picture").style.cursor = lineAt(kind, column, place.level) ? "pointer" : "crosshair";
-  if (!layer) showBand(place.value, null);
+  const here = lineAt(kind, column, place.level);
+  $("#picture").style.cursor = here ? "pointer" : "crosshair";
+  if (!layer && here) showBand(here.from, here.to, `${titleOf(here.words)}, clique pour modifier`, e.clientX);
+  else if (!layer) showBand(place.value, null, kind === "marks" ? "clique pour ajouter un repère" : "clique pour ajouter une couche", e.clientX);
   return true;
 }
 
@@ -735,6 +737,7 @@ $("#picture").onclick = e => {
   if (!p) {
     if (picked.length && !adding) pick([]);
     else if (place) clickOnLog(place);
+    else if (layer) closeLayer();
     return;
   }
   if (adding || e.shiftKey || e.ctrlKey || e.metaKey) return pick(toggled(picked, row, !picked.includes(row)));
@@ -749,6 +752,7 @@ new ResizeObserver(() => { if (view.scale !== 1) lookAt(view.scale, view.x, view
 
 const LOG = "Log stratigraphique";
 const KINDS = { beds: ["Roche", "Roches"], facies: ["Faciès", "Faciès"], ages: ["Âge", "Âges"], layers: ["Autre", "Âges"], marks: ["Repère", "Repères"] };
+const COMMON = ["argile", "silt", "sable", "grès", "marne", "calcaire", "craie", "dolomie"];     // first in the list of rocks, after those of the log
 const LINE = /^\s*([-−]?\d+(?:[.,]\d+)?)\s*(?:(?:-|–|—|à|to|\t)\s*([-−]?\d+(?:[.,]\d+)?)(?![\d.,]))?\s*[:=]?\s*(.*?)\s*$/;
 const COLOR = /\s*#[0-9A-Fa-f]{6}\b/;
 let layer = null, lastKind = "beds", slide = null, patterns;      // layer: { kind, column, from, to, words, index of its line }
@@ -789,13 +793,42 @@ function placeOnLog(e) {
   const y = (e.clientY - box.frame.top - box.top) / box.height, share = (y - log.top) / (log.bottom - log.top);
   const zone = log.zones.find(([, left, right]) => x >= left && x < right)?.[0];
   if (!zone || share < -0.02 || share > 1.02) return null;
-  const [first, last] = log.limits, [low, high] = log.ends, level = Math.min(high, Math.max(low, first + (last - first) * share));
-  const pixel = Math.abs(last - first) / ((log.bottom - log.top) * box.height);
+  return { zone, ...levelAt(e) };
+}
+
+/** The level at the height of the mouse, and that level drawn to a limit already there or to a round number. */
+function levelAt(e) {
+  const box = pictureBox(), { top, bottom, limits: [first, last], ends: [low, high] } = places.log;
+  const share = ((e.clientY - box.frame.top - box.top) / box.height - top) / (bottom - top);
+  const level = Math.min(high, Math.max(low, first + (last - first) * share));
+  const pixel = Math.abs(last - first) / ((bottom - top) * box.height);
   const known = [low, high, ...["beds", "facies", "ages", "layers"].flatMap(k => linesOf(k)).flatMap(l => [l.from, l.to])].filter(v => v != null);
-  const near = known.sort((a, b) => Math.abs(a - level) - Math.abs(b - level))[0];
-  const tens = 10 ** Math.floor(Math.log10(3 * pixel)), step = [1, 2, 5, 10].map(n => n * tens).find(s => s >= 3 * pixel);
+  const near = known.sort((a, b) => Math.abs(a - level) - Math.abs(b - level))[0], step = roundStep(3 * pixel);
   const round = Math.min(high, Math.max(low, Math.round(level / step) * step));
-  return { zone, level, value: +(Math.abs(near - level) <= 7 * pixel ? near : round).toFixed(6) };
+  return { level, value: +(Math.abs(near - level) <= 7 * pixel ? near : round).toFixed(6) };
+}
+
+/** The first of 1, 2, 5, 10, 20… that is not under a size. */
+function roundStep(size) {
+  const tens = 10 ** Math.floor(Math.log10(size));
+  return [1, 2, 5, 10].map(n => n * tens).find(s => s >= size * 0.999);
+}
+
+/** The first empty place of a column from a level, with a likely end: the person has only to correct it. */
+function nextPlace(kind, column, start = firstLevel()) {
+  const [low, high] = places.log.ends, lines = linesOf(kind).filter(line => beside(line, { kind, column })).sort((a, b) => a.from - b.from);
+  let from = start;
+  for (const line of lines) if (line.from <= from && line.to > from) from = line.to;
+  if (from >= high) return null;
+  const step = roundStep((high - low) / 12), next = Math.min(high, ...lines.map(l => l.from).filter(v => v > from));
+  return { kind, column, from, to: Math.min(next, +((Math.floor(from / step + 1e-9) + 1) * step).toFixed(6)) };
+}
+
+/** The button over the figure: a layer in the first empty place. */
+function addLayer() {
+  const place = [lastKind, "beds", "facies", "ages", "layers"].filter(kind => kind !== "marks").map(kind => nextPlace(kind, 0)).find(Boolean);
+  const [low, high] = places.log.ends;
+  openLayer(place ? { ...place, words: "" } : { kind: "marks", column: 0, from: +((low + high) / 2).toPrecision(3), to: null, words: "" });
 }
 
 /** What the column under the mouse holds; elsewhere, the kind chosen last. */
@@ -828,12 +861,25 @@ function cutBy(line, l) {
     .map(([from, to]) => ({ ...line, from, to, text: lineOfLayer(from, to, line.words) }));
 }
 
+/** Two layers that touch share their limit: when it moves for one it moves for the other. */
+function moveContacts(lines, l) {
+  const { from, to } = l.was || l;
+  for (const line of lines) {
+    if (!beside(line, l)) continue;
+    const [a, b] = [line.from, line.to];
+    if (l.from !== from && line.to === from && l.from > line.from) line.to = l.from;
+    if (l.to !== to && line.from === to && l.to < line.to) line.from = l.to;
+    if (a !== line.from || b !== line.to) line.text = lineOfLayer(line.from, line.to, line.words);
+  }
+}
+
 const RANK_IDS = { "Éonothème": "eon", "Érathème": "era", "Système": "period", "Série": "epoch", "Étage": "age" };
 
 /** Writes the layer in its line, or takes the line away when it says nothing more. */
 function writeLayer() {
   const l = layer, others = linesOf(l.kind).filter((_, i) => i !== l.index);
   if (!l.words.trim() && l.index === undefined) return;
+  if (l.index !== undefined && l.to !== null && l.kind !== "marks") moveContacts(others, l);
   let lines = l.to === null ? others : others.flatMap(line => cutBy(line, l));
   delete l.index;
   if (l.words.trim()) {
@@ -842,6 +888,7 @@ function writeLayer() {
     const after = lines.findIndex(line => mine(line) && line.from > l.from);
     l.index = after >= 0 ? after : lines.findLastIndex(mine) + 1;
     lines.splice(l.index, 0, { text: lineOfLayer(l.from, l.to, l.words) });
+    l.was = { from: l.from, to: l.to };
   }
   const patch = { [l.kind]: lines.map(line => line.text.trim()).join("\n") };
   if (settings.log_columns) {                       // what was just drawn has to be seen
@@ -853,14 +900,14 @@ function writeLayer() {
     if (l.words.trim()) patch.log_columns = [...new Set([...settings.log_columns, ...wanted])];
   }
   change(patch, 0, null);
-  partOfLog = KINDS[l.kind][1];
-  if (l.kind === "layers") opened.add(OTHER_COLUMNS);
+  partOfLog = "Couches";
   buildPanel();
   showBand();
 }
 
 function openLayer(l) {
   layer = l;
+  l.was = { from: l.from, to: l.to };
   lastKind = l.kind;
   leavePoint();
   fillLayer();
@@ -871,12 +918,18 @@ function openLayer(l) {
     const top = $("#figure").getBoundingClientRect().top;
     if (top > 0) scrollBy({ top });
   } else $("#layer input[type=search], #layer .said")?.focus({ preventScroll: true });
+  markRow();
 }
+
+/** The layer being changed, in the list of the panel. */
+const markRow = () => document.querySelectorAll("#set .rows button").forEach(b =>
+  b.setAttribute("aria-current", String(layer !== null && b.dataset.line === `${layer.kind} ${layer.index}`)));
 
 function closeLayer() {
   layer = null;
   $("#layer").hidden = true;
   showBand();
+  markRow();
 }
 
 /** Beside the columns of the log, at the height of the layer. On a small screen, at the bottom. */
@@ -898,20 +951,55 @@ const downOf = level => {
   return top + (bottom - top) * Math.min(1, Math.max(0, (level - first) / (last - first)));
 };
 
-/** The levels being chosen, over the figure. */
-function showBand(from = layer?.from, to = layer?.to) {
-  const band = $("#band");
-  band.hidden = current !== LOG || !places?.log || from == null || $("#picture").hidden;
+/** The levels being chosen, over the figure. With `said` and `x`, what a click there would do, beside the mouse. */
+function showBand(from = layer?.from, to = layer?.to, said = "", x = null) {
+  const band = $("#band"), usable = current === LOG && places?.log && !$("#picture").hidden;
+  $("#add").hidden = !usable;
+  band.hidden = !usable || from == null;
   if (band.hidden) return;
-  band.classList.toggle("drawn", layer?.index !== undefined && from === layer.from);
+  const held = layer && from === layer.from && to === layer.to && !slide?.to;
+  band.classList.toggle("drawn", Boolean(held && layer.index !== undefined));
   const box = pictureBox(), { zones } = places.log, ends = [downOf(from), downOf(to ?? from)].sort((a, b) => a - b);
-  band.style.left = `${box.left + zones[0][1] * box.width}px`;
-  band.style.width = `${(zones.at(-1)[2] - zones[0][1]) * box.width}px`;
+  const left = box.left + zones[0][1] * box.width, width = (zones.at(-1)[2] - zones[0][1]) * box.width;
+  band.style.left = `${left}px`;
+  band.style.width = `${width}px`;
   band.style.top = `${box.top + ends[0] * box.height}px`;
   band.style.height = `${(ends[1] - ends[0]) * box.height}px`;
-  const unit = info.level_unit ? ` ${info.level_unit}` : "";
-  band.firstChild.textContent = to == null || to === from ? levelOut(from) + unit : `${levelOut(Math.min(from, to))} à ${levelOut(Math.max(from, to))}${unit}`;
+  const unit = info.level_unit ? ` ${info.level_unit}` : "", label = band.querySelector("b"), scale = zones.find(([zone]) => zone === "scale");
+  const levels = to == null || to === from ? levelOut(from) + unit : `${levelOut(Math.min(from, to))} à ${levelOut(Math.max(from, to))}${unit}`;
+  label.textContent = said ? `${levels} : ${said}` : levels;
+  label.style.left = x === null ? "" : `${Math.max(0, Math.min(x - box.frame.left - left + 14, width - label.offsetWidth))}px`;
+  // the two ends can be pulled
+  const beside = box.left + scale[2] * box.width - left + 14, turned = downOf(from) > downOf(to ?? from);
+  for (const grip of band.querySelectorAll("i")) {
+    const key = grip.dataset.end;
+    grip.hidden = !held || to === null && key === "to";
+    grip.style.left = `${beside + (key === "from" ? 0 : 30)}px`;
+    grip.style.top = (key === "from") !== turned ? "0" : "100%";
+  }
 }
+
+for (const grip of document.querySelectorAll("#band i")) {
+  const key = grip.dataset.end;
+  grip.onpointerdown = e => {
+    if (!layer) return;
+    e.preventDefault();
+    e.stopPropagation();
+    grip.setPointerCapture(e.pointerId);
+  };
+  grip.onpointermove = e => {
+    if (!layer || !grip.hasPointerCapture(e.pointerId)) return;
+    const { value } = levelAt(e), other = key === "from" ? layer.to : layer.from;
+    if (value === layer[key] || other !== null && (key === "from" ? value >= other : value <= other)) return;
+    layer[key] = value;
+    $(`#layer [data-end=${key}]`).value = levelOut(value);
+    showBand();
+  };
+  grip.onpointerup = () => {
+    if (layer?.index !== undefined && (layer.from !== layer.was.from || layer.to !== layer.was.to)) writeLayer();
+  };
+}
+$("#add").onclick = addLayer;
 
 /** Everything of the window: the kind, the levels, what can be chosen, what is chosen. */
 function fillLayer() {
@@ -924,7 +1012,7 @@ function fillLayer() {
     say.textContent = l.to === null || l.from === null ? "Écris d’abord où la couche commence et finit." : "La fin doit être plus grande que le début.";
     limits[l.from === null ? 0 : 1].focus();
   };
-  const limit = (label, key) => el("input", { type: "text", inputMode: "decimal", ariaLabel: label, value: l[key] === null ? "" : levelOut(l[key]), oninput: e => {
+  const limit = (label, key) => el("input", { type: "text", inputMode: "decimal", "data-end": key, ariaLabel: label, value: l[key] === null ? "" : levelOut(l[key]), oninput: e => {
     l[key] = levelIn(e.target.value);
     showBand();
     say.hidden = true;
@@ -975,7 +1063,9 @@ function fillLayer() {
   const pictos = () => list("Pictos", "pictos", options.facies.pictos, k => k.pictos, picto, p => p.french);
   const choices = {
     beds: () => {
-      const rocks = options.facies.rocks.map(r => r.toLowerCase()).filter(matches);
+      const used = linesOf("beds").flatMap(line => partsOf(line.words || "")).map(plainText);
+      const rank = r => used.includes(plainText(r)) ? 0 : COMMON.includes(r) ? 1 + COMMON.indexOf(r) : 99;
+      const rocks = options.facies.rocks.map(r => r.toLowerCase()).filter(matches).sort((a, b) => rank(a) - rank(b));
       return [...(rocks.length ? [el("div", { className: "tags" }, ...rocks.map(rock))] : []), ...pictos()];
     },
     facies: () => [...list("Milieu", "facies", milieus, m => m.facies, (f, m) => facies(f, m.color), f => `${f.code || ""} ${f.french}`), ...pictos()],
@@ -1006,9 +1096,12 @@ function fillLayer() {
   const plain = el("button", { type: "button", className: "link", onclick: () => { l.words = paint(l.words, ""); color.value = "#ffffff"; write(); } }, "Couleur d’origine");
   const chosen = el("div", { className: "chosen" }, el("label", {}, color, " Couleur"), plain,
     el("button", { type: "button", className: "link", onclick: () => { l.words = ""; writeLayer(); closeLayer(); } }, "Effacer"));
+  const next = el("button", { type: "button", className: "main", onclick: () => openLayer({ ...nextPlace(l.kind, l.column, l.to), words: "" }) }, "Couche suivante");
+  const then = el("div", { className: "then" }, el("button", { type: "button", className: "plain", onclick: closeLayer }, "Terminé"), next);
   const refreshChosen = () => {
     chosen.hidden = l.index === undefined && Boolean(choices);
-    chosen.lastChild.hidden = l.index === undefined;
+    chosen.lastChild.hidden = then.hidden = l.index === undefined;
+    next.hidden = l.kind === "marks" || l.to === null || !nextPlace(l.kind, l.column, l.to);
     plain.hidden = !colorOf(l.words);
     const main = first();
     lists.querySelectorAll("button[data-of]").forEach(b => {
@@ -1027,8 +1120,8 @@ function fillLayer() {
       el("button", { type: "button", className: "close", ariaLabel: "Fermer", onclick: closeLayer }, "✕")),
     el("div", { className: "between" }, "De", limits[0], "à", limits[1], info.level_unit || ""), say,
     ...(choices ? [search, lists] : [el("div", { className: "own" }, name, el("button", { type: "button", className: "plain", onclick: put }, known ? "Renommer" : "Ajouter")),
-      el("p", { className: "quiet" }, l.kind === "marks" ? "Sans fin : une ligne. Avec une fin : une bande." : "Formation, unité, membre… Le titre de la colonne se change dans l’onglet Âges.")]),
-    chosen);
+      el("p", { className: "quiet" }, l.kind === "marks" ? "Sans fin : une ligne. Avec une fin : une bande." : "Formation, unité, membre… Le titre de la colonne se change dans « Taper ou coller une liste ».")]),
+    ...(l.kind === "ages" ? [chart()] : []), chosen, then);
   if (choices) {
     search.placeholder = { beds: "Chercher : sable, ammonites…", facies: "Chercher : offshore, chenal, racines…", ages: "Chercher : Turonien…" }[l.kind];
     // the family of what is already there
@@ -1042,7 +1135,7 @@ function fillLayer() {
 
 async function showPatterns() {
   patterns ||= ask("rocks").then(png => URL.createObjectURL(new Blob([png], { type: "image/png" })));
-  try { $("#layer").style.setProperty("--patterns", `url(${await patterns})`); } catch { patterns = null; }
+  try { $("#tool").style.setProperty("--patterns", `url(${await patterns})`); } catch { patterns = null; }
 }
 
 // A slide along the log chooses the levels; where the picture is enlarged it moves it, and on a touch screen the page
@@ -1400,7 +1493,7 @@ function namesField() {
 
 /** A log has its own colors and its own key, unless several cores are drawn together. */
 function besidesLog(node) {
-  const show = () => { node.hidden = current === "Log stratigraphique" && places?.own_colors !== false; };
+  const show = () => { node.hidden = current === LOG && places?.own_colors !== false; };
   sync.push(show);
   show();
   return node;
@@ -1420,7 +1513,7 @@ function ownField() {
   if (current === "Spider, autre normalisation") return normField("norm_spider");
   if (current === "Matériaux de référence") return accuracyField();
   if (current === "Profil en profondeur") return profileField();
-  if (current === "Log stratigraphique") return logField();
+  if (current === LOG) return logField();
   if (current === "Sr-Nd") return ageField();
   if (["Facteur d'enrichissement", "Géoaccumulation (Igeo)", "Contamination (CF, PLI)"].includes(current)) return pollutionField();
   if (current === "Seuils écologiques (TEC, PEC)") return thresholdField();
@@ -1545,17 +1638,6 @@ function pictoIcon({ strokes, color }) {
 const pictoNamed = name => options.facies.pictos.flatMap(k => k.pictos).find(p => p.french === name);
 const libraryAt = { facies: 0, pictos: 0, ages: 0 };        // what the lists show, kept from one figure to the next
 
-/** One family of a library at a time: a list to choose it, then its buttons. */
-function shelf(label, of, families, buttons) {
-  const inside = el("div", { className: "tags shelf" });
-  const fill = () => {
-    inside.replaceChildren(...buttons(families[libraryAt[of]]));
-    inside.scrollTop = 0;
-  };
-  fill();
-  return [field(label, select(families.map((f, i) => [f.french, i]), libraryAt[of], i => { libraryAt[of] = i; fill(); })), inside];
-}
-
 /** The log: what is typed in each box is drawn at once, one thing per line. */
 function logField() {
   const box = (label, key, rows, placeholder, hint) => {
@@ -1574,74 +1656,32 @@ function logField() {
   };
   const lineOf = area => {
     const from = area.value.lastIndexOf("\n", area.selectionStart - 1) + 1, end = area.value.indexOf("\n", from);
-    return { text: area.value.slice(from, end < 0 ? undefined : end), end: end < 0 ? area.value.length : end };
+    return { text: area.value.slice(from, end < 0 ? undefined : end) };
   };
-  const START = /^\s*[\d.,]+\s*(?:-|–|à|\t)\s*([\d.,]+)(?=\s*(?::|\t|$))/;
-  /** "De … à …", for the next line of a box: it begins where the last one ends. */
-  const between = area => {
-    const [least, most] = info.level_range || ["", ""], top = most - least > 5 ? Math.floor(least) : least;
-    const next = () => area.value.split("\n").map(line => line.match(START)?.[1]).filter(Boolean).at(-1) ?? String(top).replace(".", ",");
-    const input = (label, value) => el("input", { type: "text", inputMode: "decimal", ariaLabel: label, value });
-    const from = input("De", next()), to = input("À", "");
-    const say = el("p", { hidden: true }, "Écris d’abord « à » : la fin de la couche.");
-    const usable = i => /^-?\d+(?:[.,]\d+)?$/.test(i.value.trim());
-    area.addEventListener("input", () => { from.value = next(); });
-    to.addEventListener("input", () => { say.hidden = true; });
-    return {
-      node: el("div", { className: "field" }, el("div", { className: "label" }, "Nouvelle couche : ses limites, puis son nom"), el("div", { className: "between" }, "De", from, "à", to, info.level_unit || ""), say),
-      take() {
-        if (!usable(from) || !usable(to)) return null;
-        const line = `${from.value.trim()} - ${to.value.trim()}`;
-        to.value = "";
-        return line;
-      },
-      ask() { say.hidden = false; to.focus(); },
-    };
-  };
-  /** A click on a name: a new line when "à" is filled, otherwise the line of the cursor, which it renames or completes. */
-  const write = (area, levels, said, renames) => {
-    const line = levels.take();
-    if (line) {
-      const before = area.value.trimEnd();
-      area.setSelectionRange(before.length, area.value.length);
-      put(area, `${before && "\n"}${line} : ${said}`);
-    } else {
-      const { text, end } = lineOf(area), start = text.match(START)?.[0];
-      if (!start) return levels.ask();
-      area.setSelectionRange(renames ? end - text.length : end, end);
-      put(area, renames ? start + (start.includes("\t") ? "\t" : " : ") + said : word(text, said));
-    }
-    area.scrollTop = area.scrollHeight;
-  };
-  const chips = (words, onpick) => el("div", { className: "tags" }, ...words.map(word =>
-    el("button", { type: "button", onclick: () => onpick(word) }, word)));
-
-  const pictos = (area, levels) => shelf("Pictos", "pictos", options.facies.pictos, family => family.pictos.map(p =>
-    el("button", { type: "button", onclick: () => write(area, levels, p.french) }, pictoIcon(p), p.french)));
-  const curves = box("Courbes", "curves", 4, "d13C bulk + d13C n-C27\nHg : 50\nHg/TOC si TOC > 0.5",
+  const curves = box("Écrire les courbes", "curves", 4, "d13C bulk + d13C n-C27\nHg : 50\nHg/TOC si TOC > 0.5",
     "Une colonne par ligne. Vide : choix automatique.");
   const missing = el("p", { className: "note", hidden: true });
   const told = () => {
-    const names = current === "Log stratigraphique" && settings.curves.trim() ? places?.ignored || [] : [];
+    const names = current === LOG && settings.curves.trim() ? places?.ignored || [] : [];
     missing.hidden = !names.length;
     missing.textContent = "Pas trouvé dans le tableau : " + names.join(", ");
   };
   const unread = el("p", { className: "note", hidden: true });
   const toldToo = () => {
-    const words = current === "Log stratigraphique" && settings.facies.trim() ? places?.unread || [] : [];
+    const words = current === LOG && settings.facies.trim() ? places?.unread || [] : [];
     unread.hidden = !words.length;
     unread.textContent = "Pas reconnu : " + words.join(", ");
   };
   const notAges = el("p", { className: "note", hidden: true });
   const toldAges = () => {
-    const words = current === "Log stratigraphique" && settings.ages.trim() ? places?.not_ages || [] : [];
+    const words = current === LOG && settings.ages.trim() ? places?.not_ages || [] : [];
     notAges.hidden = !words.length;
     notAges.textContent = "Hors de la charte, sans couleur : " + words.join(", ");
   };
   const tellers = [told, toldToo, toldAges];
   const outOfSight = el("p", { className: "note", hidden: true });
   tellers.push(() => {
-    const words = current === "Log stratigraphique" && settings.ages.trim() ? places?.hidden_ages || [] : [];
+    const words = current === LOG && settings.ages.trim() ? places?.hidden_ages || [] : [];
     outOfSight.hidden = !words.length;
     outOfSight.textContent = `Pas dans les colonnes choisies : ${words.join(", ")}. ${words.length > 1 ? "Coche leurs colonnes pour les" : "Coche sa colonne pour le"} voir.`;
   });
@@ -1649,7 +1689,7 @@ function logField() {
   tellers.forEach(tell => tell());
   /** Columns of the log, shown or not; what is typed stays. */
   const usual = ["period", "epoch", "age", "layers", "environment", "facies", "beds", "pictos"];
-  const picks = columns => el("div", { className: "field", role: "group", ariaLabel: "Montrer" }, el("div", { className: "label" }, "Montrer"),
+  const picks = (label, columns) => el("div", { className: "field", role: "group", ariaLabel: label }, el("div", { className: "label" }, label),
     el("div", { className: "picks" }, ...columns.map(([id, name]) =>
       el("label", { className: "check" }, el("input", { type: "checkbox", checked: (settings.log_columns || usual).includes(id), onchange: e => {
         const kept = new Set(settings.log_columns || usual);
@@ -1664,7 +1704,6 @@ function logField() {
     "Des lignes collées depuis Excel marchent aussi : haut, bas, roche. Un nombre en % règle la largeur du banc.");
   const facies = box("Faciès", "facies", 4, "10 - 12 : barre de méandre, rides\n12 - 15 : plaine d’inondation, racines",
     "Le milieu suit le faciès. Un nom à toi marche aussi.");
-  const milieus = [...options.facies.environments, ...options.facies.codes];
   const marks = box("Repères", "marks", 5, "11 - 12 : Zone 1\n16 : Niveau 2\nHg | 13 : Pic 1\nd13C bulk | 15 - 14 : Baisse");
   const key = box("Noms et couleurs", "log_key", 3, "coquilles : Coquilles d’Unio\nargile : Argile silteuse #E9E4DA\nlacune :",
     "Une roche, un picto, un âge ou un faciès, son nom dans la légende, sa couleur. Rien après « : » le retire de la légende.");
@@ -1682,49 +1721,25 @@ function logField() {
   const color = (label, key) => field(label, el("input", { type: "color", value: settings[key],
     oninput: e => change({ [key]: e.target.value }, 80) }));
   const cm = v => `${String(v).replace(".", ",")} cm`;
-  const word = (text, w) => !text.trim() ? w : /[:,]\s*$|\t$/.test(text) ? (/\s$/.test(text) ? "" : " ") + w
-    : /[:\t]\s*\S/.test(text) ? `, ${w}` : ` : ${w}`;
-  const [ageLevels, bedLevels, faciesLevels] = [ages, beds, facies].map(({ area }) => between(area));
+  const examples = rows => el("ul", {}, ...rows.map(([typed, does]) => el("li", {}, el("code", {}, typed), " : " + does)));
   const parts = [
-    ["Courbes", () => [curves.node, missing,
-      chips(info.columns_of_profile.map(c => c.replace(/\s*[([][^()[\]]+[)\]]\s*$/, "")), c => {
-        const { text, end } = lineOf(curves.area);
-        curves.area.setSelectionRange(end, end);
-        put(curves.area, (text.trim() ? "\n" : "") + c);
-      }),
+    ["Couches", () => [unread, notAges, outOfSight, layersNow(told => sync.push(told)),
+      fold("Colonnes à montrer", picks("Âges", [["period", "Système"], ["epoch", "Série"], ["age", "Étage"], ["era", "Érathème"], ["eon", "Éonothème"]]),
+        picks("Description", [["layers", "Autres colonnes"], ["environment", "Milieu"], ["facies", "Faciès"], ["beds", "Lithologie"], ["pictos", "Pictos"]])),
+      fold(TYPED, beds.node, facies.node, ages.node, layers.node, marks.node, examples([["11 - 12 : Zone 1", "une bande de couleur"], ["11 - 12", "une bande grise"],
+        ["16 : Niveau 2", "une ligne"], ["Hg | 13 : Pic 1", "un nom sur la courbe Hg"], ["Hg | 15 - 14 : Baisse", "une flèche sur la courbe Hg"]])),
+      settings.ages.trim() ? chart() : null]],
+    ["Courbes", () => [missing, curveButtons(told => sync.push(told)),
       check("Montrer les points", "log_points"),
-      fold("Rapports, seuils, échelles, couleurs", el("ul", {},
-        ...[["A + B", "deux courbes sur le même axe"], ["A/B", "un rapport"], ["A : 50", "une ligne à 50"],
+      fold("Rapports, seuils, échelles, couleurs", curves.node,
+        examples([["A + B", "deux courbes sur le même axe"], ["A/B", "un rapport"], ["A : 50", "une ligne à 50"],
           ["A : 0 à 1 nom", "une bande grise"], ["A log", "une échelle logarithmique"],
           ["A si B > 0.5", "seulement les échantillons où B dépasse 0,5"], ["A #C4302B tirets", "la couleur et le trait, ou pointillés"],
-          ["A [0 - 60]", "les bornes de l’axe, [60 - 0] l’inverse"], ["A \"Mercure (ppb)\"", "un autre nom"]].map(([typed, does]) =>
-          el("li", {}, el("code", {}, typed), " : " + does))))]],
-    ["Âges", () => [picks([["period", "Système"], ["epoch", "Série"], ["age", "Étage"], ["era", "Érathème"], ["eon", "Éonothème"]]),
-      ages.node, notAges, outOfSight, ageLevels.node,
-      ...shelf("Système", "ages", options.ages, family => family.units.map(unit =>
-        el("button", { type: "button", className: "facies", style: `border-left-color: ${unit.color}`, onclick: () => write(ages.area, ageLevels, unit.french, true) },
-          unit.french, el("small", {}, unit.rank)))),
-      fold(OTHER_COLUMNS, picks([["layers", "Autres colonnes"]]), layers.node),
-      el("p", { className: "source" }, "Noms et couleurs : ",
-        el("a", { href: "https://stratigraphy.org/chart", target: "_blank", rel: "noopener" }, "charte chronostratigraphique internationale"), ", ICS, CC BY 4.0.")]],
-    ["Roches", () => [picks([["beds", "Lithologie"]]), beds.node, bedLevels.node,
-      el("div", { className: "label" }, "Roche"), chips(options.facies.rocks.map(r => r.toLowerCase()), r => write(beds.area, bedLevels, r)),
-      ...pictos(beds.area, bedLevels)]],
-    ["Faciès", () => [picks([["environment", "Milieu"], ["facies", "Faciès"], ["pictos", "Pictos"]]), facies.node, unread, faciesLevels.node,
-      ...shelf("Milieu de dépôt", "facies", milieus, milieu => milieu.facies.map(f =>
-        el("button", { type: "button", className: "facies", style: `border-left-color: ${milieu.color || "#C8C8C8"}`,
-          onclick: () => write(facies.area, faciesLevels, [f.code || f.french.replace(/\s*\(.*\)/, ""), ...f.pictos].join(", "), true) },
-          el("span", {}, f.code ? el("b", {}, f.code + " ") : null, f.french),
-          el("span", { className: "icons" }, ...f.pictos.map(name => pictoIcon(pictoNamed(name))))))),
-      el("p", { className: "note" }, "Un faciès vient avec ses pictos habituels. Efface ceux que tu n’as pas vus."),
-      ...pictos(facies.area, faciesLevels),
-      selectField("Écrire dans la colonne", "log_facies_text", [["Le nom, ou le code si trop petit", "auto"], ["Toujours le nom", "name"], ["Toujours le code", "code"]])]],
-    ["Repères", () => [marks.node, el("ul", {},
-      ...[["11 - 12 : Zone 1", "une bande de couleur"], ["11 - 12", "une bande grise"], ["16 : Niveau 2", "une ligne"], ["Hg | 13 : Pic 1", "un nom sur la courbe Hg"],
-        ["Hg | 15 - 14 : Baisse", "une flèche sur la courbe Hg"]].map(([typed, does]) => el("li", {}, el("code", {}, typed), " : " + does)))]],
+          ["A [0 - 60]", "les bornes de l’axe, [60 - 0] l’inverse"], ["A \"Mercure (ppb)\"", "un autre nom"]]))]],
     ["Aspect", () => [
       selectField("Langue du log", "log_language", [["Anglais", "en"], ["Français", "fr"]]),
       selectField("Légende du log", "log_key_place", [["En bas", "bottom"], ["À droite", "right"], ["Sans légende", "none"]]),
+      selectField("Colonne des faciès", "log_facies_text", [["Le nom, ou le code si trop petit", "auto"], ["Toujours le nom", "name"], ["Toujours le code", "code"]]),
       rangeField("Hauteur de la coupe", "log_height", [5, 60, 0.5], cm),
       rangeField("Largeur des courbes", "log_curve_width", [1.5, 12, 0.1], cm),
       typed("Montrer seulement", "log_window", "12 - 14", "Un intervalle de l’échelle. Vide : toute la coupe."),
@@ -1752,11 +1767,114 @@ function logField() {
     syncPanel();
   };
   open(partOfLog);
-  return el("div", { className: "log" }, coreField(),
-    el("p", { className: "note" }, "Clique sur le log pour y ajouter une couche, ou glisse de son début à sa fin."), tabs, inside);
+  return el("div", { className: "log" }, coreField(), tabs, inside);
 }
-let partOfLog = "Courbes";
-const OTHER_COLUMNS = "Autres colonnes : formation, unité…";
+let partOfLog = "Couches";
+const TYPED = "Taper ou coller une liste";
+
+const chart = () => el("p", { className: "source" }, "Noms et couleurs : ",
+  el("a", { href: "https://stratigraphy.org/chart", target: "_blank", rel: "noopener" }, "charte chronostratigraphique internationale"), ", ICS, CC BY 4.0.");
+
+/** What a line is called in a list: its rock, facies or age, else its pictos. */
+const titleOf = words => partsOf(words).find(p => !isPicto(p) && !/^\d{1,3}\s*%$/.test(p)) || partsOf(words).filter(isPicto).join(", ") || "Sans nom";
+
+/** The pattern of a rock, or the color of a facies or of an age, as the figure has it. */
+function swatchOf(kind, words) {
+  const name = plainText(titleOf(words)), own = colorOf(words);
+  if (own) return { style: `background: ${own}` };
+  if (kind === "beds") {
+    const i = options.facies.rocks.findIndex(r => plainText(r) === name);
+    return i < 0 ? {} : { className: "pattern", style: `background-position-y: ${-24 * i}px` };
+  }
+  const milieus = [...options.facies.environments, ...options.facies.codes];
+  const color = kind === "facies" ? milieus.find(m => m.facies.some(f => [f.code, f.french, f.french.replace(/\s*\(.*\)/, "")].some(n => n && plainText(n) === name)))?.color
+    : kind === "ages" ? options.ages.flatMap(f => f.units).find(u => plainText(u.french) === name)?.color
+    : kind === "marks" ? settings.log_band : null;
+  return color ? { style: `background: ${color}` } : {};
+}
+
+/** The list of the layers, which follows what is typed. */
+function layersNow(follow) {
+  const node = el("div");
+  let shown;
+  follow(() => {
+    const now = JSON.stringify([...Object.keys(KINDS).map(kind => settings[kind]), settings.log_columns, info.level_unit]);
+    if (now !== shown) node.replaceChildren(layerList());
+    shown = now;
+    markRow();
+  });
+  return node;
+}
+
+/** Every layer typed or drawn, by column. A click opens it as a click on the figure does. */
+function layerList() {
+  const unit = info.level_unit ? ` ${info.level_unit}` : "", blocks = [];
+  const row = (kind, line, index) => {
+    const known = line.from !== undefined, pictos = known ? partsOf(line.words).filter(isPicto) : [];
+    return el("button", { type: "button", "data-line": `${kind} ${index}`, onclick: () => {
+      if (known) return openLayer({ ...line, index, kind });
+      opened.add(TYPED);                            // a mark on a curve, or a line that says nothing yet: as it was typed
+      buildPanel();
+      const area = [...document.querySelectorAll("#set .typed")].find(a => a.value === settings[kind]);
+      area.scrollIntoView({ block: "center" });
+      area.focus({ preventScroll: true });
+    } },
+      el("span", { ...swatchOf(kind, line.words || ""), role: "presentation" }),
+      el("span", {}, known ? titleOf(line.words) : line.text.trim(), known && !pictos.includes(titleOf(line.words)) ? el("span", { className: "icons" },
+        ...pictos.slice(0, 5).map(p => pictoIcon(options.facies.pictos.flatMap(k => k.pictos).find(k => plainText(k.french) === plainText(p))))) : null),
+      known ? el("small", {}, line.to === null ? levelOut(line.from) + unit : `${levelOut(line.from)} à ${levelOut(line.to)}${unit}`) : null);
+  };
+  for (const [kind, heading] of [["beds", "Roches"], ["facies", "Faciès"], ["ages", "Âges"], ["layers", ""], ["marks", "Repères"]]) {
+    const lines = linesOf(kind).map((line, index) => [line, index]);
+    if (!lines.length) continue;
+    const away = settings.log_columns && kind in { beds: 1, facies: 1, layers: 1 } && !settings.log_columns.includes(kind) ? " (colonne masquée)" : "";
+    let rows = el("div", { className: "rows" });
+    const start = title => blocks.push(el("h3", {}, title + away), rows = el("div", { className: "rows" }));
+    if (heading) start(heading);
+    for (const [line, index] of lines) {
+      if (kind === "layers" && line.from === undefined) start(line.text.trim());
+      else {
+        if (!rows.isConnected && !blocks.includes(rows)) start("Autre colonne");
+        rows.append(row(kind, line, index));
+      }
+    }
+  }
+  if (settings.beds.trim()) showPatterns();
+  if (blocks.length) return el("div", { className: "layers" }, ...blocks);
+  return el("div", { className: "empty" }, el("b", {}, "Ton log est vide."),
+    el("p", {}, "Clique sur la figure, là où une couche se termine. Choisis ensuite la roche, le faciès ou l’âge : la couche se dessine."));
+}
+
+/** The columns of the table as buttons: on, the curve is drawn. */
+function curveButtons(follow) {
+  const bare = text => text.replace(/\s*[([][^()[\]]+[)\]]\s*$/, "").trim();
+  const typed = () => (settings.curves.trim() ? settings.curves : places?.log?.curves || "").split(/[;\n]/).filter(line => line.trim());
+  // "Hg [0 - 60]", "Hg : 50", "Hg si TOC > 1" are all the curve Hg
+  const head = line => line.split(/\s*(?:[:#"[]|\bsi\b|\b(?:log|tirets|pointillés)\b)/)[0];
+  const names = line => columns.includes(bare(line)) ? [bare(line)] : head(line).split(/\s\+\s/).map(bare);
+  const columns = info.columns_of_profile.map(bare);
+  const nodes = columns.map(c => el("button", { type: "button", onclick: () => {
+    const lines = typed(), at = lines.findIndex(line => names(line).includes(c));
+    if (at < 0) lines.push(c);
+    else if (names(lines[at]).length === 1) lines.splice(at, 1);
+    else {
+      const start = head(lines[at]);
+      lines[at] = start.split(/\s\+\s/).filter(n => bare(n) !== c).join(" + ") + lines[at].slice(start.length);
+    }
+    if (!lines.length) return say("Garde au moins une courbe.");
+    change({ curves: lines.map(line => line.trim()).join("\n") }, 0, null);
+    buildPanel();
+  } }, c));
+  const told = () => {
+    const on = typed().flatMap(names);
+    nodes.forEach((node, i) => node.setAttribute("aria-pressed", String(on.includes(columns[i]))));
+    auto.hidden = !settings.curves.trim();
+  };
+  const auto = el("button", { type: "button", className: "link", onclick: () => { change({ curves: "" }, 0, null); buildPanel(); } }, "Revenir au choix automatique");
+  follow(told);
+  told();
+  return el("div", { className: "field" }, el("div", { className: "label" }, "Courbes dessinées"), el("div", { className: "tags" }, ...nodes), auto);
+}
 
 const paletteSelect = (label, key) => selectField(label, key, options.palettes.map(([name, id]) => [name, id]));
 
@@ -1968,11 +2086,9 @@ function buildPanel() {
   ].filter(Boolean);
   $("#set").replaceChildren(...(picked.length ? [history, ...pointCard()] : [
     history,
-    findField(),
-    removedField(),
-    ownField(),
+    ...(current === LOG ? [ownField(), findField(), removedField()] : [findField(), removedField(), ownField()]),
     materialsField(),
-    ...(current === "Log stratigraphique" ? [fold("Points et style", ...points)] : points),
+    ...(current === LOG ? [fold("Points et style", ...points)] : points),
     fold("Titre, axes et légende",
       titleField(),
       rangeField("Taille du titre", "title_size", [8, 24, 1]),
