@@ -513,19 +513,20 @@ function showMessage(text) {
 // ── Zoom ─────────────────────────────────────────────────────────────────────
 // The picture is enlarged at once, then drawn again with more points per inch.
 
-const MOST = 8;
+const LEAST = 0.25, MOST = 8;
 let view = { scale: 1, x: 0, y: 0 }, shown = { name: null, dpi: DPI }, sharper;
 
 const sharpness = scale => Math.min(DPI * (scale > 2.5 ? 4 : scale > 1.2 ? 2 : 1), Math.max(DPI, 450));
 
-/** scale: 1 for the whole figure. x, y: where the corner of the picture goes, in px. */
+/** scale: 1 when the figure fills its frame. x, y: where the corner of the picture goes, in px; a smaller one stays in the middle. */
 function lookAt(scale, x = 0, y = 0) {
-  const img = $("#picture"), inside = (v, size) => Math.min(0, Math.max(size * (1 - scale), v));
+  const img = $("#picture"), inside = (v, size) => scale < 1 ? size * (1 - scale) / 2 : Math.min(0, Math.max(size * (1 - scale), v));
   view = { scale, x: inside(x, img.offsetWidth), y: inside(y, img.offsetHeight) };
-  img.style.transform = scale > 1 ? `translate(${view.x}px, ${view.y}px) scale(${scale})` : "";
+  img.style.transform = scale !== 1 ? `translate(${view.x}px, ${view.y}px) scale(${scale})` : "";
   img.classList.toggle("zoomed", scale > 1);
   $("#zoom-all").textContent = `${Math.round(100 * scale)} %`;
-  $("#zoom-out").disabled = $("#zoom-all").disabled = scale === 1;
+  $("#zoom-all").disabled = scale === 1;
+  $("#zoom-out").disabled = scale === LEAST;
   $("#zoom-in").disabled = scale === MOST;
   leavePoint();
   clearTimeout(sharper);
@@ -536,9 +537,11 @@ function lookAt(scale, x = 0, y = 0) {
 function zoom(times, at) {
   const img = $("#picture"), frame = $("#figure").getBoundingClientRect(), box = img.getBoundingClientRect();
   const [x, y] = at || [frame.left + frame.width / 2, frame.top + frame.height / 2];
-  const scale = Math.min(MOST, Math.max(1, view.scale * times)), real = scale / view.scale;
+  let scale = Math.min(MOST, Math.max(LEAST, view.scale * times));
+  if (Math.abs(scale - 1) < 0.001 || (scale - 1) * (view.scale - 1) < 0) scale = 1;       // a stop on the way
+  const real = scale / view.scale;
   const [left, top] = [box.left - view.x, box.top - view.y];       // of the picture not zoomed
-  lookAt(scale < 1.02 ? 1 : scale, x - left - (x - box.left) * real, y - top - (y - box.top) * real);
+  lookAt(scale, x - left - (x - box.left) * real, y - top - (y - box.top) * real);
 }
 
 async function sharpen() {
@@ -716,7 +719,7 @@ $("#picture").onclick = e => {
   pick(picked.length === 1 && picked[0] === row ? [] : [row]);
 };
 $("#picture").onload = markPoints;
-new ResizeObserver(() => { if (view.scale > 1) lookAt(view.scale, view.x, view.y); else markPoints(); }).observe($("#figure"));
+new ResizeObserver(() => { if (view.scale !== 1) lookAt(view.scale, view.x, view.y); else markPoints(); }).observe($("#figure"));
 
 // ── Files ────────────────────────────────────────────────────────────────────
 
@@ -1226,17 +1229,48 @@ function logField() {
     const from = area.value.lastIndexOf("\n", area.selectionStart - 1) + 1, end = area.value.indexOf("\n", from);
     return { text: area.value.slice(from, end < 0 ? undefined : end), end: end < 0 ? area.value.length : end };
   };
-  const added = (area, before, word) => {
-    area.focus();
-    const { text, end } = lineOf(area);
-    area.setSelectionRange(end, end);
-    put(area, before(text, word));
+  const START = /^\s*[\d.,]+\s*(?:-|–|à|\t)\s*([\d.,]+)(?=\s*(?::|\t|$))/;
+  /** "De … à …", for the next line of a box: it begins where the last one ends. */
+  const between = area => {
+    const [least, most] = info.level_range || ["", ""], top = most - least > 5 ? Math.floor(least) : least;
+    const next = () => area.value.split("\n").map(line => line.match(START)?.[1]).filter(Boolean).at(-1) ?? String(top).replace(".", ",");
+    const input = (label, value) => el("input", { type: "text", inputMode: "decimal", ariaLabel: label, value });
+    const from = input("De", next()), to = input("À", "");
+    const say = el("p", { hidden: true }, "Écris d’abord « à » : la fin de la couche.");
+    const usable = i => /^-?\d+(?:[.,]\d+)?$/.test(i.value.trim());
+    area.addEventListener("input", () => { from.value = next(); });
+    to.addEventListener("input", () => { say.hidden = true; });
+    return {
+      node: el("div", { className: "field" }, el("div", { className: "label" }, "Nouvelle couche : ses limites, puis son nom"), el("div", { className: "between" }, "De", from, "à", to, info.level_unit || ""), say),
+      take() {
+        if (!usable(from) || !usable(to)) return null;
+        const line = `${from.value.trim()} - ${to.value.trim()}`;
+        to.value = "";
+        return line;
+      },
+      ask() { say.hidden = false; to.focus(); },
+    };
   };
-  const chips = (words, area, before) => el("div", { className: "tags" }, ...words.map(word =>
-    el("button", { type: "button", onclick: () => added(area, before, word) }, word)));
+  /** A click on a name: a new line when "à" is filled, otherwise the line of the cursor, which it renames or completes. */
+  const write = (area, levels, said, renames) => {
+    const line = levels.take();
+    if (line) {
+      const before = area.value.trimEnd();
+      area.setSelectionRange(before.length, area.value.length);
+      put(area, `${before && "\n"}${line} : ${said}`);
+    } else {
+      const { text, end } = lineOf(area), start = text.match(START)?.[0];
+      if (!start) return levels.ask();
+      area.setSelectionRange(renames ? end - text.length : end, end);
+      put(area, renames ? start + (start.includes("\t") ? "\t" : " : ") + said : word(text, said));
+    }
+    area.scrollTop = area.scrollHeight;
+  };
+  const chips = (words, onpick) => el("div", { className: "tags" }, ...words.map(word =>
+    el("button", { type: "button", onclick: () => onpick(word) }, word)));
 
-  const pictos = area => shelf("Pictos", "pictos", options.facies.pictos, family => family.pictos.map(p =>
-    el("button", { type: "button", onclick: () => added(area, word, p.french) }, pictoIcon(p), p.french)));
+  const pictos = (area, levels) => shelf("Pictos", "pictos", options.facies.pictos, family => family.pictos.map(p =>
+    el("button", { type: "button", onclick: () => write(area, levels, p.french) }, pictoIcon(p), p.french)));
   const curves = box("Courbes", "curves", 4, "d13C bulk + d13C n-C27\nHg : 50\nHg/TOC si TOC > 0.5",
     "Une colonne par ligne. Vide : choix automatique.");
   const missing = el("p", { className: "note", hidden: true });
@@ -1266,38 +1300,27 @@ function logField() {
   });
   sync.push(...tellers);
   tellers.forEach(tell => tell());
-  /** Each column of the log, shown or not; what is typed stays. */
+  /** Columns of the log, shown or not; what is typed stays. */
   const usual = ["period", "epoch", "age", "layers", "environment", "facies", "beds", "pictos"];
-  const picks = el("div", { className: "field", role: "group", ariaLabel: "Colonnes à montrer" }, el("div", { className: "label" }, "Colonnes à montrer"),
-    el("div", { className: "picks" }, ...[["eon", "Éonothème"], ["era", "Érathème"], ["period", "Système"], ["epoch", "Série"], ["age", "Étage"],
-      ["layers", "Colonnes de gauche"], ["environment", "Milieu"], ["facies", "Faciès"], ["beds", "Lithologie"], ["pictos", "Pictos"]].map(([id, name]) =>
+  const picks = columns => el("div", { className: "field", role: "group", ariaLabel: "Montrer" }, el("div", { className: "label" }, "Montrer"),
+    el("div", { className: "picks" }, ...columns.map(([id, name]) =>
       el("label", { className: "check" }, el("input", { type: "checkbox", checked: (settings.log_columns || usual).includes(id), onchange: e => {
         const kept = new Set(settings.log_columns || usual);
         if (e.target.checked) kept.add(id); else kept.delete(id);
         change({ log_columns: [...kept] });
-      } }), name))),
-    el("p", {}, "Décocher masque la colonne et sa légende. Ton texte reste."));
-  const ages = box("Âges géologiques", "ages", 4, "10 - 13 : Turonien\n13 - 18 : Cénomanien",
-    "L’intervalle et l’étage : la série et le système s’ajoutent, avec les couleurs de la charte internationale. Une série ou un système seul marche aussi.");
-  const layers = box("Colonnes de gauche", "layers", 5, "Étage\n10 - 18 : Étage 1 #F4C27A\nFormation\n10 - 14 : Formation A",
-    "Un titre, puis ses intervalles. Ici comme dans les autres cases, une couleur peut finir la ligne.");
-  const beds = box("Lithologie", "beds", 5, "10 - 12 : sable, glauconie\n12 - 12.5 : lignite, niveau 1\n12.5 - 15 : argile, racines, 80 %",
-    "Un banc par ligne, ou trois colonnes collées depuis Excel : haut, bas, roche. Un nombre en % règle la largeur du banc. Un mot inconnu s’écrit à côté.");
-  const facies = box("Faciès", "facies", 5, "10 - 12 : barre de méandre, stratifications en auge\n12 - 15 : plaine d’inondation, racines\n15 - 16 : St",
-    "L’intervalle, le faciès, puis ses pictos. Le milieu suit le faciès. Un code entre parenthèses ou un nom à toi marchent aussi.");
-  /** A facies or an age takes the place of the one its line had. */
-  const placed = (area, said) => {
-    const { text, end } = lineOf(area);
-    const before = text.match(/^\s*[\d.,]+\s*(?:-|–|à)\s*[\d.,]+(?=\s*(?::|$))/)?.[0];
-    area.focus();
-    area.setSelectionRange(end - text.length, end);
-    put(area, before ? `${before} : ${said}` : said);
-  };
+      } }), name))));
+  const ages = box("Âges", "ages", 4, "10 - 13 : Turonien\n13 - 18 : Cénomanien",
+    "Un étage apporte sa série et son système.");
+  const layers = box("Autres colonnes", "layers", 5, "Formation\n10 - 14 : Formation A\n14 - 18 : Formation B #F4C27A",
+    "Un titre, puis ses intervalles. Une couleur peut finir la ligne, ici comme dans les autres cases.");
+  const beds = box("Roches", "beds", 4, "10 - 12 : sable, glauconie\n12 - 15 : argile, racines, 80 %",
+    "Des lignes collées depuis Excel marchent aussi : haut, bas, roche. Un nombre en % règle la largeur du banc.");
+  const facies = box("Faciès", "facies", 4, "10 - 12 : barre de méandre, rides\n12 - 15 : plaine d’inondation, racines",
+    "Le milieu suit le faciès. Un nom à toi marche aussi.");
   const milieus = [...options.facies.environments, ...options.facies.codes];
-  const marks = box("Repères", "marks", 5, "11 - 12 : Zone 1\n16 : Niveau 2\nHg | 13 : Pic 1\nd13C bulk | 15 - 14 : Baisse",
-    "Un intervalle fait un bandeau, gris sans nom. « Courbe | niveau : nom » écrit sur la courbe, « Courbe | de - à : nom » trace une flèche dans ce sens.");
+  const marks = box("Repères", "marks", 5, "11 - 12 : Zone 1\n16 : Niveau 2\nHg | 13 : Pic 1\nd13C bulk | 15 - 14 : Baisse");
   const key = box("Noms et couleurs", "log_key", 3, "coquilles : Coquilles d’Unio\nargile : Argile silteuse #E9E4DA\nlacune :",
-    "Un motif, un âge, un faciès ou un milieu, son nom dans la légende, sa couleur. Rien après « : » le retire de la légende.");
+    "Une roche, un picto, un âge ou un faciès, son nom dans la légende, sa couleur. Rien après « : » le retire de la légende.");
   const typed = (label, key, placeholder, hint, read = v => v) => {
     const input = el("input", { type: "text", value: settings[key] ?? "", placeholder, oninput: () => {
       const value = read(input.value);
@@ -1314,56 +1337,77 @@ function logField() {
   const cm = v => `${String(v).replace(".", ",")} cm`;
   const word = (text, w) => !text.trim() ? w : /[:,]\s*$|\t$/.test(text) ? (/\s$/.test(text) ? "" : " ") + w
     : /[:\t]\s*\S/.test(text) ? `, ${w}` : ` : ${w}`;
-  return el("div", { className: "log" }, coreField(), curves.node, missing,
-    chips(info.columns_of_profile.map(c => c.replace(/\s*[([][^()[\]]+[)\]]\s*$/, "")), curves.area,
-      (text, c) => (text.trim() ? "\n" : "") + c),
-    fold("Aller plus loin avec les courbes", el("ul", {},
-      ...[["A + B", "deux courbes sur le même axe"], ["A/B", "un rapport"], ["A : 50", "une ligne à 50"],
-        ["A : 0 à 1 nom", "une bande grise"], ["A log", "une échelle logarithmique"],
-        ["A si B > 0.5", "seulement les échantillons où B dépasse 0,5"], ["A #C4302B tirets", "la couleur et le trait, ou pointillés"],
-        ["A [0 - 60]", "les bornes de l’axe, [60 - 0] l’inverse"], ["A \"Mercure (ppb)\"", "un autre nom"]].map(([typed, does]) =>
-        el("li", {}, el("code", {}, typed), " : " + does)))),
-    picks, ages.node, notAges, outOfSight,
-    fold("Charte des âges", el("p", { className: "note" }, "Tape l’intervalle, par exemple 10 - 12, puis clique sur un âge."),
+  const [ageLevels, bedLevels, faciesLevels] = [ages, beds, facies].map(({ area }) => between(area));
+  const parts = [
+    ["Courbes", () => [curves.node, missing,
+      chips(info.columns_of_profile.map(c => c.replace(/\s*[([][^()[\]]+[)\]]\s*$/, "")), c => {
+        const { text, end } = lineOf(curves.area);
+        curves.area.setSelectionRange(end, end);
+        put(curves.area, (text.trim() ? "\n" : "") + c);
+      }),
+      check("Montrer les points", "log_points"),
+      fold("Rapports, seuils, échelles, couleurs", el("ul", {},
+        ...[["A + B", "deux courbes sur le même axe"], ["A/B", "un rapport"], ["A : 50", "une ligne à 50"],
+          ["A : 0 à 1 nom", "une bande grise"], ["A log", "une échelle logarithmique"],
+          ["A si B > 0.5", "seulement les échantillons où B dépasse 0,5"], ["A #C4302B tirets", "la couleur et le trait, ou pointillés"],
+          ["A [0 - 60]", "les bornes de l’axe, [60 - 0] l’inverse"], ["A \"Mercure (ppb)\"", "un autre nom"]].map(([typed, does]) =>
+          el("li", {}, el("code", {}, typed), " : " + does))))]],
+    ["Âges", () => [picks([["period", "Système"], ["epoch", "Série"], ["age", "Étage"], ["era", "Érathème"], ["eon", "Éonothème"]]),
+      ages.node, notAges, outOfSight, ageLevels.node,
       ...shelf("Système", "ages", options.ages, family => family.units.map(unit =>
-        el("button", { type: "button", className: "facies", style: `border-left-color: ${unit.color}`, onclick: () => placed(ages.area, unit.french) },
+        el("button", { type: "button", className: "facies", style: `border-left-color: ${unit.color}`, onclick: () => write(ages.area, ageLevels, unit.french, true) },
           unit.french, el("small", {}, unit.rank)))),
-      el("p", { className: "note" }, "Noms et couleurs : Commission internationale de stratigraphie, ",
-        el("a", { href: "https://stratigraphy.org/chart", target: "_blank", rel: "noopener" }, "charte chronostratigraphique"), ", CC BY 4.0.")),
-    layers.node, beds.node,
-    fold("Mots reconnus", el("p", {}, "Clique pour ajouter à la ligne. L’anglais marche aussi."),
-      el("div", { className: "label" }, "Roches"), chips(options.facies.rocks.map(r => r.toLowerCase()), beds.area, word),
-      ...pictos(beds.area)),
-    facies.node, unread,
-    fold("Bibliothèque de faciès", el("p", { className: "note" }, "Tape l’intervalle, par exemple 10 - 12, puis clique sur un faciès : ses pictos habituels s’ajoutent. Garde ceux que tu as vus."),
+      fold("Autres colonnes : formation, unité…", picks([["layers", "Autres colonnes"]]), layers.node),
+      el("p", { className: "source" }, "Noms et couleurs : ",
+        el("a", { href: "https://stratigraphy.org/chart", target: "_blank", rel: "noopener" }, "charte chronostratigraphique internationale"), ", ICS, CC BY 4.0.")]],
+    ["Roches", () => [picks([["beds", "Lithologie"]]), beds.node, bedLevels.node,
+      el("div", { className: "label" }, "Roche"), chips(options.facies.rocks.map(r => r.toLowerCase()), r => write(beds.area, bedLevels, r)),
+      ...pictos(beds.area, bedLevels)]],
+    ["Faciès", () => [picks([["environment", "Milieu"], ["facies", "Faciès"], ["pictos", "Pictos"]]), facies.node, unread, faciesLevels.node,
       ...shelf("Milieu de dépôt", "facies", milieus, milieu => milieu.facies.map(f =>
-        el("button", { type: "button", className: "facies", style: `border-left-color: ${milieu.color || "#C8C8C8"}`, onclick: () => placed(facies.area, [f.code || f.french.replace(/\s*\(.*\)/, ""), ...f.pictos].join(", ")) },
+        el("button", { type: "button", className: "facies", style: `border-left-color: ${milieu.color || "#C8C8C8"}`,
+          onclick: () => write(facies.area, faciesLevels, [f.code || f.french.replace(/\s*\(.*\)/, ""), ...f.pictos].join(", "), true) },
           el("span", {}, f.code ? el("b", {}, f.code + " ") : null, f.french),
           el("span", { className: "icons" }, ...f.pictos.map(name => pictoIcon(pictoNamed(name))))))),
-      ...pictos(facies.area)),
-    marks.node,
-    fold("Légende des motifs",
-      selectField("Place", "log_key_place", [["En bas", "bottom"], ["À droite", "right"], ["Sans légende", "none"]]), key.node),
-    fold("Affichage des faciès",
-      selectField("Dans la colonne", "log_facies_text", [["Nom, ou code si trop petit", "auto"], ["Toujours le nom", "name"], ["Toujours le code", "code"]]),
-      selectField("Langue du log", "log_language", [["Anglais", "en"], ["Français", "fr"]], {}, { hint: "Pour les âges, les roches, les pictos, les faciès et l’échelle." }),
-      rangeField("Largeur de la colonne", "log_facies_width", [0.5, 6, 0.1], cm),
-      rangeField("Taille des pictos", "log_picto_size", [0.5, 3, 0.1], v => `× ${String(v).replace(".", ",")}`)),
-    fold("Échelle et dimensions",
-      typed("Montrer seulement", "log_window", "12 - 14", "Un intervalle de l’échelle. Vide : toute la coupe."),
-      typed("Titre de l’échelle", "log_scale", "Titre de départ"),
-      typed("Une graduation tous les", "log_step", "Automatique", null, number),
+      el("p", { className: "note" }, "Un faciès vient avec ses pictos habituels. Efface ceux que tu n’as pas vus."),
+      ...pictos(facies.area, faciesLevels),
+      selectField("Écrire dans la colonne", "log_facies_text", [["Le nom, ou le code si trop petit", "auto"], ["Toujours le nom", "name"], ["Toujours le code", "code"]])]],
+    ["Repères", () => [marks.node, el("ul", {},
+      ...[["11 - 12 : Zone 1", "une bande de couleur"], ["11 - 12", "une bande grise"], ["16 : Niveau 2", "une ligne"], ["Hg | 13 : Pic 1", "un nom sur la courbe Hg"],
+        ["Hg | 15 - 14 : Baisse", "une flèche sur la courbe Hg"]].map(([typed, does]) => el("li", {}, el("code", {}, typed), " : " + does)))]],
+    ["Aspect", () => [
+      selectField("Langue du log", "log_language", [["Anglais", "en"], ["Français", "fr"]]),
+      selectField("Légende du log", "log_key_place", [["En bas", "bottom"], ["À droite", "right"], ["Sans légende", "none"]]),
       rangeField("Hauteur de la coupe", "log_height", [5, 60, 0.5], cm),
       rangeField("Largeur des courbes", "log_curve_width", [1.5, 12, 0.1], cm),
-      rangeField("Largeur de la lithologie", "log_bed_width", [1, 8, 0.1], cm),
-      rangeField("Largeur des colonnes de gauche", "log_layer_width", [0.5, 5, 0.1], cm)),
-    fold("Couleurs et traits",
-      selectField("Couleurs des courbes", "log_colors", [["Noir", null], ...options.palettes.map(([name, id]) => [name, id])], {},
-        { hint: "Pour la première courbe de chaque colonne. Plusieurs carottes ensemble gardent la couleur de leur groupe." }),
-      rangeField("Épaisseur des courbes", "log_line", [0.2, 5, 0.1], v => String(v).replace(".", ",")),
-      color("Zones nommées", "log_band"), color("Lignes, flèches et noms des repères", "log_accent")),
-    check("Montrer les points", "log_points"));
+      typed("Montrer seulement", "log_window", "12 - 14", "Un intervalle de l’échelle. Vide : toute la coupe."),
+      fold("Noms et couleurs de la légende", key.node),
+      fold("Échelle et autres largeurs",
+        typed("Titre de l’échelle", "log_scale", "Titre de départ"),
+        typed("Une graduation tous les", "log_step", "Automatique", null, number),
+        rangeField("Largeur de la lithologie", "log_bed_width", [1, 8, 0.1], cm),
+        rangeField("Largeur des âges et du milieu", "log_layer_width", [0.5, 5, 0.1], cm),
+        rangeField("Largeur des faciès", "log_facies_width", [0.5, 6, 0.1], cm),
+        rangeField("Taille des pictos", "log_picto_size", [0.5, 3, 0.1], v => `× ${String(v).replace(".", ",")}`)),
+      fold("Couleurs et traits",
+        selectField("Couleurs des courbes", "log_colors", [["Noir", null], ...options.palettes.map(([name, id]) => [name, id])], {},
+          { hint: "Pour la première courbe de chaque colonne. Plusieurs carottes ensemble gardent la couleur de leur groupe." }),
+        rangeField("Épaisseur des courbes", "log_line", [0.2, 5, 0.1], v => String(v).replace(".", ",")),
+        color("Zones nommées", "log_band"), color("Lignes, flèches et noms des repères", "log_accent"))]],
+  ];
+  const inside = el("div");
+  const tabs = el("div", { className: "parts", role: "group", ariaLabel: "Parties du log" }, ...parts.map(([name]) =>
+    el("button", { type: "button", onclick: () => open(name) }, name)));
+  const open = name => {
+    partOfLog = name;
+    [...tabs.children].forEach(b => b.setAttribute("aria-pressed", b.textContent === name));
+    inside.replaceChildren(...parts.find(([n]) => n === name)[1]().filter(Boolean));
+    syncPanel();
+  };
+  open(partOfLog);
+  return el("div", { className: "log" }, coreField(), tabs, inside);
 }
+let partOfLog = "Courbes";
 
 const paletteSelect = (label, key) => selectField(label, key, options.palettes.map(([name, id]) => [name, id]));
 
@@ -1551,12 +1595,7 @@ function buildPanel() {
   const history = el("div", { className: "history" }, el("h2", {}, picked.length ? "Sélection" : "Réglages"),
     el("button", { className: "link", id: "undo", title: "Ctrl+Z", onclick: undo }, "Annuler"),
     el("button", { className: "link", id: "redo", title: "Ctrl+Maj+Z", onclick: redo }, "Rétablir"));
-  $("#set").replaceChildren(...(picked.length ? [history, ...pointCard()] : [
-    history,
-    findField(),
-    removedField(),
-    ownField(),
-    materialsField(),
+  const points = [
     lookField(),
     field("Colorer par", select([["Une seule couleur", null], ...info.group_options.map(c => [c === "Rock_type" ? "Lithologie" : c, c])],
       settings.group, v => { change({ group: v }); buildPanel(); })),
@@ -1577,6 +1616,14 @@ function buildPanel() {
         const url = URL.createObjectURL(new Blob([await ask("symbols")], { type: "image/png" }));
         dialog(el("h2", {}, "Tous les symboles"), el("img", { src: url, alt: "Chaque forme avec chaque intérieur" }));
       } }, "Voir tous les symboles"))),
+  ].filter(Boolean);
+  $("#set").replaceChildren(...(picked.length ? [history, ...pointCard()] : [
+    history,
+    findField(),
+    removedField(),
+    ownField(),
+    materialsField(),
+    ...(current === "Log stratigraphique" ? [fold("Points et style", ...points)] : points),
     fold("Titre, axes et légende",
       titleField(),
       rangeField("Taille du titre", "title_size", [8, 24, 1]),

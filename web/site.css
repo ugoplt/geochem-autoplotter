@@ -150,6 +150,15 @@ input[type=color] { width: 34px; height: 34px; padding: 0; border: 1.5px solid v
 .shelf { max-height: 260px; margin: -6px 0 16px }
 .shelf .facies { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; text-align: left; border-left-width: 8px }
 .facies .icons { flex: none }
+.parts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin-bottom: 18px }
+.parts button { border: 1.5px solid var(--line); border-radius: 6px; background: #fff; padding: .45em 0 }
+.parts button[aria-pressed=true] { background: var(--pick); border-color: #000; font-weight: 650 }
+.between { display: flex; align-items: center; gap: 10px; font-weight: 600 }
+.between input { width: 0; flex: 1; min-width: 0 }
+.log > div > .label { font-weight: 600; margin-bottom: 6px }
+.log > div > .tags:not(.shelf) { margin-bottom: 18px }
+.log ul { margin: 0 0 18px; padding-left: 1.1em }
+.log .source { color: var(--quiet); font-size: .95rem; padding: 12px 0; border-top: 1px solid var(--rule) }
 .picks { display: flex; flex-wrap: wrap; gap: 8px 16px }
 .facies small { flex: none; color: #595959 }
 .facies svg:last-child { margin-right: 0 }

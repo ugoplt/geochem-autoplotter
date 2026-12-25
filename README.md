@@ -14,7 +14,7 @@ Un clic sur un point ouvre sa fiche : nom, ligne dans le fichier, valeurs telles
 qu'écrites. Le point y change de couleur, de forme, d'intérieur ou de taille, ou sort des
 figures et des calculs (médianes, isochrones, ACP). Maj + clic en choisit plusieurs, et un
 échantillon se cherche aussi par son nom ou son numéro de ligne.
-La figure se zoome jusqu'à 8 fois, à la molette, avec les boutons + et − ou à deux doigts ;
+La figure se zoome de 25 % à 800 %, à la molette, avec les boutons + et − ou à deux doigts ;
 glisse-la pour la déplacer. Les fichiers téléchargés gardent toujours la vue entière.
 
 Une colonne mal reconnue se corrige d'un clic sur le résumé du fichier : ce qu'elle
@@ -385,7 +385,7 @@ simplifiés, ce ne sont pas les figurés normalisés du FGDC. Une `lacune` coupe
 
 `shown=["period"]` ne montre que le système, `shown=["age", "facies"]` que l'étage et les faciès. Les colonnes possibles :
 `eon`, `era`, `period`, `epoch`, `age`, `layers` (colonnes de gauche), `environment` (milieu), `facies`, `beds` (lithologie) et `pictos`.
-Sans `shown`, tout ce qui est tapé est montré. Sur la page, ce sont les cases « Colonnes à montrer ».
+Sans `shown`, tout ce qui est tapé est montré. Sur la page, ce sont les cases « Montrer » des onglets Âges, Roches et Faciès.
 
 #### Âges géologiques
 
