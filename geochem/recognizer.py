@@ -130,6 +130,15 @@ class RecognizedDataset:
                     for name, found in same.items() if name in ISOCHRON_RATIOS]
         return {self._best(found) for found in [*same.values(), *measured] if found}
 
+    @property
+    def companions(self) -> dict[str, tuple[str, str]]:
+        """Headers of the columns beside a ratio that canonical_df() takes too: {header: (ratio, ERROR or CORRELATION)}."""
+        found = {}
+        for ratio in ISOCHRON_RATIOS:
+            raws = [c.raw_name for c in self.columns if c.canonical == ratio]
+            found |= {header: (ratio, kind) for kind, header in self._companions(ratio, raws, None, "thousands")[1].items()}
+        return found
+
     def resolve_group(self, name: str | None) -> str | None:
         """
         Name under which canonical_df(keep=[...]) holds the grouping column `name`,
@@ -187,17 +196,19 @@ class RecognizedDataset:
             found = {r: _clean_labels(self.df[r]) if canon in text_meta else self._numbers(r, file_comma)
                      for r in raws}
             data[canon] = found[self._best(found)].reset_index(drop=True)
+            if canon == "Rock_type":
+                data[canon] = _in_legend(data[canon])
 
         for ratio in ISOCHRON_RATIOS:
             if ratio in data:
-                data |= self._companions(ratio, canon_to_raws[ratio], data[ratio], file_comma)
+                data |= self._companions(ratio, canon_to_raws[ratio], data[ratio], file_comma)[0]
 
         # an unused "Ba" in % must not take the place of the Ba in ppm, nor a "MgO"
         # left out by read_as() be drawn as text
         labels = [c for c in keep if c in self.unknown and c not in data and c not in ALIASES]
         for c in labels:
             values = self.df[c].reset_index(drop=True)
-            data[c] = _clean_labels(values.astype(str).where(values.notna()))
+            data[c] = _in_legend(_clean_labels(values.astype(str).where(values.notna())))
 
         out = pd.DataFrame(data)
 
@@ -209,13 +220,13 @@ class RecognizedDataset:
             out.attrs["water"] = True              # once in ppm, nothing else tells it from a rock
         return out.reset_index(drop=True) if reset else out
 
-    def _companions(self, ratio, raws, used, file_comma) -> dict[str, pd.Series]:
-        """The measured ratio when `used` is the initial one, its error at 2σ and its correlation."""
+    def _companions(self, ratio, raws, used, file_comma) -> tuple[dict[str, pd.Series], dict[str, str]]:
+        """The measured ratio when `used` is the initial one, its error at 2σ and its correlation; and their headers."""
         measured = {r: self._numbers(r, file_comma) for r in raws if not _INITIAL_RE.search(clean_text(r))}
         if not measured:
-            return {}
+            return {}, {}
         raw = self._best(measured)
-        values, out = measured[raw].reset_index(drop=True), {}
+        values, out, headers = measured[raw].reset_index(drop=True), {}, {}
         if not values.equals(used):
             out[ratio + MEASURED] = values
 
@@ -229,17 +240,18 @@ class RecognizedDataset:
 
         header, found = beside(raw, _ERROR_RE)
         if not found:
-            return out
+            return out, headers
         error = self._numbers(header, file_comma).reset_index(drop=True) * 2 / int(found[1])
         if "%" in header:
             error *= values.abs() / 100
         # "7" for 0.000007: the header does not always say it
         if (error / values).abs().median() < (1 if ratio in ("87Rb/86Sr", "147Sm/144Nd") else 0.05):
-            out[ratio + ERROR] = error
+            out[ratio + ERROR], headers[ERROR] = error, header
             header, found = beside(header, _CORRELATION_RE)
             if found:
                 out[ratio + CORRELATION] = self._numbers(header, file_comma).reset_index(drop=True)
-        return out
+                headers[CORRELATION] = header
+        return out, headers
 
     def _numbers(self, raw_name: str, file_comma: str = "thousands") -> pd.Series:
         column = next(c for c in self.columns if c.raw_name == raw_name)
@@ -282,6 +294,11 @@ def _middles(levels: pd.Series, file_comma: str) -> pd.Series:
 def _clean_labels(values: pd.Series) -> pd.Series:
     """Tabs, double spaces and full-width brackets would show as squares, or split a group."""
     return values.map(lambda v: " ".join(v.translate(_FULL_WIDTH).split()) if isinstance(v, str) else v)
+
+
+def _in_legend(groups: pd.Series) -> pd.Series:
+    """matplotlib leaves the names that start with "_" out of the legend."""
+    return groups.map(lambda v: v.lstrip("_ ") or v if isinstance(v, str) else v)
 
 
 def _best_column(found: dict[str, pd.Series]) -> str:

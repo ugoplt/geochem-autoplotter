@@ -14,6 +14,9 @@ for _file in sorted((Path(__file__).parent / "fonts").glob("*.ttf")):
     fontManager.addfont(_file)
 
 PUBLICATION_RC = {
+    # whole fonts in the files: journals often refuse Type 3, and Illustrator keeps the text as text
+    "pdf.fonttype": 42,
+    "ps.fonttype": 42,
     # Figure
     "figure.dpi": 150,
     "savefig.dpi": 300,

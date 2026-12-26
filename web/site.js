@@ -1,4 +1,5 @@
 import * as work from "./work.js";
+import { SHOWN } from "./exemples.js";
 
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
@@ -54,7 +55,7 @@ function startFailed() {
   $("#busy").hidden = true;
   $("#idle").hidden = false;
   openError("L’outil n’a pas pu se charger. Vérifie la connexion, puis recharge la page.");
-  $$("#choose, [data-example]").forEach(b => { b.disabled = true; });
+  $$("#choose, #try, #see").forEach(b => { b.disabled = true; });
 }
 python.onerror = startFailed;
 
@@ -97,8 +98,8 @@ const EXAMPLES = {
 };
 let opening = false;
 
-/** kept: the state of an earlier work on this table, to take it up again */
-async function open(request, label, kept) {
+/** kept: the state of an earlier work on this table, to take it up again; diagram: the one to show first */
+async function open(request, label, kept, diagram = kept?.diagram) {
   if (opening || broken) return;
   opening = true;
   openError();
@@ -106,14 +107,14 @@ async function open(request, label, kept) {
   $("#idle").hidden = true;
   $("#busy").hidden = false;
   $("#resume").hidden = true;
-  $$("[data-example]").forEach(b => { b.disabled = true; });
+  $("#see").disabled = true;
   showStage();
   try {
     info = await ask("open", request);
     table = { id: kept?.id ?? crypto.randomUUID(), label, request };
     if (kept) await restore(kept);
     settings = info.settings;
-    if (info.first) showTool(kept?.diagram);
+    if (info.first) showTool(diagram);
     else openError(info.columns.some(c => c.name) ? "Ce tableau est lu, mais aucun diagramme n’est possible : "
       + "il faut au moins deux éléments ou oxydes, avec des valeurs. "
       : "Aucune colonne reconnue. ", el("button", { className: "link", onclick: showReading }, "Indiquer ce que sont les colonnes"));
@@ -123,7 +124,7 @@ async function open(request, label, kept) {
     opening = false;
     $("#busy").hidden = true;
     $("#idle").hidden = false;
-    $$("[data-example]").forEach(b => { b.disabled = broken; });
+    $("#see").disabled = broken;
     $("#file").value = "";
     if ($("#tool").hidden) {
       if (location.hash) history.replaceState(null, "", location.pathname);
@@ -173,18 +174,39 @@ async function openFile(file) {
   open({ name: file.name, data: await file.arrayBuffer() }, file.name);
 }
 
-$$("[data-example]").forEach(b => {
-  b.onclick = () => open({ example: b.dataset.example }, EXAMPLES[b.dataset.example]);
-});
+// The first page: each example at a glance, a few lines of its table and the figure they give
+let example;
+function showExample(id) {
+  example = SHOWN.find(e => e.id === id);
+  const { title, diagram, columns, read, rows, lines, width } = example;
+  const first = columns.length - read;
+  $("#shot").src = `vues/${id}.svg`;
+  $("#shot").alt = `${title} : figure « ${diagram} », tracée par l’outil`;
+  $("#raw-size").textContent = `${EXAMPLES[id]} : ${lines} lignes, ${width} colonnes`;
+  $("#raw").replaceChildren(
+    el("tr", {}, el("td"), ...columns.map((c, i) => el("th", { className: i < first ? "" : "read" }, c))),
+    ...rows.map(row => el("tr", {}, ...row.map((v, i) => el("td", { className: i <= first ? "" : "read" }, `${v}`)))));
+  $$("#shown button").forEach(b => b.setAttribute("aria-pressed", b.dataset.show === id));
+}
+$("#shown").replaceChildren(...SHOWN.map(({ id, title }) => {
+  const button = el("button", { onclick: () => showExample(id) }, title);
+  button.dataset.show = id;
+  return button;
+}));
+showExample(SHOWN[0].id);
+$("#try").onclick = $("#see").onclick = () => {
+  $(".go").scrollIntoView({ block: "nearest" });
+  open({ example: example.id }, EXAMPLES[example.id], undefined, example.diagram);
+};
 $("#choose").onclick = () => $("#file").click();
 $("#file").onchange = e => openFile(e.target.files[0]);
 
 // A file dropped anywhere is opened, also over another table
-addEventListener("dragover", e => { e.preventDefault(); $("#drop").classList.add("over"); });
-addEventListener("dragleave", e => { if (!e.relatedTarget) $("#drop").classList.remove("over"); });
+addEventListener("dragover", e => { e.preventDefault(); document.body.classList.add("over"); });
+addEventListener("dragleave", e => { if (!e.relatedTarget) document.body.classList.remove("over"); });
 addEventListener("drop", e => {
   e.preventDefault();
-  $("#drop").classList.remove("over");
+  document.body.classList.remove("over");
   const file = e.dataTransfer.files[0];
   if (!file) return;
   if (!$("#tool").hidden) showHome();
@@ -192,6 +214,7 @@ addEventListener("drop", e => {
 });
 
 function showHome() {
+  document.title = "GeoChem";
   $("#tool").hidden = true;
   $("#home").hidden = false;
   if (location.hash) history.back();
@@ -203,6 +226,7 @@ addEventListener("popstate", () => {
   const tool = location.hash === "#outil" && info?.first;
   $("#tool").hidden = !tool;
   $("#home").hidden = Boolean(tool);
+  document.title = tool ? `${table.label} · GeoChem` : "GeoChem";
   if (!tool) offerResume();
 });
 
@@ -247,8 +271,8 @@ $("#sheet select").onchange = async e => {
 };
 
 function showNotes() {
-  const known = info.columns.filter(c => c.name).length, all = info.columns.length;
-  $("#file-summary").textContent = `${info.rows} analyses, `
+  const known = info.columns.filter(c => c.name || c.beside).length, all = info.columns.length;
+  $("#file-summary").textContent = `${plural(info.rows, "analyse")}, `
     + `${known} colonne${known > 1 ? "s reconnues" : " reconnue"}${known === all ? "" : ` sur ${all}`}`;
   $("#file-summary").title = "Voir ou corriger la lecture des colonnes";
   $("#file-summary").onclick = showReading;
@@ -299,7 +323,7 @@ function showReading() {
       unit.selectedIndex = 0;                     // the unit of another name means nothing here
       unit.hidden = !measured(name.value);
       edit({});
-    } }, el("option", { value: "" }, "Pas lue"),
+    } }, el("option", { value: "" }, c.beside || "Pas lue"),
       ...options.names.map(([family, names]) => el("optgroup", { label: family },
         ...names.map(([label, code]) => el("option", { value: code }, label)))));
     name.value = c.name || "";
@@ -317,8 +341,8 @@ function showReading() {
     info.notes.length ? el("ul", {}, ...info.notes.map(n => el("li", {}, n))) : null,
     el("p", {}, "Une colonne est mal lue ? Choisis ce qu’elle contient, et son unité. Ton fichier ne change pas. "
       + "Une colonne « Pas lue » peut quand même servir à colorer les points."),
-    ...table("Pas reconnues", info.columns.filter(c => !c.name)),
-    ...table("Reconnues", info.columns.filter(c => c.name)),
+    ...table("Pas reconnues", info.columns.filter(c => !c.name && !c.beside)),
+    ...table("Reconnues", info.columns.filter(c => c.name || c.beside)),
     el("div", { className: "apply" }, wrong, main,
       info.columns.some(c => c.changed) ? el("button", { className: "link", onclick: e => apply(new Map(), e.currentTarget) },
         "Reprendre la lecture automatique") : null),
@@ -479,7 +503,7 @@ addEventListener("keydown", e => {
   const key = e.key.toLowerCase();
   if (!(e.ctrlKey || e.metaKey) || e.altKey || !["z", "y"].includes(key)) return;
   // a text field has its own undo
-  if ($("#tool").hidden || $("#info").open || e.target.matches("input:not([type=range], [type=checkbox], [type=color])")) return;
+  if ($("#tool").hidden || $("#info").open || e.target.matches("textarea, input:not([type=range], [type=checkbox], [type=color])")) return;
   e.preventDefault();
   if (key === "y" || e.shiftKey) redo(); else undo();
 });

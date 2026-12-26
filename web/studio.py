@@ -53,7 +53,7 @@ from geochem.initial import BABI, EARTH_AGE, ND, SR, initial_ratios, missing_for
 from geochem.isochron import SYSTEMS, isochron_data, usable_points
 from geochem.markers import symbol_chart
 from geochem.recognizer import (
-    ISOTOPES, LEVELS, MAJOR_OXIDES, METADATA, REE, TITLES, TRACES, _coerce_numeric,
+    ERROR, ISOTOPES, LEVELS, MAJOR_OXIDES, METADATA, REE, TITLES, TRACES, _coerce_numeric,
 )
 from geochem.reference_materials import MATERIALS, accuracy_table, materials_of
 from geochem.style import palette_colors
@@ -295,6 +295,8 @@ class Studio:
 
     @classmethod
     def read(cls, name: str, data: bytes, sheet: str | None = None):
+        if not data.strip():
+            raise ValueError("Ce fichier est vide.")
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / ("table" + (Path(name).suffix.lower() or ".csv"))
             path.write_bytes(data)
@@ -348,8 +350,11 @@ class Studio:
         return studio, settings
 
     def _columns(self) -> list[dict]:
-        used = self.dataset.used
-        return [{"raw": str(c.raw_name), "name": c.canonical, "unit": c.unit or "", "used": c.raw_name in used,
+        used, beside = self.dataset.used, {
+            header: f"Incertitude de {ratio}" if kind == ERROR else "Corrélation des incertitudes"
+            for header, (ratio, kind) in self.dataset.companions.items()}
+        return [{"raw": str(c.raw_name), "name": c.canonical, "unit": c.unit or "", "used": c.raw_name in used or c.raw_name in beside,
+                 **({"beside": beside[c.raw_name]} if c.raw_name in beside else {}),
                  "changed": c.raw_name in self.changes,
                  "examples": [_written(v) for v in self.dataset.df[c.raw_name].dropna().head(3)]}
                 for c in self.dataset.columns]

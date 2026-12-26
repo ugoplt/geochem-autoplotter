@@ -24,6 +24,7 @@ from geochem.markers import FILLS, SHAPES
 from stress_test import _load, gen_datasets
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "web"))
+import accueil                                                            # noqa: E402
 from studio import EXAMPLES, OPTIONS, Studio, clean_settings, rocks as rock_patterns, symbols            # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -75,7 +76,7 @@ def test_the_reading_is_reported():
     assert [c["name"] for c in d["columns"]] == ["Sample", "SiO2", "Na2O", "K2O", None]
 
 
-@pytest.mark.parametrize("name, text", [("t.csv", "nom,lieu\nx,y\n"), ("t.xlsx", "pas un classeur"), ("t.csv", "")])
+@pytest.mark.parametrize("name, text", [("t.csv", "nom,lieu\nx,y\n"), ("t.xlsx", "pas un classeur")])
 def test_an_unreadable_file_is_explained(name, text):
     with pytest.raises(ValueError, match="^(Aucune colonne|Impossible)"):
         table(text, name)
@@ -176,7 +177,7 @@ def test_every_example_is_credited():
     credits = (ROOT / "examples" / "published" / "README.md").read_text(encoding="utf-8")
     dois = re.findall(r"https://doi.org/(10\.\S+)", credits)
     assert len(dois) == 7 and all(f"https://doi.org/{doi}" in page for doi in dois)
-    assert set(re.findall(r'data-example="(\w+)"', page)) == {
+    assert set(accueil.SHOWN) == {
         "grand_canyon", "arizona", "oman", "arizona_micas", "zircons", "stockholm", "yucatan", "taurus"}
     for name in ("grand_canyon", "arizona", "oman", "arizona_micas", "zircons", "stockholm", "yucatan", "taurus"):
         assert name in (ROOT / "web" / "site.js").read_text(encoding="utf-8")
@@ -348,6 +349,21 @@ def test_scipy_is_only_needed_by_the_dendrogram_and_the_isochrons(rocks):
                     rocks.draw(name, rocks.settings)
 
 
+# ── Première page ─────────────────────────────────────────────────────────────
+
+def test_the_first_page_shows_the_tables_as_they_are():
+    """After a change in an example: python web/accueil.py"""
+    assert (ROOT / "web/exemples.js").read_text(encoding="utf-8") == accueil.script()
+
+
+@pytest.mark.parametrize("name", accueil.SHOWN)
+def test_each_example_of_the_first_page(name):
+    """Its figure can be drawn, and the columns in yellow are recognized."""
+    example = Studio.example(name)
+    assert example.why_not(accueil.SHOWN[name][1], example.settings) is None
+    assert set(accueil.SHOWN[name][3]) <= {c["raw"] for c in example.describe()["columns"] if c["used"]}
+
+
 # ── Mise en ligne ─────────────────────────────────────────────────────────────
 
 @pytest.mark.skipif(sys.platform == "win32", reason="needs sh and tar")
@@ -356,11 +372,12 @@ def test_the_build_publishes_every_file_the_page_needs(tmp_path):
     assert command == "sh web/build.sh public"            # Vercel refuses more than 256 characters
     subprocess.run(["sh", "web/build.sh", str(tmp_path)], cwd=ROOT, check=True)
     pages = "".join((tmp_path / f).read_text(encoding="utf-8")
-                    for f in ("index.html", "site.css", "site.js", "worker.js"))
-    needed = set(re.findall(r"""["'(]([\w-]+\.(?:css|js|svg|png|woff2|tar\.gz))["')]""", pages))
-    assert needed == {"site.css", "site.js", "worker.js", "apercu.svg", "logo.svg", "logo.png", "archivo.woff2",
-                      "app.tar.gz"}
-    assert needed <= {f.name for f in tmp_path.iterdir()}
+                    for f in ("index.html", "site.css", "site.js", "exemples.js", "worker.js"))
+    needed = set(re.findall(r"""["'(](?:\./)?([\w-]+\.(?:css|js|svg|png|woff2|tar\.gz))["')]""", pages))
+    assert needed == {"site.css", "site.js", "exemples.js", "work.js", "worker.js", "logo.svg", "logo.png",
+                      "archivo.woff2", "app.tar.gz"}
+    assert needed | {"partage.png"} <= {f.name for f in tmp_path.iterdir()}      # the last one is asked by other sites
+    assert {f.stem for f in (tmp_path / "vues").iterdir()} == set(accueil.SHOWN)
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="needs sh and tar")
@@ -559,6 +576,38 @@ SPANISH = "Muestra,Tipo,SiO2,Sodio,Potasio,Zr\nA,x,50,2,1,9\nB,x,60,3,2,8\nC,y,7
 
 def column(studio, raw):
     return next(c for c in studio.describe()["columns"] if c["raw"] == raw)
+
+
+def test_the_errors_beside_a_ratio_are_said_to_be_read():
+    studio = table("Sample,87Rb/86Sr,2SE,87Sr/86Sr,±1σ,ρ,Note\nA,1,0.01,0.710,0.0001,0.1,x\nB,2,0.02,0.715,0.0001,0.2,y\n")
+    said = {c["raw"]: (c.get("beside"), c["used"]) for c in studio.describe()["columns"]}
+    assert said == {"Sample": (None, True), "87Rb/86Sr": (None, True), "2SE": ("Incertitude de 87Rb/86Sr", True),
+                    "87Sr/86Sr": (None, True), "±1σ": ("Incertitude de 87Sr/86Sr", True),
+                    "ρ": ("Corrélation des incertitudes", True), "Note": (None, False)}
+
+
+@pytest.mark.parametrize("content", [b"", b"\n \n"])
+def test_an_empty_file_is_said_to_be_empty(content):
+    with pytest.raises(ValueError, match="^Ce fichier est vide"):
+        Studio.read("a.csv", content)
+
+
+def test_a_group_that_starts_with_an_underscore_is_in_the_legend():
+    """matplotlib leaves the names that start with "_" out of the legend."""
+    studio = table("Sample,Group,SiO2,Na2O,K2O\nA,_a,50,3,1\nB,b,60,4,2\nC,_a,55,4,2\n")
+    settings = {**studio.settings, "group": "Group", "names": True}
+    with studio._figure("TAS", settings) as (fig, *_):
+        ax = fig.axes[0]
+        assert {"a", "b"} <= {t.get_text() for t in ax.get_legend().get_texts()}
+        assert {"A", "B", "C"} <= {t.get_text() for t in ax.texts}
+
+
+@pytest.mark.parametrize("fmt", ["pdf", "eps"])
+def test_the_letters_stay_letters_for_the_journals(rocks, fmt):
+    """Many journals refuse the "Type 3" fonts matplotlib writes by default, and Illustrator cuts them."""
+    figure = rocks.draw("TAS", rocks.settings, fmt)
+    assert not re.search(rb"/(Subtype|FontType) ?/?(Type)?3\b", figure)
+    assert (b"/FontFile2" if fmt == "pdf" else b"/FontType 42") in figure
 
 
 def test_the_page_can_correct_a_column():
